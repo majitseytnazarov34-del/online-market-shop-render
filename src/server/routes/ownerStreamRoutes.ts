@@ -1,0 +1,303 @@
+import crypto from 'crypto';
+import { Router } from 'express';
+import { db } from '../../db/index.ts';
+import { affiliateStreams, leads, ownerStreams, products } from '../../db/schema.ts';
+import { desc, eq } from 'drizzle-orm';
+import { AuthRequest, requireAuth, requirePermission } from '../auth.ts';
+import { logAudit } from '../audit.ts';
+import { sanitizeHttpUrl } from '../../lib/leadValidation.ts';
+
+const router = Router();
+
+const ALLOWED_ADMIN_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'OPERATOR']);
+
+router.use(requireAuth, (req: AuthRequest, res, next) => {
+  if (!req.user || !ALLOWED_ADMIN_ROLES.has(req.user.role)) {
+    return res.status(403).json({ error: 'Faqat adminlar uchun ruxsat etilgan.' });
+  }
+  next();
+});
+
+async function generateUniqueOwnerStreamCode(): Promise<string> {
+  for (let i = 0; i < 8; i++) {
+    const code = `own-${crypto.randomBytes(3).toString('hex')}`;
+    const [clashOwner, clashAff] = await Promise.all([
+      db.select({ id: ownerStreams.id }).from(ownerStreams).where(eq(ownerStreams.streamCode, code)).limit(1),
+      db.select({ id: affiliateStreams.id }).from(affiliateStreams).where(eq(affiliateStreams.streamCode, code)).limit(1),
+    ]);
+    if (clashOwner.length === 0 && clashAff.length === 0) {
+      return code;
+    }
+  }
+  return `own-${Date.now().toString(36)}`;
+}
+
+// GET /api/owner-streams
+router.get('/', requirePermission('products.view'), async (_req: AuthRequest, res) => {
+  try {
+    const [streamRows, prodRows, leadRows] = await Promise.all([
+      db.select().from(ownerStreams).orderBy(desc(ownerStreams.createdAt)),
+      db
+        .select({
+          id: products.id,
+          title: products.title,
+          slug: products.slug,
+          mainImage: products.mainImage,
+          discountPrice: products.discountPrice,
+          currency: products.currency,
+        })
+        .from(products),
+      db.select({ ownerStreamId: leads.ownerStreamId }).from(leads),
+    ]);
+
+    const prodMap = new Map(prodRows.map(p => [p.id, p]));
+    const leadCountMap = new Map<number, number>();
+    for (const l of leadRows) {
+      if (l.ownerStreamId) {
+        leadCountMap.set(l.ownerStreamId, (leadCountMap.get(l.ownerStreamId) || 0) + 1);
+      }
+    }
+
+    const enriched = streamRows.map(s => {
+      const prod = prodMap.get(s.productId);
+      return {
+        ...s,
+        leadsCount: leadCountMap.get(s.id) || 0,
+        productTitle: prod?.title ?? 'Mahsulot',
+        productSlug: prod?.slug ?? '',
+        productMainImage: prod?.mainImage ?? '',
+        productDiscountPrice: prod?.discountPrice ?? 0,
+        productCurrency: prod?.currency ?? "so'm",
+      };
+    });
+
+    res.json({ streams: enriched });
+  } catch (error) {
+    console.error('Fetch owner streams error:', error);
+    res.status(500).json({ error: 'Sayt egasi oqimlarini yuklashda xatolik yuz berdi.' });
+  }
+});
+
+// POST /api/owner-streams
+router.post('/', requirePermission('products.create'), async (req: AuthRequest, res) => {
+  try {
+    const productId = parseInt(String(req.body?.productId || ''), 10);
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const socialNetworkName =
+      typeof req.body?.socialNetworkName === 'string' ? req.body.socialNetworkName.trim() : '';
+    const safeSocialUrl = sanitizeHttpUrl(req.body?.socialUrl);
+    const ctaButtonText =
+      typeof req.body?.ctaButtonText === 'string' ? req.body.ctaButtonText.trim() : '';
+    const utmSource =
+      typeof req.body?.utmSource === 'string' && req.body.utmSource.trim()
+        ? req.body.utmSource.trim().slice(0, 64)
+        : null;
+    const utmMedium =
+      typeof req.body?.utmMedium === 'string' && req.body.utmMedium.trim()
+        ? req.body.utmMedium.trim().slice(0, 64)
+        : null;
+    const utmCampaign =
+      typeof req.body?.utmCampaign === 'string' && req.body.utmCampaign.trim()
+        ? req.body.utmCampaign.trim().slice(0, 64)
+        : null;
+
+    if (isNaN(productId) || productId <= 0) {
+      return res.status(400).json({ error: 'Mahsulotni tanlang.' });
+    }
+    if (name.length < 2 || name.length > 120) {
+      return res.status(400).json({ error: 'Oqim nomi 2 dan 120 tagacha belgidan iborat bo‘lishi kerak.' });
+    }
+    if (socialNetworkName.length < 2 || socialNetworkName.length > 60) {
+      return res.status(400).json({ error: 'Ijtimoiy tarmoq nomini kiriting (2-60 belgi).' });
+    }
+    if (!safeSocialUrl) {
+      return res.status(400).json({
+        error: 'Ijtimoiy tarmoq havolasi faqat https:// yoki http:// bilan boshlanadigan haqiqiy URL bo‘lishi kerak.',
+      });
+    }
+    if (ctaButtonText.length < 2 || ctaButtonText.length > 80) {
+      return res.status(400).json({ error: 'Tugma matni 2 dan 80 tagacha belgidan iborat bo‘lishi kerak.' });
+    }
+
+    const prodRows = await db.select().from(products).where(eq(products.id, productId)).limit(1);
+    if (prodRows.length === 0) {
+      return res.status(404).json({ error: 'Tanlangan mahsulot topilmadi.' });
+    }
+
+    const streamCode = await generateUniqueOwnerStreamCode();
+
+    const [created] = await db
+      .insert(ownerStreams)
+      .values({
+        uuid: `own-${crypto.randomUUID()}`,
+        streamCode,
+        productId,
+        createdByAdminId: req.user!.id,
+        name,
+        socialNetworkName,
+        socialUrl: safeSocialUrl,
+        ctaButtonText,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+      })
+      .returning();
+
+    await logAudit(
+      req.user!.fullName,
+      req.user!.id,
+      'CREATE_OWNER_STREAM',
+      'OWNER_STREAM',
+      String(created.id),
+      `Sayt egasi oqimi yaratildi: "${created.name}" (${created.socialNetworkName} -> ${created.ctaButtonText})`,
+      req
+    );
+
+    const prod = prodRows[0];
+    res.status(201).json({
+      success: true,
+      stream: {
+        ...created,
+        leadsCount: 0,
+        productTitle: prod.title,
+        productSlug: prod.slug,
+        productMainImage: prod.mainImage,
+        productDiscountPrice: prod.discountPrice,
+        productCurrency: prod.currency,
+      },
+    });
+  } catch (error: any) {
+    console.error('Create owner stream error:', error);
+    res.status(500).json({ error: error.message || 'Sayt egasi oqimini yaratishda xatolik.' });
+  }
+});
+
+// PUT /api/owner-streams/:id
+router.put('/:id', requirePermission('products.edit'), async (req: AuthRequest, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) return res.status(400).json({ error: 'Noto‘g‘ri oqim ID.' });
+
+  try {
+    const existingRows = await db.select().from(ownerStreams).where(eq(ownerStreams.id, id)).limit(1);
+    if (existingRows.length === 0) {
+      return res.status(404).json({ error: 'Sayt egasi oqimi topilmadi.' });
+    }
+
+    const productId = parseInt(String(req.body?.productId || existingRows[0].productId), 10);
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const socialNetworkName =
+      typeof req.body?.socialNetworkName === 'string' ? req.body.socialNetworkName.trim() : '';
+    const safeSocialUrl = sanitizeHttpUrl(req.body?.socialUrl);
+    const ctaButtonText =
+      typeof req.body?.ctaButtonText === 'string' ? req.body.ctaButtonText.trim() : '';
+    const utmSource =
+      typeof req.body?.utmSource === 'string' && req.body.utmSource.trim()
+        ? req.body.utmSource.trim().slice(0, 64)
+        : null;
+    const utmMedium =
+      typeof req.body?.utmMedium === 'string' && req.body.utmMedium.trim()
+        ? req.body.utmMedium.trim().slice(0, 64)
+        : null;
+    const utmCampaign =
+      typeof req.body?.utmCampaign === 'string' && req.body.utmCampaign.trim()
+        ? req.body.utmCampaign.trim().slice(0, 64)
+        : null;
+
+    if (isNaN(productId) || productId <= 0) {
+      return res.status(400).json({ error: 'Mahsulotni tanlang.' });
+    }
+    if (name.length < 2 || name.length > 120) {
+      return res.status(400).json({ error: 'Oqim nomi 2 dan 120 tagacha belgidan iborat bo‘lishi kerak.' });
+    }
+    if (socialNetworkName.length < 2 || socialNetworkName.length > 60) {
+      return res.status(400).json({ error: 'Ijtimoiy tarmoq nomini kiriting (2-60 belgi).' });
+    }
+    if (!safeSocialUrl) {
+      return res.status(400).json({
+        error: 'Ijtimoiy tarmoq havolasi faqat https:// yoki http:// bilan boshlanadigan haqiqiy URL bo‘lishi kerak.',
+      });
+    }
+    if (ctaButtonText.length < 2 || ctaButtonText.length > 80) {
+      return res.status(400).json({ error: 'Tugma matni 2 dan 80 tagacha belgidan iborat bo‘lishi kerak.' });
+    }
+
+    const prodRows = await db.select().from(products).where(eq(products.id, productId)).limit(1);
+    if (prodRows.length === 0) {
+      return res.status(404).json({ error: 'Tanlangan mahsulot topilmadi.' });
+    }
+
+    const [updated] = await db
+      .update(ownerStreams)
+      .set({
+        productId,
+        name,
+        socialNetworkName,
+        socialUrl: safeSocialUrl,
+        ctaButtonText,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+        updatedAt: new Date(),
+      })
+      .where(eq(ownerStreams.id, id))
+      .returning();
+
+    await logAudit(
+      req.user!.fullName,
+      req.user!.id,
+      'UPDATE_OWNER_STREAM',
+      'OWNER_STREAM',
+      String(id),
+      `Sayt egasi oqimi yangilandi: "${updated.name}" (${updated.socialNetworkName})`,
+      req
+    );
+
+    const prod = prodRows[0];
+    res.json({
+      success: true,
+      stream: {
+        ...updated,
+        productTitle: prod.title,
+        productSlug: prod.slug,
+        productMainImage: prod.mainImage,
+        productDiscountPrice: prod.discountPrice,
+        productCurrency: prod.currency,
+      },
+    });
+  } catch (error: any) {
+    console.error('Update owner stream error:', error);
+    res.status(500).json({ error: error.message || 'Sayt egasi oqimini yangilashda xatolik.' });
+  }
+});
+
+// DELETE /api/owner-streams/:id
+router.delete('/:id', requirePermission('products.delete'), async (req: AuthRequest, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) return res.status(400).json({ error: 'Noto‘g‘ri oqim ID.' });
+
+  try {
+    const existing = await db.select().from(ownerStreams).where(eq(ownerStreams.id, id)).limit(1);
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Sayt egasi oqimi topilmadi.' });
+    }
+
+    await db.delete(ownerStreams).where(eq(ownerStreams.id, id));
+
+    await logAudit(
+      req.user!.fullName,
+      req.user!.id,
+      'DELETE_OWNER_STREAM',
+      'OWNER_STREAM',
+      String(id),
+      `Sayt egasi oqimi o‘chirildi: "${existing[0].name}"`,
+      req
+    );
+
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('Delete owner stream error:', error);
+    res.status(500).json({ error: error.message || 'Sayt egasi oqimini o‘chirishda xatolik.' });
+  }
+});
+
+export default router;

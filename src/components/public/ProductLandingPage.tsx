@@ -1,0 +1,1070 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  ShoppingBag,
+  CheckCircle,
+  Phone,
+  User,
+  ArrowRight,
+  Sparkles,
+  MapPin,
+  Minus,
+  Plus,
+  Ruler,
+  Play,
+  Image as ImageIcon,
+} from 'lucide-react';
+import { OwnerStreamCta, Product } from '../../types/index.ts';
+import { CountdownTimer } from './CountdownTimer.tsx';
+import { OrderModalSuccess } from './OrderModalSuccess.tsx';
+import {
+  ProductVideoPlayer,
+  parseProductVideoUrl,
+  getVideoThumbnailUrl,
+} from './ProductVideoPlayer.tsx';
+import { apiRequest } from '../../lib/api.ts';
+import {
+  extractAffiliateParams,
+  extractUtmParams,
+  getMetaBrowserCookies,
+  trackPixelEvent,
+  trackStreamVisitOnce,
+} from '../../lib/metaPixel.ts';
+import { uz } from '../../i18n/translations/uz.ts';
+import { useLanguage } from '../../i18n/LanguageContext.tsx';
+import { ThemeSwitcher } from '../common/ThemeSwitcher.tsx';
+import { LanguageSwitcher } from '../common/LanguageSwitcher.tsx';
+import {
+  UZBEKISTAN_REGIONS,
+  calculateDiscountPercent,
+  formatUzbekPhoneInput,
+  isDummyUzbekPhone,
+  isSuspiciousCustomerName,
+  isValidCustomerName,
+  isValidUzbekPhone,
+  normalizeOptionalOrderRegion,
+  parseProductSizes,
+} from '../../lib/leadValidation.ts';
+import {
+  buildGallerySlides,
+  getNextGallerySlideIndex,
+  resolveProductTrustBadges,
+  shouldUseGallerySlideTimer,
+} from '../../lib/productCatalog.ts';
+
+interface ProductLandingPageProps {
+  product: Product;
+  onSecretAdminOpen?: () => void;
+  previewMode?: boolean;
+  initialGalleryIndex?: number;
+  onGalleryIndexChange?: (index: number) => void;
+}
+
+export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
+  product,
+  onSecretAdminOpen,
+  previewMode = false,
+  initialGalleryIndex = 0,
+  onGalleryIndexChange,
+}) => {
+  const { t: contextT, dateLocale: contextDateLocale } = useLanguage();
+  const t = previewMode ? contextT : uz;
+  const dateLocale = previewMode ? contextDateLocale : 'uz-UZ';
+
+  const affAttribution = React.useMemo(
+    () => (previewMode ? {} : extractAffiliateParams()),
+    [previewMode]
+  );
+  const hasPartnerStreamTraffic = Boolean(
+    affAttribution.stream || affAttribution.ref || affAttribution.aff
+  );
+
+  const parsedSizes = React.useMemo(() => parseProductSizes(product.sizes), [product.sizes]);
+  const maxAllowedQty = Math.max(1, Math.min(99, Number(product.maxQuantity || 10)));
+  const showNameField = Boolean(product.nameFieldRequired) || hasPartnerStreamTraffic;
+  const showPhoneField = Boolean(product.phoneFieldRequired) || hasPartnerStreamTraffic;
+  const showQtySelector = Boolean(product.allowQuantitySelection) || hasPartnerStreamTraffic;
+  const initialQty = showQtySelector
+    ? Math.max(1, Math.min(maxAllowedQty, Number(product.defaultQuantity || 1)))
+    : 1;
+
+  const [galleryIndex, setGalleryIndex] = useState<number>(initialGalleryIndex);
+  const [isGalleryPaused, setIsGalleryPaused] = useState<boolean>(false);
+  const [isVideoAutoplayBlocked, setIsVideoAutoplayBlocked] = useState<boolean>(false);
+  const [manualInteractionTick, setManualInteractionTick] = useState<number>(0);
+  const [isOrderFormVisible, setIsOrderFormVisible] = useState<boolean>(false);
+  const [customerName, setCustomerName] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('+998 ');
+  const [region, setRegion] = useState('');
+  const [selectedSize, setSelectedSize] = useState<string>('');
+  const [sizeError, setSizeError] = useState(false);
+  const [quantity, setQuantity] = useState<number>(initialQty);
+  const [honeypot, setHoneypot] = useState(''); // Anti-spam honeypot
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successData, setSuccessData] = useState<{
+    leadUuid: string;
+    customerName: string;
+    phoneNumber: string;
+    productTitle: string;
+    price: number;
+    currency: string;
+    selectedSize?: string | null;
+    quantity: number;
+    region?: string | null;
+    sourceType?: 'direct' | 'affiliate';
+    ownerStreamCta?: OwnerStreamCta | null;
+  } | null>(null);
+
+  const formRef = useRef<HTMLDivElement>(null);
+  const galleryStripRef = useRef<HTMLDivElement>(null);
+  const secretClickCountRef = useRef<number>(0);
+  const lastSecretClickRef = useRef<number>(0);
+
+  const handleSecretClick = () => {
+    if (!onSecretAdminOpen) return;
+    const now = Date.now();
+    if (now - lastSecretClickRef.current > 1500) {
+      secretClickCountRef.current = 1;
+    } else {
+      secretClickCountRef.current += 1;
+    }
+    lastSecretClickRef.current = now;
+
+    if (secretClickCountRef.current >= 5) {
+      secretClickCountRef.current = 0;
+      onSecretAdminOpen();
+    }
+  };
+
+  // Parse images
+  const additionalImagesList: string[] = React.useMemo(() => {
+    try {
+      const parsed = JSON.parse(product.additionalImages || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }, [product.additionalImages]);
+
+  const allImages = React.useMemo(
+    () => [product.mainImage, ...additionalImagesList].filter(Boolean),
+    [product.mainImage, additionalImagesList]
+  );
+  const parsedVideo = React.useMemo(() => parseProductVideoUrl(product.videoUrl), [product.videoUrl]);
+  const videoThumbSrc = React.useMemo(
+    () => getVideoThumbnailUrl(product.videoUrl, product.mainImage),
+    [product.videoUrl, product.mainImage]
+  );
+  const gallerySlides = React.useMemo(
+    () => buildGallerySlides(allImages, Boolean(parsedVideo)),
+    [allImages, parsedVideo]
+  );
+  const safeGalleryIndex = gallerySlides.length > 0 ? galleryIndex % gallerySlides.length : 0;
+  const activeSlide = gallerySlides[safeGalleryIndex] ?? { type: 'image' as const, src: product.mainImage, imageIndex: 0 };
+  const activeMedia: 'image' | 'video' = activeSlide.type;
+  const selectedImage = activeSlide.type === 'image' ? activeSlide.src : product.mainImage;
+
+  // Standardized guarantee lines (or custom trust badges edited by admin)
+  const trustBadgesList: string[] = React.useMemo(
+    () =>
+      resolveProductTrustBadges(product.trustBadges, [
+        t.public.trustFastDelivery,
+        t.public.trustOriginal,
+        t.public.trustCashOnDelivery,
+      ]),
+    [product.trustBadges, t]
+  );
+
+  const displayCurrency = product.currency === "so'm" ? t.common.currency : product.currency;
+  const rawBtn = (product.orderButtonText || '').trim();
+  const displayOrderBtn =
+    !rawBtn ||
+    rawBtn === 'BUYURTMA BERISH' ||
+    rawBtn === 'BUYURTMA BERISH - 50% CHEGIRMA' ||
+    rawBtn === '🛍️ BUYURTMA BERISH' ||
+    rawBtn === '🛍️ BUYURTMA BERISH ->' ||
+    rawBtn === 'BEPUL YETKAZISH BILAN BUYURTMA QILISH'
+      ? t.public.defaultOrderButton
+      : rawBtn;
+
+  const rawSubBtn = (product.subButtonText || '').trim();
+  const displaySubBtn =
+    !rawSubBtn ||
+    rawSubBtn === 'To‘lovni mahsulotni tekshirib olgach qilasiz' ||
+    rawSubBtn === 'To‘lovni mahsulotni qo‘lingizga olib tekshirgach qilasiz' ||
+    rawSubBtn === 'To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz' ||
+    rawSubBtn === "Oldindan to'lov talab qilinmaydi" ||
+    rawSubBtn === "Buyurtmani topshirishda to'lov qilasiz"
+      ? t.public.defaultSubButton
+      : rawSubBtn;
+  const displayFooterText =
+    !product.footerText ||
+    product.footerText === 'Online Market Shop © 2026. Barcha huquqlar himoyalangan.'
+      ? t.public.footerDefaultNote
+      : product.footerText;
+
+  // Discount percentage calculation (use saved discountPercent or compute live)
+  const discountPercent =
+    product.originalPrice > product.discountPrice
+      ? calculateDiscountPercent(product.originalPrice, product.discountPrice)
+      : 0;
+
+  const showSizeSelector = Boolean(product.allowSizeSelection && parsedSizes.length > 0);
+  const effectiveQuantity = showQtySelector ? quantity : 1;
+  const totalAmount = Number(product.discountPrice || 0) * effectiveQuantity;
+
+  // Sync product-scoped state when switching products (preserve selected gallery slide in live editor preview)
+  useEffect(() => {
+    if (!previewMode) {
+      setGalleryIndex(0);
+    }
+    setIsVideoAutoplayBlocked(false);
+    setIsGalleryPaused(false);
+    setSelectedSize('');
+    setSizeError(false);
+    setQuantity(initialQty);
+  }, [product.id, previewMode, initialQty]);
+
+  useEffect(() => {
+    onGalleryIndexChange?.(safeGalleryIndex);
+  }, [safeGalleryIndex, onGalleryIndexChange]);
+
+  // Continuous loop auto-advance for image slides (and fallback timer only if video autoplay is blocked)
+  useEffect(() => {
+    const useTimer = shouldUseGallerySlideTimer({
+      totalSlides: gallerySlides.length,
+      activeMedia,
+      isPaused: isGalleryPaused,
+      isVideoAutoplayBlocked,
+    });
+    if (!useTimer) return;
+
+    const delayMs = activeMedia === 'video' ? 4000 : 3500;
+    const timer = window.setTimeout(() => {
+      setIsVideoAutoplayBlocked(false);
+      setGalleryIndex(prev => getNextGallerySlideIndex(prev, gallerySlides.length));
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [gallerySlides.length, safeGalleryIndex, activeMedia, isGalleryPaused, isVideoAutoplayBlocked, manualInteractionTick]);
+
+  // Keep active thumbnail smoothly scrolled into view inside the horizontal strip only
+  useEffect(() => {
+    const strip = galleryStripRef.current;
+    if (!strip) return;
+    const activeThumb = strip.children[safeGalleryIndex] as HTMLElement | undefined;
+    if (!activeThumb) return;
+    const targetLeft = activeThumb.offsetLeft - strip.clientWidth / 2 + activeThumb.clientWidth / 2;
+    strip.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+  }, [safeGalleryIndex]);
+
+  const handleSelectGalleryIndex = (idx: number) => {
+    setIsVideoAutoplayBlocked(false);
+    setGalleryIndex(idx);
+    setManualInteractionTick(v => v + 1);
+  };
+
+  const handleGalleryVideoEnded = React.useCallback(() => {
+    setIsVideoAutoplayBlocked(false);
+    setGalleryIndex(prev => getNextGallerySlideIndex(prev, gallerySlides.length));
+  }, [gallerySlides.length]);
+
+  const handleGalleryVideoAutoplayBlocked = React.useCallback(() => {
+    setIsVideoAutoplayBlocked(true);
+  }, []);
+
+  const handleGalleryVideoPlay = React.useCallback(() => {
+    setIsVideoAutoplayBlocked(false);
+  }, []);
+
+  // Track ViewContent and affiliate stream visit on mount (skipped during admin 9:16 preview)
+  useEffect(() => {
+    if (previewMode) return;
+    trackStreamVisitOnce();
+    trackPixelEvent('ViewContent', {
+      content_name: product.title,
+      content_category: product.slug,
+      content_ids: [String(product.id)],
+      content_type: 'product',
+      value: product.discountPrice,
+      currency: 'UZS',
+    });
+  }, [previewMode, product.id, product.title, product.slug, product.discountPrice]);
+
+  const phoneReady = isValidUzbekPhone(phoneNumber) && !isDummyUzbekPhone(phoneNumber);
+
+  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setPhoneNumber(formatUzbekPhoneInput(e.target.value));
+    if (errorMessage === t.public.errPhoneInvalid) {
+      setErrorMessage(null);
+    }
+  };
+
+  const handlePhoneFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    requestAnimationFrame(() => {
+      if (input.selectionStart !== null && input.selectionStart < 5 && input.selectionEnd === input.selectionStart) {
+        const len = input.value.length;
+        input.setSelectionRange(len, len);
+      }
+    });
+  };
+
+  const handlePhoneKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const start = input.selectionStart ?? 0;
+    const end = input.selectionEnd ?? 0;
+    if (start === end && ((e.key === 'Backspace' && start <= 5) || (e.key === 'Delete' && start < 5))) {
+      e.preventDefault();
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
+    }
+  };
+
+  // Smart sticky top CTA visibility: fade out when the bottom order form is visible on screen
+  useEffect(() => {
+    const formEl = formRef.current;
+    if (!formEl || typeof IntersectionObserver === 'undefined') return;
+
+    const scrollRoot = previewMode
+      ? (formEl.closest('.overflow-y-auto') as Element | null)
+      : null;
+
+    const observer = new IntersectionObserver(
+      entries => {
+        const entry = entries[0];
+        if (!entry) return;
+        setIsOrderFormVisible(entry.isIntersecting);
+      },
+      {
+        root: scrollRoot,
+        rootMargin: '-64px 0px -16px 0px',
+        threshold: 0.06,
+      }
+    );
+
+    observer.observe(formEl);
+    return () => observer.disconnect();
+  }, [previewMode, product.id]);
+
+  const scrollToOrderForm = () => {
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleSubmitOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setSizeError(false);
+
+    const normalizedRegion = normalizeOptionalOrderRegion(region);
+
+    if (honeypot) {
+      setSuccessData({
+        leadUuid: 'lead-test',
+        customerName,
+        phoneNumber,
+        productTitle: product.title,
+        price: totalAmount,
+        currency: product.currency,
+        selectedSize: selectedSize || null,
+        quantity: effectiveQuantity,
+        region: normalizedRegion,
+      });
+      return;
+    }
+
+    if (showNameField && !isValidCustomerName(customerName)) {
+      setErrorMessage(t.public.errNameRequired);
+      return;
+    }
+
+    if (showNameField && isSuspiciousCustomerName(customerName)) {
+      setErrorMessage(t.public.errNameSuspicious);
+      return;
+    }
+
+    if (showPhoneField && !isValidUzbekPhone(phoneNumber)) {
+      setErrorMessage(t.public.errPhoneInvalid);
+      return;
+    }
+
+    if (showSizeSelector && product.sizeRequired !== false && !selectedSize) {
+      setSizeError(true);
+      setErrorMessage(t.public.errSizeRequired);
+      return;
+    }
+
+    if (previewMode) {
+      setSuccessData({
+        leadUuid: 'preview-lead',
+        customerName: customerName.trim(),
+        phoneNumber,
+        productTitle: product.title || t.productEditor.namePlaceholder,
+        price: totalAmount,
+        currency: product.currency,
+        selectedSize: showSizeSelector ? selectedSize || null : null,
+        quantity: effectiveQuantity,
+        region: normalizedRegion,
+        sourceType: 'direct',
+        ownerStreamCta: null,
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      const utm = extractUtmParams();
+      const affParams = extractAffiliateParams();
+      const { fbp, fbc } = getMetaBrowserCookies();
+
+      const response = await apiRequest<{
+        success: boolean;
+        isDuplicate?: boolean;
+        leadUuid: string;
+        eventId?: string;
+        quantity?: number;
+        totalAmount?: number;
+        selectedSize?: string | null;
+        region?: string | null;
+        sourceType?: 'direct' | 'affiliate';
+        ownerStreamCta?: OwnerStreamCta | null;
+        message: string;
+      }>('/api/leads/submit', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerName: customerName.trim(),
+          phoneNumber,
+          productId: product.id,
+          productSubdomain: product.slug,
+          selectedSize: showSizeSelector ? selectedSize || null : null,
+          quantity: effectiveQuantity,
+          region: normalizedRegion,
+          fbp,
+          fbc,
+          ...utm,
+          ...affParams,
+        }),
+      });
+
+      const confirmedTotal = response.totalAmount ?? totalAmount;
+      const confirmedQty = response.quantity ?? effectiveQuantity;
+
+      if (!response.isDuplicate) {
+        trackPixelEvent(
+          'Lead',
+          {
+            content_name: product.title,
+            content_category: product.slug,
+            content_ids: [String(product.id)],
+            content_type: 'product',
+            num_items: confirmedQty,
+            value: confirmedTotal,
+            currency: 'UZS',
+          },
+          response.eventId,
+          { skipServerTrack: Boolean(response.eventId) }
+        );
+      }
+
+      setSuccessData({
+        leadUuid: response.leadUuid,
+        customerName: customerName.trim(),
+        phoneNumber,
+        productTitle: product.title,
+        price: confirmedTotal,
+        currency: product.currency,
+        selectedSize: response.selectedSize ?? (selectedSize || null),
+        quantity: confirmedQty,
+        region: response.region ?? normalizedRegion,
+        sourceType: response.sourceType ?? 'direct',
+        ownerStreamCta: response.ownerStreamCta ?? null,
+      });
+    } catch (err: any) {
+      setErrorMessage(err.message || t.public.errOrderFailed);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className={`${
+        previewMode ? 'min-h-full' : 'min-h-screen'
+      } w-full bg-[#f8fafc] dark:bg-[#121215] text-slate-900 dark:text-[#F4F4F6] flex flex-col items-center justify-start relative overflow-x-clip selection:bg-amber-500 selection:text-black`}
+    >
+      {/* Soft ambient depth */}
+      <div className={`${previewMode ? 'absolute' : 'fixed'} inset-0 pointer-events-none z-0 overflow-hidden`}>
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[500px] sm:w-[700px] h-[480px] sm:h-[650px] bg-amber-500/[0.06] dark:bg-amber-500/[0.04] rounded-full blur-[150px]" />
+        <div className="absolute bottom-1/4 left-1/3 w-[380px] sm:w-[500px] h-[380px] sm:h-[500px] bg-slate-400/[0.08] dark:bg-zinc-400/[0.04] rounded-full blur-[160px]" />
+      </div>
+
+      {/* 9:16 mobile-first centered container */}
+      <main
+        className={`relative z-10 w-full max-w-[480px] bg-white dark:bg-[#1c1c20] ${
+          previewMode ? 'min-h-full pb-4' : 'sm:border-x border-slate-200 dark:border-[#2e2f36] shadow-2xl min-h-screen pb-8 sm:pb-10'
+        } flex flex-col`}
+      >
+        {/* Sticky Brand Header + Smart Quick Checkout Bar */}
+        <header className="sticky top-0 z-40 select-none w-full">
+          <div className="relative z-30 bg-white/95 dark:bg-[#222227]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#32343d] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
+              <span className="w-6 h-6 rounded-lg bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-black shadow-sm shadow-amber-500/20 shrink-0">
+                <ShoppingBag className="w-3.5 h-3.5 text-black" />
+              </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[11px] min-[375px]:text-xs sm:text-sm font-black tracking-wide text-slate-900 dark:text-white uppercase truncate">
+                  ONLINE MARKET
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 font-bold border border-amber-300 dark:border-amber-500/35 shrink-0">
+                  SHOP
+                </span>
+              </div>
+            </div>
+
+            {previewMode && (
+              <div className="flex items-center gap-1.5 shrink-0 relative z-40">
+                <LanguageSwitcher compact />
+                <ThemeSwitcher compact iconOnlyOnMobile />
+              </div>
+            )}
+          </div>
+
+          {/* Sticky Top Quick Checkout Bar (auto-hides via fade-out when order form is visible) */}
+          <div
+            aria-hidden={isOrderFormVisible}
+            className={`absolute top-full left-0 right-0 z-10 bg-white/95 dark:bg-[#1e1f24]/95 backdrop-blur-lg border-b border-slate-200 dark:border-[#32343d] px-3.5 sm:px-4 py-2 shadow-md dark:shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-all duration-300 ease-out ${
+              isOrderFormVisible
+                ? 'opacity-0 -translate-y-2 pointer-events-none'
+                : 'opacity-100 translate-y-0 pointer-events-auto'
+            }`}
+          >
+            <button
+              type="button"
+              tabIndex={isOrderFormVisible ? -1 : 0}
+              onClick={scrollToOrderForm}
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-red-600/30 border border-red-400/50 dark:border-rose-400/40 active:scale-[0.98] transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer group"
+            >
+              <span className="truncate">{displayOrderBtn}</span>
+              <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+            </button>
+          </div>
+        </header>
+
+        {/* Product Visual Presentation (top spacing reserves clean room for the sticky top CTA bar on load) */}
+        <div className="px-3.5 sm:px-5 pb-3.5 sm:pb-5 pt-[72px] sm:pt-[74px]">
+          <h1 className="sr-only">{product.title || t.productEditor.namePlaceholder}</h1>
+
+          {/* Unified Auto-Rotating Gallery (Main Frame + Strip) */}
+          <div
+            onMouseEnter={() => setIsGalleryPaused(true)}
+            onMouseLeave={() => setIsGalleryPaused(false)}
+            onTouchStart={() => setIsGalleryPaused(true)}
+            onTouchEnd={() => setIsGalleryPaused(false)}
+            onTouchCancel={() => setIsGalleryPaused(false)}
+          >
+            {/* Main Unified Media Viewer (Photo or Video inside same space-saving frame) */}
+            <div className="relative aspect-square w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-100 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] shadow-xl group">
+              {activeMedia === 'video' && parsedVideo ? (
+                <ProductVideoPlayer
+                  videoUrl={product.videoUrl}
+                  title={product.title || t.productEditor.namePlaceholder}
+                  posterImage={product.mainImage || undefined}
+                  inGallery
+                  autoStart
+                  defaultMuted
+                  onVideoEnded={handleGalleryVideoEnded}
+                  onAutoplayBlocked={handleGalleryVideoAutoplayBlocked}
+                  onVideoPlay={handleGalleryVideoPlay}
+                />
+              ) : selectedImage ? (
+                <img
+                  key={selectedImage}
+                  src={selectedImage}
+                  alt={product.title || t.productEditor.namePlaceholder}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-slate-400 dark:text-zinc-500 p-6 text-center">
+                  <ImageIcon className="w-10 h-10 opacity-60" />
+                  <span className="text-xs font-medium">{t.productEditor.previewNoImage}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Unified Gallery Strip (Photos + Video as one item in the strip) */}
+            {gallerySlides.length > 1 && (
+              <div
+                ref={galleryStripRef}
+                className="flex gap-2.5 mt-3 overflow-x-auto pb-1 scrollbar-none"
+              >
+                {allImages.map((img, idx) => {
+                  const isActiveImg = activeMedia === 'image' && safeGalleryIndex === idx;
+                  return (
+                    <button
+                      key={`img-${idx}`}
+                      type="button"
+                      onClick={() => handleSelectGalleryIndex(idx)}
+                      className={`w-16 h-16 rounded-xl overflow-hidden shrink-0 border-2 transition cursor-pointer ${
+                        isActiveImg
+                          ? 'border-amber-500 scale-95 shadow-md shadow-amber-500/20'
+                          : 'border-slate-200 dark:border-[#32343d] opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <img
+                        src={img}
+                        alt={`${product.title} ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  );
+                })}
+
+                {parsedVideo && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGalleryIndex(allImages.length)}
+                    aria-label={t.video.playAria}
+                    className={`relative w-16 h-16 rounded-xl overflow-hidden shrink-0 border-2 transition cursor-pointer bg-slate-900 dark:bg-[#141417] ${
+                      activeMedia === 'video'
+                        ? 'border-amber-500 scale-95 shadow-md shadow-amber-500/25'
+                        : 'border-slate-200 dark:border-[#32343d] opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    {videoThumbSrc ? (
+                      <img
+                        src={videoThumbSrc}
+                        alt={`${product.title} ${t.video.coverAltSuffix}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover opacity-70"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-slate-800 to-slate-950 dark:from-[#2E3138] dark:to-[#141417]" />
+                    )}
+                    <div className="absolute inset-0 bg-black/35 flex flex-col items-center justify-center gap-0.5">
+                      <span className="w-7 h-7 rounded-full bg-amber-500 text-black flex items-center justify-center shadow">
+                        <Play className="w-3.5 h-3.5 fill-black ml-0.5" />
+                      </span>
+                      <span className="text-[9px] font-black tracking-wider text-white uppercase drop-shadow">
+                        VIDEO
+                      </span>
+                    </div>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Price Area */}
+          <div className="mt-4 p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] shadow-sm dark:shadow-lg">
+            <div className="flex items-start justify-between gap-3">
+              {/* Promo Price Column */}
+              <div className="min-w-0">
+                <span className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-300 uppercase font-extrabold tracking-wider block mb-1">
+                  {t.public.promoPriceLabel}
+                </span>
+                <div className="font-serif text-2xl sm:text-[32px] font-black text-emerald-600 dark:text-emerald-400 tracking-normal tabular-nums flex items-baseline gap-1.5 flex-wrap leading-none">
+                  <span>{product.discountPrice.toLocaleString(dateLocale)}</span>
+                  <span className="text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                    {displayCurrency}
+                  </span>
+                </div>
+              </div>
+
+              {/* Old Price & Discount Badge Column */}
+              <div className="text-right shrink-0 flex flex-col items-end">
+                <div className="flex items-center justify-end gap-2 mb-1">
+                  {product.originalPrice > product.discountPrice && (
+                    <span className="text-xs sm:text-sm text-slate-600 dark:text-[#E5E7EB] uppercase font-extrabold tracking-wider">
+                      {t.public.oldPriceLabel}
+                    </span>
+                  )}
+                  {discountPercent > 0 && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm sm:text-base font-black tracking-wider shadow-md shadow-red-600/30 border border-rose-300/40 tabular-nums">
+                      -{discountPercent}%
+                    </span>
+                  )}
+                </div>
+
+                {product.originalPrice > product.discountPrice && (
+                  <div className="font-serif text-base sm:text-xl font-bold text-slate-700 dark:text-[#F4F4F6] tracking-wide tabular-nums whitespace-nowrap mt-0.5">
+                    <span className="relative inline-block px-0.5">
+                      <span>
+                        {product.originalPrice.toLocaleString(dateLocale)} {displayCurrency}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -left-0.5 -right-0.5 top-1/2 -translate-y-1/2 h-[2px] bg-rose-600 dark:bg-rose-500 rounded-full -rotate-[2deg]"
+                      />
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Countdown Timer (Real Date or Optional 24h Evergreen Cyclic Mode) */}
+          <CountdownTimer
+            expiryDate={product.countdownExpiry}
+            enabled={product.timerEnabled}
+            evergreenEnabled={Boolean(product.evergreenTimerEnabled)}
+            expiredMessage={product.expiredMessage}
+            productKey={product.slug || product.id}
+            useContextLanguage={Boolean(previewMode)}
+          />
+
+          {/* Product Description */}
+          <div className="my-5 bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-2xl p-3.5 sm:p-4">
+            <h2 className="text-xs uppercase font-bold text-amber-600 dark:text-amber-400 tracking-wider mb-2 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>{t.public.productDetailsHeading}</span>
+            </h2>
+            <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white mb-1.5 break-words">
+              {(product.title || '').trim() || t.productEditor.namePlaceholder}
+            </p>
+            <p className="text-slate-700 dark:text-[#E5E7EB] text-sm leading-relaxed whitespace-pre-line font-normal break-words">
+              {(product.description || '').trim() || t.productEditor.previewDescFallback}
+            </p>
+          </div>
+
+          {/* Trust Badges (hidden completely if empty/unconfigured) */}
+          {trustBadgesList.length > 0 && (
+            <div className="space-y-2 mb-6">
+              {trustBadgesList.map((badge, idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#222227]/85 border border-slate-200 dark:border-[#32343d] text-xs sm:text-sm text-slate-700 dark:text-[#E5E7EB]"
+                >
+                  <div className="w-6 h-6 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 flex items-center justify-center shrink-0">
+                    <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  </div>
+                  <span className="font-medium break-words min-w-0">{badge}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* ORDER FORM SECTION */}
+          <div
+            ref={formRef}
+            className="mt-6 scroll-mt-20 rounded-3xl bg-slate-50 dark:bg-[#222227] border-2 border-amber-500/50 dark:border-amber-500/45 p-4 sm:p-6 shadow-md dark:shadow-xl relative"
+          >
+            <div className="text-center mb-5">
+              <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">{t.public.orderFormTitle}</h3>
+              <p className="text-sm sm:text-base text-slate-600 dark:text-[#D1D5DB] mt-1.5 leading-snug">
+                {t.public.orderFormSubtitle}
+              </p>
+            </div>
+
+            {errorMessage && (
+              <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-200 dark:border-red-500/50 text-red-700 dark:text-red-200 text-xs sm:text-sm text-center font-medium">
+                {errorMessage}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitOrder} className="space-y-4">
+              {/* Honeypot field */}
+              <input
+                type="text"
+                name="website_url"
+                value={honeypot}
+                onChange={e => setHoneypot(e.target.value)}
+                tabIndex={-1}
+                autoComplete="off"
+                className="hidden"
+              />
+
+              {/* Full Name */}
+              {showNameField && (
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide mb-1.5 flex-wrap">
+                    <User className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>{t.public.nameLabel}</span>
+                    <span className="text-[11px] font-semibold lowercase tracking-normal text-emerald-600 dark:text-emerald-400">
+                      {t.public.requiredBadge}
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={e => setCustomerName(e.target.value)}
+                    placeholder={t.public.namePlaceholder}
+                    className="w-full min-h-[44px] bg-white dark:bg-[#18181c] border border-slate-300 dark:border-[#383a44] rounded-xl px-4 py-3 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition"
+                  />
+                </div>
+              )}
+
+              {/* Phone Number with Uzbekistan +998 Mask */}
+              {showPhoneField && (
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label
+                      htmlFor="order-phone"
+                      className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide flex-wrap"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span>{t.public.phoneLabel}</span>
+                      <span className="text-[11px] font-semibold lowercase tracking-normal text-emerald-600 dark:text-emerald-400">
+                        {t.public.requiredBadge}
+                      </span>
+                    </label>
+                    {phoneReady && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                        <CheckCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>{t.public.phoneReadyLabel}</span>
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    id="order-phone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    required
+                    maxLength={17}
+                    value={phoneNumber}
+                    onChange={handlePhoneChange}
+                    onFocus={handlePhoneFocus}
+                    onKeyDown={handlePhoneKeyDown}
+                    placeholder="+998 90 123 45 67"
+                    className={`w-full min-h-[44px] bg-white dark:bg-[#18181c] border rounded-xl px-4 py-3 text-base sm:text-sm text-slate-900 dark:text-white font-mono tracking-wide placeholder-slate-400 dark:placeholder-zinc-400 focus:outline-none focus:ring-1 transition ${
+                      phoneReady
+                        ? 'border-emerald-500/70 focus:border-emerald-500 focus:ring-emerald-500/40'
+                        : 'border-slate-300 dark:border-[#383a44] focus:border-amber-500 focus:ring-amber-500'
+                    }`}
+                  />
+                  <p className="text-sm text-slate-600 dark:text-[#D1D5DB] mt-1.5 leading-snug">
+                    {t.public.phoneHint}
+                  </p>
+                </div>
+              )}
+
+              {/* Uzbekistan Region / Viloyat Select (Optional) */}
+              <div>
+                <label
+                  htmlFor="order-region"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide mb-1.5 flex-wrap"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>{t.public.regionLabel}</span>
+                  <span className="text-[11px] font-semibold lowercase tracking-normal text-emerald-600 dark:text-emerald-400">
+                    {t.public.optionalBadge}
+                  </span>
+                </label>
+                <select
+                  id="order-region"
+                  value={region}
+                  onChange={e => {
+                    setRegion(e.target.value);
+                  }}
+                  className="w-full min-h-[44px] bg-white dark:bg-[#18181c] border border-slate-300 dark:border-[#383a44] rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition cursor-pointer"
+                >
+                  <option value="" className="bg-white dark:bg-[#222227] text-slate-400 dark:text-zinc-400">
+                    {t.public.regionPlaceholder}
+                  </option>
+                  {UZBEKISTAN_REGIONS.map(reg => (
+                    <option key={reg} value={reg} className="bg-white dark:bg-[#222227] text-slate-900 dark:text-white">
+                      {reg}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Size Selection (only when enabled & sizes configured) */}
+              {showSizeSelector && (
+                <div
+                  className={`p-3 rounded-2xl border transition ${
+                    sizeError
+                      ? 'bg-red-50 dark:bg-red-950/30 border-red-300 dark:border-red-500/70'
+                      : 'bg-white dark:bg-[#282930]/75 border-slate-200 dark:border-[#383a44]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide">
+                      <Ruler className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span>
+                        {t.public.sizeLabel}
+                        {product.sizeRequired !== false ? ' *' : ''}
+                      </span>
+                    </label>
+                    {selectedSize && (
+                      <span className="text-xs font-bold text-amber-700 dark:text-amber-300">{selectedSize}</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {parsedSizes.map(size => {
+                      const isSelected = selectedSize === size;
+                      return (
+                        <button
+                          key={size}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSize(size);
+                            setSizeError(false);
+                            if (errorMessage === t.public.errSizeRequired) {
+                              setErrorMessage(null);
+                            }
+                          }}
+                          className={`min-h-[44px] min-w-[48px] px-4 py-2 rounded-xl text-sm font-bold border transition cursor-pointer select-none ${
+                            isSelected
+                              ? 'bg-amber-500 text-black border-amber-500 dark:border-amber-400 shadow-md shadow-amber-500/20'
+                              : 'bg-slate-100 dark:bg-[#2c2e36] text-slate-800 dark:text-[#F4F4F6] border-slate-300 dark:border-[#424550] hover:border-amber-500/60'
+                          }`}
+                        >
+                          {size}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Quantity Stepper (only when allowQuantitySelection is enabled) */}
+              {showQtySelector && (
+                <div className="p-3 rounded-2xl bg-white dark:bg-[#282930]/75 border border-slate-200 dark:border-[#383a44] space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide">
+                      {t.public.quantityLabel}
+                    </span>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="Kamaytirish"
+                        disabled={quantity <= 1}
+                        onClick={() => setQuantity(q => Math.max(1, q - 1))}
+                        className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2c2e36] dark:hover:bg-[#383b45] border border-slate-300 dark:border-[#424550] text-slate-900 dark:text-white flex items-center justify-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+
+                      <span className="min-w-[48px] text-center font-black text-base text-slate-900 dark:text-white tabular-nums">
+                        {quantity}
+                      </span>
+
+                      <button
+                        type="button"
+                        aria-label="Ko'paytirish"
+                        disabled={quantity >= maxAllowedQty}
+                        onClick={() => setQuantity(q => Math.min(maxAllowedQty, q + 1))}
+                        className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2c2e36] dark:hover:bg-[#383b45] border border-slate-300 dark:border-[#424550] text-slate-900 dark:text-white flex items-center justify-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-[#383a44] text-sm">
+                    <span className="text-slate-600 dark:text-[#D1D5DB] font-medium">{t.public.totalLabel}</span>
+                    <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {totalAmount.toLocaleString(dateLocale)} {displayCurrency}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Submit Order Button (High-Contrast Red for clear white text) */}
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-gradient-to-r from-red-600 via-red-500 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-sm sm:text-base uppercase tracking-wider shadow-xl shadow-red-600/30 border border-red-400/30 active:scale-[0.98] transition flex items-center justify-center gap-2 group cursor-pointer disabled:opacity-50"
+              >
+                {isSubmitting ? (
+                  <span className="animate-pulse">{t.public.submitting}</span>
+                ) : (
+                  <>
+                    <span className="truncate">{displayOrderBtn}</span>
+                    <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-1" />
+                  </>
+                )}
+              </button>
+
+              <p className="text-[11px] sm:text-xs text-center text-slate-500 dark:text-zinc-400 leading-snug pt-0.5 px-2">
+                {t.public.consentMicroText}
+              </p>
+
+              {/* Delivery & Payment Guarantee Lines */}
+              <div className="text-center space-y-2 pt-1.5">
+                <div className="flex items-center justify-center px-1">
+                  <div className="inline-flex items-center justify-center gap-2 max-w-full text-[13px] sm:text-base text-amber-700 dark:text-amber-300 font-semibold leading-snug">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      className="w-[18px] h-[18px] text-amber-600 dark:text-amber-400 shrink-0"
+                    >
+                      <path d="M3 6h11v10H3z" />
+                      <path d="M14 9h4l3 3v4h-7V9z" />
+                      <circle cx="7.5" cy="17.5" r="2" />
+                      <circle cx="17.5" cy="17.5" r="2" />
+                    </svg>
+                    <span className="break-words">{t.public.deliveryNote}</span>
+                  </div>
+                </div>
+                <p className="text-[13px] sm:text-base text-slate-600 dark:text-[#D1D5DB] font-medium leading-snug break-words px-1">
+                  {displaySubBtn}
+                </p>
+              </div>
+            </form>
+          </div>
+
+          {/* Footer Text (5x rapid tap opens secret admin login modal) */}
+          <footer className="mt-8 text-center text-xs text-slate-500 dark:text-zinc-400 border-t border-slate-200 dark:border-[#32343d] pt-5">
+            <p
+              onClick={handleSecretClick}
+              className="select-none py-2 px-3 inline-block cursor-default"
+            >
+              {displayFooterText}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 mt-1 text-[11px] text-slate-400 dark:text-zinc-500">
+              <span>{t.public.privacyPolicy}</span>
+              <span aria-hidden="true">•</span>
+              <span>{t.public.termsOfUse}</span>
+              <span aria-hidden="true">•</span>
+              <span>{t.public.guarantee}</span>
+              <span aria-hidden="true">•</span>
+              <a
+                href="/partner?apply=1"
+                className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
+              >
+                {t.public.becomePartnerLink}
+              </a>
+              <span aria-hidden="true">•</span>
+              <a
+                href="/vendor-apply"
+                className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
+              >
+                {t.public.becomeVendorLink}
+              </a>
+            </div>
+          </footer>
+        </div>
+      </main>
+
+      {/* Success Modal */}
+      {successData && (
+        <OrderModalSuccess
+          leadUuid={successData.leadUuid}
+          customerName={successData.customerName}
+          phoneNumber={successData.phoneNumber}
+          productTitle={successData.productTitle}
+          price={successData.price}
+          currency={successData.currency}
+          selectedSize={successData.selectedSize}
+          quantity={successData.quantity}
+          region={successData.region}
+          sourceType={successData.sourceType}
+          ownerStreamCta={successData.ownerStreamCta}
+          onClose={() => setSuccessData(null)}
+        />
+      )}
+    </div>
+  );
+};

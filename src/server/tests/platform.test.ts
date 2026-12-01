@@ -1,0 +1,2367 @@
+/**
+ * Automated Test Suite for ONLINE MARKET SHOP
+ * Validates: Auth, RBAC permissions, products, leads, UTM attribution, Meta campaign safety, rate limiting
+ */
+
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import { db } from '../../db/index.ts';
+import {
+  users,
+  products,
+  productCreatives,
+  leads,
+  adCampaigns,
+  sessions,
+  affiliates,
+  affiliateApplications,
+  affiliateSessions,
+  affiliateStreams,
+  affiliatePayouts,
+  ownerStreams,
+  vendors,
+  permissions,
+} from '../../db/schema.ts';
+import { ensureCatalogPermissions, ensureSchemaExtensions } from '../../db/seed.ts';
+import { eq, desc, and } from 'drizzle-orm';
+import {
+  createSession,
+  getUserWithPermissions,
+  hashPassword,
+  verifyPassword,
+  getSuperAdminEnvConfig,
+  syncSuperAdminFromEnv,
+  verifySuperAdminEnvCredentials,
+} from '../auth.ts';
+import { MetaMarketingService, buildConversionsApiPayload } from '../metaService.ts';
+import { formatNewLeadTelegramMessage } from '../telegramService.ts';
+import {
+  calculateDiscountPercent,
+  parseProductSizes,
+  isSuspiciousCustomerName,
+  analyzeLeadQuality,
+  UZBEKISTAN_REGIONS,
+  UZBEKISTAN_REGION_QUICK_OPTIONS,
+  formatUzbekPhoneInput,
+  isValidCustomerName,
+  isValidUzbekPhone,
+  normalizeOptionalOrderRegion,
+  sanitizeHttpUrl,
+  isSafeHttpUrl,
+  resolveSuccessModalActions,
+  buildOwnerStreamUrl,
+  evaluateOwnerStreamUrlStatus,
+} from '../../lib/leadValidation.ts';
+import {
+  isSpecialPortalPath,
+  shouldFollowDeviceSystemTheme,
+  resolveEffectiveTheme,
+} from '../../lib/themeResolution.ts';
+import { uz } from '../../i18n/translations/uz.ts';
+import { ru } from '../../i18n/translations/ru.ts';
+import { en } from '../../i18n/translations/en.ts';
+import {
+  LEAD_CSV_HEADERS,
+  MISSING_TEXT_VALUE,
+  buildLeadsCsv,
+  filterLeadsForExport,
+  formatPhoneForExcelCsv,
+  ExportableLeadRecord,
+} from '../../lib/leadExport.ts';
+import {
+  calculateCommissionAmount,
+  computeEffectiveCpaTerms,
+  computeInitialAffiliateCommission,
+  computePartnerBalanceSummary,
+  evaluateCommissionForStatusChange,
+  maskPhoneForPartner,
+  sanitizeReferralCode,
+  suggestReferralCodeFromApplicant,
+  validateAffiliateApplicationInput,
+} from '../../lib/affiliateCommission.ts';
+import { createPartnerSession, invalidateAllPartnerSessions } from '../partnerAuth.ts';
+import {
+  filterAndSortCatalogItems,
+  buildPartnerSafeOffer,
+  normalizeVendorBusinessType,
+  normalizeVendorStatus,
+  normalizeVendorFulfillmentModel,
+  VENDOR_FULFILLMENT_MODELS,
+  validateVendorFormInput,
+  normalizeProductVariants,
+  formatOfferPriceRange,
+  buildGallerySlides,
+  getNextGallerySlideIndex,
+  shouldUseGallerySlideTimer,
+  parseProductVideoUrl,
+  buildYoutubeEmbedUrl,
+  normalizeProductTrustBadges,
+  resolveProductTrustBadges,
+  buildPreviewProductFromEditorState,
+  deriveVendorStoreName,
+} from '../../lib/productCatalog.ts';
+import {
+  computeUzbekStirCheckDigit,
+  inspectUzbekStir,
+  computeUzbekPinflCheckDigit,
+  inspectUzbekPinfl,
+  inspectVendorLegalAndDocs,
+  buildVendorLookupUrls,
+} from '../../lib/vendorVerification.ts';
+
+async function runTests() {
+  console.log('--- STARTING ONLINE MARKET SHOP AUTOMATED TESTS ---');
+  let passed = 0;
+  let failed = 0;
+
+  function assert(condition: boolean, testName: string) {
+    if (condition) {
+      console.log(`[PASS] ${testName}`);
+      passed++;
+    } else {
+      console.error(`[FAIL] ${testName}`);
+      failed++;
+    }
+  }
+
+  try {
+    await ensureSchemaExtensions();
+    await ensureCatalogPermissions();
+
+    // 1. Super Admin Authentication & Strict Environment Variable Enforcement
+    const envCfg = getSuperAdminEnvConfig();
+    if (envCfg.hasAny) {
+      await syncSuperAdminFromEnv();
+    }
+
+    const adminRows = await db.select().from(users).where(eq(users.role, 'SUPER_ADMIN')).limit(1);
+    assert(adminRows.length > 0, 'Test 1: Super admin user exists in PostgreSQL');
+
+    if (adminRows.length > 0 && envCfg.isComplete && envCfg.password && envCfg.username) {
+      const match = await verifyPassword(envCfg.password, adminRows[0].passwordHash || '');
+      assert(match, 'Test 2: Super Admin DB password hash matches active SUPER_ADMIN_PASSWORD env');
+      assert(
+        verifySuperAdminEnvCredentials(envCfg.username, envCfg.password) === true,
+        'Test 2b: Active SUPER_ADMIN_* env credentials pass verification'
+      );
+    } else {
+      // Standalone CLI environment check: temporarily simulate overridden SUPER_ADMIN_* env vars
+      const prevUser = process.env.SUPER_ADMIN_USERNAME;
+      const prevEmail = process.env.SUPER_ADMIN_EMAIL;
+      const prevPass = process.env.SUPER_ADMIN_PASSWORD;
+      try {
+        process.env.SUPER_ADMIN_USERNAME = 'custom_env_admin';
+        process.env.SUPER_ADMIN_EMAIL = 'custom_env@example.uz';
+        process.env.SUPER_ADMIN_PASSWORD = 'CustomStrongEnv#2026';
+
+        assert(
+          verifySuperAdminEnvCredentials('custom_env_admin', 'CustomStrongEnv#2026') === true &&
+            verifySuperAdminEnvCredentials('custom_env@example.uz', 'CustomStrongEnv#2026') === true,
+          'Test 2: Active SUPER_ADMIN_* env credentials pass verification'
+        );
+        assert(
+          verifySuperAdminEnvCredentials('superadmin', 'Admin2026!Pass') === false &&
+            verifySuperAdminEnvCredentials('admin@onlinemarket.uz', 'Admin2026!Pass') === false &&
+            verifySuperAdminEnvCredentials('custom_env_admin', 'Admin2026!Pass') === false,
+          'Test 2b: Legacy hardcoded credentials strictly rejected when env vars differ'
+        );
+      } finally {
+        if (prevUser === undefined) delete process.env.SUPER_ADMIN_USERNAME;
+        else process.env.SUPER_ADMIN_USERNAME = prevUser;
+        if (prevEmail === undefined) delete process.env.SUPER_ADMIN_EMAIL;
+        else process.env.SUPER_ADMIN_EMAIL = prevEmail;
+        if (prevPass === undefined) delete process.env.SUPER_ADMIN_PASSWORD;
+        else process.env.SUPER_ADMIN_PASSWORD = prevPass;
+      }
+    }
+
+    // 2. RBAC Permissions Check
+    const superAdminWithPerms = adminRows.length > 0 ? await getUserWithPermissions(adminRows[0].id) : null;
+    assert(
+      Boolean(superAdminWithPerms && superAdminWithPerms.permissions.includes('products.create') && superAdminWithPerms.permissions.includes('leads.export')),
+      'Test 3: Super Admin has full granular RBAC permissions'
+    );
+
+    // 3. Operator Permissions Check
+    const operatorRows = await db.select().from(users).where(eq(users.username, 'operator1')).limit(1);
+    if (operatorRows.length > 0) {
+      const opWithPerms = await getUserWithPermissions(operatorRows[0].id);
+      assert(
+        Boolean(opWithPerms && opWithPerms.permissions.includes('leads.view') && !opWithPerms.permissions.includes('admins.delete')),
+        'Test 4: Operator has restricted permissions (cannot delete admins)'
+      );
+    }
+
+    // 4. Products & Unique Subdomains
+    const prods = await db.select().from(products);
+    assert(prods.length >= 3, `Test 5: Seeded products exist in PostgreSQL (found: ${prods.length})`);
+
+    const slugs = prods.map(p => p.slug);
+    const uniqueSlugs = new Set(slugs);
+    assert(slugs.length === uniqueSlugs.size, 'Test 6: All product subdomains are completely unique');
+
+    // 5. Public Product Landing Page Fetch
+    const smartWatch = prods.find(p => p.slug === 'smart-soat');
+    assert(Boolean(smartWatch && smartWatch.isPublished), 'Test 7: Public product "smart-soat" is published and accessible');
+    assert(smartWatch!.originalPrice > smartWatch!.discountPrice, 'Test 8: Discount price is lower than original price');
+
+    // 6. Lead Submission & Snapshot Preservation
+    const testLeadUuid = `test-lead-${Date.now()}`;
+    const newLead = await db.insert(leads).values({
+      leadUuid: testLeadUuid,
+      customerName: 'Test Hamdamov',
+      phoneNumber: '+998901112233',
+      productId: smartWatch!.id,
+      productTitleSnapshot: smartWatch!.title,
+      productSubdomain: smartWatch!.slug,
+      originalPriceSnapshot: smartWatch!.originalPrice,
+      discountPriceSnapshot: smartWatch!.discountPrice,
+      status: 'Yangi',
+      utmSource: 'facebook_test',
+      utmCampaign: 'test_campaign_auto',
+      fbclid: 'test_fbclid_999',
+    }).returning();
+
+    assert(Boolean(newLead[0] && newLead[0].id), 'Test 9: Lead successfully stored in PostgreSQL');
+    assert(newLead[0].utmSource === 'facebook_test', 'Test 10: UTM attribution parameters preserved in database');
+    assert(newLead[0].productTitleSnapshot === smartWatch!.title, 'Test 11: Product title snapshot correctly frozen in order record');
+
+    // Clean up test lead
+    await db.delete(leads).where(eq(leads.id, newLead[0].id));
+
+    // 7. Meta Campaign Safety Guard Check
+    let caughtSafetyError = false;
+    try {
+      await MetaMarketingService.createCampaign({
+        productId: smartWatch!.id,
+        name: 'Unconfirmed Campaign',
+        objective: 'OUTCOME_LEADS',
+        headline: 'Test Headline',
+        adText: 'Test Ad Text',
+        imageUrl: smartWatch!.mainImage,
+        targetSubdomain: smartWatch!.slug,
+        placements: ['facebook', 'instagram'],
+        targetingCountry: 'UZ',
+        targetingAgeMin: 18,
+        targetingAgeMax: 65,
+        targetingGender: 'ALL',
+        dailyBudget: 50,
+        currency: 'USD',
+        isConfirmed: false, // Must throw safety error!
+      });
+    } catch (err: any) {
+      caughtSafetyError = true;
+    }
+    assert(caughtSafetyError, 'Test 12: Safety Guard: Unconfirmed campaign throws error and prevents budget spend');
+
+    // 8. Meta Campaign Creation in PAUSED state
+    const validCamp = await MetaMarketingService.createCampaign({
+      productId: smartWatch!.id,
+      name: 'Automated Test Campaign',
+      objective: 'OUTCOME_LEADS',
+      headline: 'Test Headline',
+      adText: 'Test Ad Text',
+      imageUrl: smartWatch!.mainImage,
+      targetSubdomain: smartWatch!.slug,
+      placements: ['facebook', 'instagram'],
+      targetingCountry: 'UZ',
+      targetingAgeMin: 18,
+      targetingAgeMax: 65,
+      targetingGender: 'ALL',
+      dailyBudget: 20,
+      currency: 'USD',
+      isConfirmed: true,
+    });
+
+    assert(validCamp.campaign.status === 'PAUSED', 'Test 13: Safety Guard: New campaign defaults to PAUSED status');
+
+    // Clean up test campaign
+    await db.delete(adCampaigns).where(eq(adCampaigns.id, validCamp.campaign.id));
+
+    // 9. Discount Percentage Calculator & Size Parsing
+    assert(calculateDiscountPercent(380000, 190000) === 50, 'Test 14: Discount percentage calculates accurately (50%)');
+    assert(calculateDiscountPercent(100000, 120000) === 0, 'Test 15: Invalid/non-positive discount clamps to 0%');
+    const parsedSizes = parseProductSizes('["S", "M", "L", "M", " XL "]');
+    assert(
+      parsedSizes.length === 4 && parsedSizes[0] === 'S' && parsedSizes[3] === 'XL',
+      'Test 16: Product sizes JSON parses, trims, and deduplicates cleanly'
+    );
+
+    // 10. Anti-Spam & Lead Quality Detection
+    assert(isSuspiciousCustomerName('gfhfghgxv') === true, 'Test 17: Gibberish name "gfhfghgxv" flagged as suspicious');
+    assert(isSuspiciousCustomerName('Sardorbek Alimov') === false, 'Test 18: Valid Uzbek customer name passes anti-spam');
+    const qualityCheck = analyzeLeadQuality('gfhfghgxv', '+998901234567');
+    assert(qualityCheck.isSuspicious === true && qualityCheck.isSuspiciousName === true, 'Test 19: analyzeLeadQuality flags suspicious lead accurately');
+
+    // 11. Multi-Quantity, Size, TotalAmount & Uzbekistan Region Lead Persistence
+    const multiLeadUuid = `test-multi-${Date.now()}`;
+    const qty = 3;
+    const expectedTotal = smartWatch!.discountPrice * qty;
+    const multiLead = await db.insert(leads).values({
+      leadUuid: multiLeadUuid,
+      customerName: 'Sardorbek Alimov',
+      phoneNumber: '+998909876543',
+      productId: smartWatch!.id,
+      productTitleSnapshot: smartWatch!.title,
+      productSubdomain: smartWatch!.slug,
+      originalPriceSnapshot: smartWatch!.originalPrice,
+      discountPriceSnapshot: smartWatch!.discountPrice,
+      selectedSize: 'XL',
+      quantity: qty,
+      totalAmount: expectedTotal,
+      region: UZBEKISTAN_REGIONS[0],
+      status: 'Yangi',
+    }).returning();
+
+    assert(
+      Boolean(
+        multiLead[0] &&
+        multiLead[0].selectedSize === 'XL' &&
+        multiLead[0].quantity === 3 &&
+        multiLead[0].totalAmount === expectedTotal &&
+        multiLead[0].region === UZBEKISTAN_REGIONS[0]
+      ),
+      'Test 20: Lead with size, quantity, totalAmount, and Uzbekistan region persists accurately'
+    );
+
+    await db.delete(leads).where(eq(leads.id, multiLead[0].id));
+
+    // 12. Excel / CSV Export Schema, Escaping, Phone Safety & Filter Tests
+    const parseRfc4180Csv = (csvInput: string): string[][] => {
+      const content = csvInput.startsWith('\uFEFF') ? csvInput.slice(1) : csvInput;
+      const rows: string[][] = [];
+      let currentRow: string[] = [];
+      let currentField = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < content.length; i++) {
+        const ch = content[i];
+        const next = content[i + 1];
+
+        if (inQuotes) {
+          if (ch === '"' && next === '"') {
+            currentField += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            currentField += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ',') {
+          currentRow.push(currentField);
+          currentField = '';
+        } else if (ch === '\r' && next === '\n') {
+          currentRow.push(currentField);
+          rows.push(currentRow);
+          currentRow = [];
+          currentField = '';
+          i++;
+        } else if (ch === '\n') {
+          currentRow.push(currentField);
+          rows.push(currentRow);
+          currentRow = [];
+          currentField = '';
+        } else {
+          currentField += ch;
+        }
+      }
+      if (currentField.length > 0 || currentRow.length > 0) {
+        currentRow.push(currentField);
+        rows.push(currentRow);
+      }
+      return rows;
+    };
+
+    const sampleExportLeads: ExportableLeadRecord[] = [
+      {
+        id: 101,
+        leadUuid: 'uuid-valid-101',
+        customerName: 'Dilshod, "O‘zbek" Karvonov',
+        phoneNumber: '+998901234567',
+        region: 'Toshkent shahri',
+        productTitleSnapshot: 'Smart Watch "Ultra", Pro\nYangi Avlod',
+        selectedSize: '44mm',
+        quantity: 2,
+        discountPriceSnapshot: 295000,
+        totalAmount: 590000,
+        status: 'Tasdiqlandi',
+        utmSource: 'facebook',
+        utmMedium: 'cpc',
+        utmCampaign: 'uz_promo_2026',
+        metaCampaignId: 'meta_123456',
+        productSubdomain: 'smart-soat',
+        createdAt: new Date('2026-11-19T10:15:30.000Z'),
+      },
+      {
+        id: 102,
+        leadUuid: '',
+        customerName: 'gfhfghgxv',
+        phoneNumber: '+998911112233',
+        region: null,
+        productTitleSnapshot: 'AirSound Pro',
+        selectedSize: null,
+        quantity: 1,
+        discountPriceSnapshot: 225000,
+        totalAmount: 0,
+        status: 'Yangi',
+        utmSource: null,
+        utmMedium: '',
+        utmCampaign: null,
+        metaCampaignId: null,
+        productSubdomain: 'simsiz-quloqchin',
+        createdAt: new Date('2026-11-19T12:00:00.000Z'),
+      },
+    ];
+
+    const generatedCsv = buildLeadsCsv(sampleExportLeads);
+    assert(generatedCsv.startsWith('\uFEFF'), 'Test 21: CSV export starts with UTF-8 BOM');
+
+    const parsedCsv = parseRfc4180Csv(generatedCsv);
+    const expectedHeaders = [
+      'Buyurtma ID',
+      'Yaratilgan Vaqt',
+      'Mijoz Ismi',
+      'Telefon Raqam',
+      'Viloyat / Hudud',
+      'Mahsulot Nomi',
+      'O‘lcham / Variant',
+      'Miqdor',
+      "Birlik Narxi (so'm)",
+      "Jami Summa (so'm)",
+      'Holat',
+      'Tekshiruv Belgisi',
+      'UTM Source',
+      'UTM Medium',
+      'UTM Campaign',
+      'Meta Campaign ID',
+      'Subdomen',
+      'Lid UUID',
+      'Trafik Manbasi',
+      'Hamkor Kodi',
+      'Sub1',
+      'Sub2',
+      'Komissiya Holati',
+      "Komissiya (so'm)",
+    ];
+    assert(
+      parsedCsv.length === 3 &&
+        parsedCsv[0].length === 24 &&
+        expectedHeaders.every((h, idx) => parsedCsv[0][idx] === h),
+      'Test 22: CSV headers match exact 24-column specification and order'
+    );
+
+    const row1 = parsedCsv[1];
+    assert(
+      row1[0] === '101' &&
+        row1[1] === '2026-11-19 15:15:30' &&
+        row1[2] === 'Dilshod, "O‘zbek" Karvonov' &&
+        row1[3] === '+998901234567' &&
+        row1[4] === 'Toshkent shahri' &&
+        row1[5] === 'Smart Watch "Ultra", Pro\nYangi Avlod' &&
+        row1[6] === '44mm' &&
+        row1[7] === '2' &&
+        row1[8] === '295000' &&
+        row1[9] === '590000' &&
+        row1[10] === 'Tasdiqlandi' &&
+        row1[11] === 'Oddiy' &&
+        row1[12] === 'facebook' &&
+        row1[13] === 'cpc' &&
+        row1[14] === 'uz_promo_2026' &&
+        row1[15] === 'meta_123456' &&
+        row1[16] === 'smart-soat' &&
+        row1[17] === 'uuid-valid-101' &&
+        row1[18] === 'O‘z do‘kon (Direct)' &&
+        row1[19] === '—' &&
+        row1[22] === 'NONE' &&
+        row1[23] === '0',
+      'Test 23: Valid lead CSV row preserves quotes/commas/newlines, clean +998 phone, clean integers, and quality label'
+    );
+
+    const row2 = parsedCsv[2];
+    assert(
+      row2[0] === '102' &&
+        row2[3] === '+998911112233' &&
+        row2[4] === MISSING_TEXT_VALUE &&
+        row2[6] === MISSING_TEXT_VALUE &&
+        row2[7] === '1' &&
+        row2[8] === '225000' &&
+        row2[9] === '225000' &&
+        row2[11] === 'Shubhali / Test' &&
+        row2[12] === MISSING_TEXT_VALUE &&
+        row2[13] === MISSING_TEXT_VALUE &&
+        row2[14] === MISSING_TEXT_VALUE &&
+        row2[15] === MISSING_TEXT_VALUE &&
+        row2[17] === '—' &&
+        row2[18] === 'O‘z do‘kon (Direct)' &&
+        row2[22] === 'NONE' &&
+        row2[23] === '0',
+      'Test 24: Empty fields render as "Ko‘rsatilmagan" ("—" for empty UUID) and suspicious row renders "Shubhali / Test"'
+    );
+
+    const onlyValid = filterLeadsForExport(sampleExportLeads, { quality: 'valid' });
+    const onlySuspicious = filterLeadsForExport(sampleExportLeads, { quality: 'suspicious' });
+    const onlyConfirmedSearch = filterLeadsForExport(sampleExportLeads, { status: 'Tasdiqlandi', search: 'Toshkent' });
+    assert(
+      onlyValid.length === 1 &&
+        onlyValid[0].id === 101 &&
+        onlySuspicious.length === 1 &&
+        onlySuspicious[0].id === 102 &&
+        onlyConfirmedSearch.length === 1 &&
+        onlyConfirmedSearch[0].id === 101 &&
+        LEAD_CSV_HEADERS.length === 24 &&
+        formatPhoneForExcelCsv('Tel: +998 (90) 123-45-67') === '+998901234567' &&
+        formatPhoneForExcelCsv('901234567') === '+998901234567',
+      'Test 25: Export filtering and messy phone digit extraction work accurately'
+    );
+
+    // 13. Hybrid CPA Commission Calculation & Lifecycle Tests
+    const cplProduct = {
+      cpaEnabled: true,
+      cpaModel: 'CPL' as const,
+      cpaCommissionValue: 30000,
+      cpaTargetStatus: 'Tasdiqlandi' as const,
+    };
+    const standardPartner = {
+      commissionOverrideEnabled: false,
+      customCommissionModel: null,
+      customCommissionValue: null,
+    };
+    const overridePartner = {
+      commissionOverrideEnabled: true,
+      customCommissionModel: 'CPS' as const,
+      customCommissionValue: 15,
+    };
+
+    const stdTerms = computeEffectiveCpaTerms(cplProduct, standardPartner);
+    const ovrTerms = computeEffectiveCpaTerms(cplProduct, overridePartner);
+    assert(
+      stdTerms.model === 'CPL' &&
+        stdTerms.rate === 30000 &&
+        calculateCommissionAmount(stdTerms.model, stdTerms.rate, 400000) === 30000 &&
+        ovrTerms.model === 'CPS' &&
+        ovrTerms.rate === 15 &&
+        calculateCommissionAmount(ovrTerms.model, ovrTerms.rate, 400000) === 60000,
+      'Test 26: CPA commission supports CPL, CPS, and individual partner override rates'
+    );
+
+    const initValid = computeInitialAffiliateCommission({
+      sourceType: 'affiliate',
+      product: cplProduct,
+      affiliate: standardPartner,
+      totalAmount: 400000,
+      customerName: 'Javohir Karimov',
+      phoneNumber: '+998901234567',
+    });
+    const initSus = computeInitialAffiliateCommission({
+      sourceType: 'affiliate',
+      product: cplProduct,
+      affiliate: standardPartner,
+      totalAmount: 400000,
+      customerName: 'gfhfghgxv',
+      phoneNumber: '+998901234567',
+    });
+    assert(
+      initValid.commissionStatus === 'HOLD' &&
+        initValid.commissionAmount === 30000 &&
+        initSus.commissionStatus === 'FROZEN' &&
+        initSus.commissionAmount === 0,
+      'Test 27: Valid affiliate lead starts in HOLD; suspicious lead starts FROZEN with 0 commission'
+    );
+
+    const approvedEval = evaluateCommissionForStatusChange({
+      sourceType: 'affiliate',
+      affiliateId: 1,
+      leadStatus: 'Tasdiqlandi',
+      customerName: 'Javohir Karimov',
+      phoneNumber: '+998901234567',
+      commissionModelSnapshot: 'CPL',
+      commissionRateSnapshot: 30000,
+      commissionTargetStatusSnapshot: 'Tasdiqlandi',
+      totalAmount: 400000,
+      existingApprovedAt: null,
+    });
+    const cancelledEval = evaluateCommissionForStatusChange({
+      sourceType: 'affiliate',
+      affiliateId: 1,
+      leadStatus: 'Bekor qilindi',
+      customerName: 'Javohir Karimov',
+      phoneNumber: '+998901234567',
+      commissionModelSnapshot: 'CPL',
+      commissionRateSnapshot: 30000,
+      commissionTargetStatusSnapshot: 'Tasdiqlandi',
+      totalAmount: 400000,
+      existingApprovedAt: new Date(),
+    });
+    assert(
+      approvedEval.commissionStatus === 'APPROVED' &&
+        approvedEval.commissionAmount === 30000 &&
+        approvedEval.commissionApprovedAt !== null &&
+        cancelledEval.commissionStatus === 'CANCELLED' &&
+        cancelledEval.commissionAmount === 0,
+      'Test 28: Commission transitions HOLD -> APPROVED on target milestone and CANCELLED -> 0 on cancellation'
+    );
+
+    // 14. Partner Balance Calculation, Phone Masking & Export Source Filter
+    const bal = computePartnerBalanceSummary(
+      [
+        { commissionStatus: 'HOLD', commissionAmount: 30000 },
+        { commissionStatus: 'APPROVED', commissionAmount: 90000 },
+        { commissionStatus: 'APPROVED', commissionAmount: 60000 },
+        { commissionStatus: 'CANCELLED', commissionAmount: 0 },
+      ],
+      [
+        { status: 'APPROVED', amount: 50000 },
+        { status: 'PENDING', amount: 40000 },
+        { status: 'REJECTED', amount: 25000 },
+      ]
+    );
+    assert(
+      bal.holdBalance === 30000 &&
+        bal.approvedTotal === 150000 &&
+        bal.paidTotal === 50000 &&
+        bal.pendingPayoutTotal === 40000 &&
+        bal.availableBalance === 60000 &&
+        maskPhoneForPartner('+998901234567') === '+998 90 *** ** 67',
+      'Test 29: Partner Hold/Approved/Paid/Available balances and PII phone masking compute accurately'
+    );
+
+    const mixedSourceLeads: ExportableLeadRecord[] = [
+      ...sampleExportLeads,
+      {
+        id: 103,
+        leadUuid: 'uuid-aff-103',
+        customerName: 'Javohir Karimov',
+        phoneNumber: '+998935554433',
+        region: 'Samarqand viloyati',
+        productTitleSnapshot: 'Smart Watch Ultra',
+        selectedSize: null,
+        quantity: 1,
+        discountPriceSnapshot: 300000,
+        totalAmount: 300000,
+        status: 'Tasdiqlandi',
+        utmSource: null,
+        utmMedium: null,
+        utmCampaign: null,
+        metaCampaignId: null,
+        productSubdomain: 'smart-soat',
+        sourceType: 'affiliate',
+        affiliateCode: 'TESTREF1',
+        subId1: 'tiktok',
+        subId2: 'cr1',
+        commissionStatus: 'APPROVED',
+        commissionAmount: 30000,
+        createdAt: new Date('2026-11-19T14:00:00.000Z'),
+      },
+    ];
+    const onlyDirectExport = filterLeadsForExport(mixedSourceLeads, { source: 'direct' });
+    const onlyAffExport = filterLeadsForExport(mixedSourceLeads, { source: 'affiliate' });
+    const affCsvRows = parseRfc4180Csv(buildLeadsCsv(onlyAffExport));
+    assert(
+      onlyDirectExport.length === 2 &&
+        onlyAffExport.length === 1 &&
+        onlyAffExport[0].id === 103 &&
+        affCsvRows.length === 2 &&
+        affCsvRows[1][18] === 'Hamkorlik (CPA)' &&
+        affCsvRows[1][19] === 'TESTREF1' &&
+        affCsvRows[1][20] === 'tiktok' &&
+        affCsvRows[1][21] === 'cr1' &&
+        affCsvRows[1][22] === 'APPROVED' &&
+        affCsvRows[1][23] === '30000',
+      'Test 30: Export source filter strictly separates direct vs affiliate leads and renders CPA CSV columns accurately'
+    );
+
+    // 15. DB Partner Session Isolation Check (affiliate_sessions vs admin sessions)
+    const testAffUuid = `aff-test-${Date.now()}`;
+    const testRefCode = `TST${Date.now().toString().slice(-6)}`;
+    const passHash = await bcrypt.hash('PartnerPass123!', 10);
+    const [createdAff] = await db
+      .insert(affiliates)
+      .values({
+        uuid: testAffUuid,
+        fullName: 'Test Partner Isolation',
+        username: `testpartner_${Date.now()}`,
+        email: `testpartner_${Date.now()}@example.uz`,
+        phone: '+998901230000',
+        passwordHash: passHash,
+        referralCode: testRefCode,
+        status: 'ACTIVE',
+      })
+      .returning();
+
+    const pToken = await createPartnerSession(createdAff.id);
+    const adminSessionMatch = await db.select().from(sessions).where(eq(sessions.token, pToken));
+    const partnerSessionMatch = await db.select().from(affiliateSessions).where(eq(affiliateSessions.token, pToken));
+    await invalidateAllPartnerSessions(createdAff.id);
+    const afterBlockSessions = await db.select().from(affiliateSessions).where(eq(affiliateSessions.affiliateId, createdAff.id));
+    await db.delete(affiliates).where(eq(affiliates.id, createdAff.id));
+
+    assert(
+      adminSessionMatch.length === 0 &&
+        partnerSessionMatch.length === 1 &&
+        afterBlockSessions.length === 0,
+      'Test 31: Partner sessions are strictly isolated from admin sessions and revoked on block'
+    );
+
+    // 16. Vendor DB CRUD + Product onDelete: 'set null' integrity check
+    const [createdVendor] = await db
+      .insert(vendors)
+      .values({
+        uuid: crypto.randomUUID(),
+        storeName: 'Test Store Market',
+        ownerFullName: 'Test Owner Full Name',
+        phone: '+998901112233',
+        telegram: '@test_owner_tg',
+        email: 'owner@teststore.uz',
+        businessType: 'MChJ',
+        taxId: '309876543',
+        documentNote: 'Guvohnoma #777',
+        region: 'Toshkent shahri',
+        district: 'Chilonzor',
+        warehouseAddress: 'Maxfiy Ombor 12',
+        avgDispatchTime: '12 soat',
+        paymentDetails: '8600 0000 1111 2222',
+        commissionAgreement: '35000 CPL kelishuv',
+        status: 'Faol',
+        agreedToTerms: true,
+      })
+      .returning();
+
+    const testProdSlug = `test-vendor-prod-${Date.now()}`;
+    const [createdVendorProd] = await db
+      .insert(products)
+      .values({
+        uuid: crypto.randomUUID(),
+        title: 'Test Vendor Product',
+        slug: testProdSlug,
+        description: 'Vendor integration test item',
+        mainImage: '/uploads/test.jpg',
+        originalPrice: 300000,
+        discountPrice: 200000,
+        discountPercent: 33,
+        vendorId: createdVendor.id,
+        stockQuantity: 120,
+        salesCount: 45,
+        isTop: true,
+        isSandbox: false,
+      })
+      .returning();
+
+    await db.delete(vendors).where(eq(vendors.id, createdVendor.id));
+    const [reloadedVendorProd] = await db
+      .select()
+      .from(products)
+      .where(eq(products.id, createdVendorProd.id));
+    await db.delete(products).where(eq(products.id, createdVendorProd.id));
+
+    assert(
+      Boolean(createdVendor.id) &&
+        createdVendorProd.vendorId === createdVendor.id &&
+        reloadedVendorProd?.vendorId === null,
+      'Test 32: Vendor linking persists to DB and deleting vendor safely nullifies product.vendorId'
+    );
+
+    // 17. Store filtering & 5 catalog sort modes (Yangi, TOP, Sandbox, Zaxira, Yuqori Sotuv)
+    const sampleCatalog = [
+      {
+        id: 1,
+        title: 'Alpha Classic',
+        slug: 'alpha-classic',
+        vendorId: 10,
+        vendorName: 'Jonik Market',
+        stockQuantity: 25,
+        salesCount: 15,
+        conversionRate: 4,
+        isTop: false,
+        isSandbox: true,
+        createdAt: '2026-05-01T10:00:00Z',
+      },
+      {
+        id: 2,
+        title: 'Beta Top Seller',
+        slug: 'beta-top',
+        vendorId: 20,
+        vendorName: 'Baraka Market',
+        stockQuantity: 60,
+        salesCount: 240,
+        conversionRate: 18,
+        isTop: true,
+        isSandbox: false,
+        createdAt: '2026-05-02T10:00:00Z',
+      },
+      {
+        id: 3,
+        title: 'Gamma Fresh High Stock',
+        slug: 'gamma-fresh',
+        vendorId: 10,
+        vendorName: 'Jonik Market',
+        stockQuantity: 350,
+        salesCount: 40,
+        conversionRate: 9,
+        isTop: false,
+        isSandbox: false,
+        createdAt: '2026-05-05T10:00:00Z',
+      },
+    ];
+
+    const byStore10 = filterAndSortCatalogItems(sampleCatalog, { vendorId: '10', sortMode: 'newest' });
+    const sortNewest = filterAndSortCatalogItems(sampleCatalog, { sortMode: 'newest' });
+    const sortTop = filterAndSortCatalogItems(sampleCatalog, { sortMode: 'top' });
+    const sortSandbox = filterAndSortCatalogItems(sampleCatalog, { sortMode: 'sandbox' });
+    const sortStock = filterAndSortCatalogItems(sampleCatalog, { sortMode: 'stock' });
+    const sortTopSales = filterAndSortCatalogItems(sampleCatalog, { sortMode: 'top_sales' });
+
+    assert(
+      byStore10.length === 2 &&
+        byStore10.every(i => i.vendorId === 10) &&
+        sortNewest[0].id === 3 &&
+        sortTop[0].id === 2 &&
+        sortSandbox[0].id === 1 &&
+        sortStock[0].id === 3 &&
+        sortTopSales[0].id === 2,
+      'Test 33: Catalog store filter and all 5 sort modes (newest, top, sandbox, stock, top_sales) work accurately'
+    );
+
+    // 18. Strict Partner Privacy Isolation in buildPartnerSafeOffer
+    const safeOffer = buildPartnerSafeOffer({
+      product: {
+        id: 99,
+        title: 'Privacy Checked Offer',
+        slug: 'privacy-offer',
+        mainImage: '/img.jpg',
+        discountPrice: 199000,
+        originalPrice: 399000,
+        currency: "so'm",
+        vendorId: 7,
+        stockQuantity: 85,
+        salesCount: 30,
+        isTop: true,
+        isSandbox: false,
+        createdAt: new Date('2026-05-04T12:00:00Z'),
+      },
+      vendor: {
+        id: 7,
+        storeName: 'Jonik Market',
+        avgDispatchTime: '14 soat',
+        // Simulate accidental extra PII fields passed at runtime
+        ownerFullName: 'SECRET_OWNER_NAME',
+        phone: '+998909998877',
+        telegram: '@secret_tg',
+        email: 'secret@jonik.uz',
+        legalEntityName: 'SECRET_LEGAL_LLC',
+        taxId: '301112223',
+        pinfl: '31201901234567',
+        documentNote: 'SECRET_DOC',
+        documentUrl: 'https://docs.example.uz/secret-cert',
+        warehouseAddress: 'SECRET_WAREHOUSE',
+        paymentDetails: '8600999988887777',
+        commissionAgreement: 'SECRET_INTERNAL_COMMISSION',
+        adminNote: 'SECRET_ADMIN_MODERATION_NOTE',
+      } as any,
+      cpaModel: 'CPL',
+      effectiveCommissionValue: 35000,
+      estimatedCommissionAmount: 35000,
+      cpaTargetStatus: 'Tasdiqlandi',
+      isCustomRate: false,
+      totalSalesCount: 32,
+      conversionRate: 14.5,
+    });
+
+    const serializedOffer = JSON.stringify(safeOffer);
+    const forbiddenFields = [
+      'ownerFullName',
+      'phone',
+      'telegram',
+      'email',
+      'legalEntityName',
+      'taxId',
+      'pinfl',
+      'documentNote',
+      'documentUrl',
+      'warehouseAddress',
+      'paymentDetails',
+      'commissionAgreement',
+      'adminNote',
+      'SECRET_OWNER_NAME',
+      'SECRET_LEGAL_LLC',
+      '+998909998877',
+      '@secret_tg',
+      'secret@jonik.uz',
+      '301112223',
+      '31201901234567',
+      'SECRET_DOC',
+      'https://docs.example.uz/secret-cert',
+      'SECRET_WAREHOUSE',
+      '8600999988887777',
+      'SECRET_INTERNAL_COMMISSION',
+      'SECRET_ADMIN_MODERATION_NOTE',
+    ];
+    const hasNoLeakedPii = forbiddenFields.every(token => !serializedOffer.includes(token));
+
+    assert(
+      hasNoLeakedPii &&
+        safeOffer.vendorName === 'Jonik Market' &&
+        safeOffer.vendorDispatchTime === '14 soat' &&
+        safeOffer.stockQuantity === 85 &&
+        safeOffer.salesCount === 32 &&
+        safeOffer.conversionRate === 14.5 &&
+        safeOffer.isTop === true,
+      'Test 34: buildPartnerSafeOffer exposes safe store metrics and strictly strips all vendor PII'
+    );
+
+    // 19. Vendor Business Type & Status Normalizers
+    assert(
+      normalizeVendorBusinessType('Xitoy / Import savdo') === 'Xitoy / Import savdo' &&
+        normalizeVendorBusinessType('UnknownType') === 'Mahalliy chakana / Ulgurji' &&
+        normalizeVendorStatus('Tekshiruvda') === 'Tekshiruvda' &&
+        normalizeVendorStatus('InvalidStatus') === 'Faol',
+      'Test 35: Vendor business type and status normalizers handle valid and fallback inputs'
+    );
+
+    // 20. Extended Partner Safe Offer (variants, creatives, leadBonus, preorderCount, isContest, acceptRate) + Zero PII
+    const extendedOffer = buildPartnerSafeOffer({
+      product: {
+        id: 105,
+        title: 'Mini Car Washer Cordless',
+        slug: 'mini-car-washer',
+        description: 'Portable high pressure car washer',
+        mainImage: '/washer.jpg',
+        discountPrice: 199000,
+        originalPrice: 386000,
+        currency: "so'm",
+        vendorId: 7,
+        stockQuantity: 537,
+        salesCount: 2237,
+        leadBonus: 2000,
+        preorderCount: 5000,
+        isContest: true,
+        isTop: true,
+        isSandbox: false,
+        variantsJson: JSON.stringify([
+          { label: '1 batareka', sku: '7595020', originalPrice: 386000, discountPrice: 199000 },
+          { label: '2 batareka', sku: '7595952', originalPrice: 399000, discountPrice: 237000 },
+        ]),
+        createdAt: new Date('2026-07-24T07:55:14Z'),
+      },
+      vendor: {
+        id: 7,
+        storeName: 'Jonik Market',
+        avgDispatchTime: '13 soat 44 daq',
+        ownerFullName: 'HIDDEN_OWNER_XYZ',
+        phone: '+998991234567',
+        telegram: '@hidden_vendor_tg',
+        email: 'hidden@vendor.uz',
+        legalEntityName: 'HIDDEN_LEGAL_ENTITY',
+        taxId: '998877665',
+        pinfl: '30101900001122',
+        documentUrl: 'https://hidden-docs.uz/cert.pdf',
+        warehouseAddress: 'HIDDEN_WAREHOUSE_ADDR',
+        paymentDetails: '9860111122223333',
+        commissionAgreement: 'HIDDEN_AGREEMENT',
+        adminNote: 'HIDDEN_ADMIN_NOTE',
+        commissionOverrideEnabled: true,
+      } as any,
+      creatives: [
+        {
+          id: 501,
+          uuid: 'cr-uuid-501',
+          productId: 105,
+          title: 'Kreativ 1',
+          mediaType: 'video',
+          fileUrl: '/uploads/creatives/demo.mp4',
+          originalFilename: 'demo.mp4',
+          mimeType: 'video/mp4',
+          fileSizeBytes: 1048576,
+          createdAt: new Date('2026-07-24T08:00:00Z'),
+        },
+      ],
+      cpaModel: 'CPL',
+      effectiveCommissionValue: 50000,
+      estimatedCommissionAmount: 50000,
+      cpaTargetStatus: 'Tasdiqlandi',
+      isCustomRate: false,
+      totalSalesCount: 2237,
+      conversionRate: 56,
+      acceptRate: 42,
+      soldCount: 2237,
+      rejectedCount: 1751,
+      acceptedCount: 5353,
+      declinedCount: 7370,
+    });
+
+    const extSerialized = JSON.stringify(extendedOffer);
+    const forbiddenExtended = [
+      'ownerFullName',
+      'phone',
+      'telegram',
+      'email',
+      'legalEntityName',
+      'taxId',
+      'pinfl',
+      'documentUrl',
+      'warehouseAddress',
+      'paymentDetails',
+      'commissionAgreement',
+      'adminNote',
+      'commissionOverrideEnabled',
+      'HIDDEN_OWNER_XYZ',
+      'HIDDEN_LEGAL_ENTITY',
+      '+998991234567',
+      '@hidden_vendor_tg',
+      'hidden@vendor.uz',
+      '998877665',
+      '30101900001122',
+      'https://hidden-docs.uz/cert.pdf',
+      'HIDDEN_WAREHOUSE_ADDR',
+      '9860111122223333',
+      'HIDDEN_AGREEMENT',
+      'HIDDEN_ADMIN_NOTE',
+    ];
+    assert(
+      forbiddenExtended.every(t => !extSerialized.includes(t)) &&
+        extendedOffer.variants.length === 2 &&
+        extendedOffer.variants[0].sku === '7595020' &&
+        extendedOffer.creatives.length === 1 &&
+        extendedOffer.creatives[0].fileUrl === '/uploads/creatives/demo.mp4' &&
+        extendedOffer.leadBonus === 2000 &&
+        extendedOffer.preorderCount === 5000 &&
+        extendedOffer.isContest === true &&
+        extendedOffer.acceptRate === 42 &&
+        extendedOffer.soldCount === 2237 &&
+        extendedOffer.rejectedCount === 1751,
+      'Test 36: buildPartnerSafeOffer returns variants, creatives, leadBonus, preorderCount, isContest, acceptRate with zero vendor PII'
+    );
+
+    // 21. product_creatives DB insert / select / cleanup lifecycle
+    const creativeTestUuid = `test-creative-${Date.now()}`;
+    const [insertedCreative] = await db
+      .insert(productCreatives)
+      .values({
+        uuid: creativeTestUuid,
+        productId: smartWatch!.id,
+        title: 'Test Original Video Creative',
+        mediaType: 'video',
+        fileUrl: '/uploads/creatives/test_original_video.mp4',
+        originalFilename: 'test_original_video.mp4',
+        mimeType: 'video/mp4',
+        fileSizeBytes: 5242880,
+      })
+      .returning();
+
+    const selectedCreatives = await db
+      .select()
+      .from(productCreatives)
+      .where(eq(productCreatives.uuid, creativeTestUuid));
+
+    await db.delete(productCreatives).where(eq(productCreatives.id, insertedCreative.id));
+    const afterCreativeDelete = await db
+      .select()
+      .from(productCreatives)
+      .where(eq(productCreatives.id, insertedCreative.id));
+
+    assert(
+      Boolean(insertedCreative?.id) &&
+        selectedCreatives.length === 1 &&
+        selectedCreatives[0].originalFilename === 'test_original_video.mp4' &&
+        selectedCreatives[0].fileSizeBytes === 5242880 &&
+        afterCreativeDelete.length === 0,
+      'Test 37: product_creatives DB insert, select, and cleanup lifecycle succeeds'
+    );
+
+    // 22. affiliate_streams creation, strict partner isolation, lead attribution & cleanup
+    const tsNow = Date.now();
+    const passHashStreams = await bcrypt.hash('StreamPartner123!', 10);
+    const [partnerA] = await db
+      .insert(affiliates)
+      .values({
+        uuid: `aff-stream-a-${tsNow}`,
+        fullName: 'Stream Partner A',
+        username: `stream_a_${tsNow}`,
+        email: `stream_a_${tsNow}@example.uz`,
+        phone: '+998901000001',
+        passwordHash: passHashStreams,
+        referralCode: `STRA${tsNow.toString().slice(-5)}`,
+        status: 'ACTIVE',
+      })
+      .returning();
+
+    const [partnerB] = await db
+      .insert(affiliates)
+      .values({
+        uuid: `aff-stream-b-${tsNow}`,
+        fullName: 'Stream Partner B',
+        username: `stream_b_${tsNow}`,
+        email: `stream_b_${tsNow}@example.uz`,
+        phone: '+998901000002',
+        passwordHash: passHashStreams,
+        referralCode: `STRB${tsNow.toString().slice(-5)}`,
+        status: 'ACTIVE',
+      })
+      .returning();
+
+    const streamCodeA = `${tsNow.toString().slice(-6)}`;
+    const [streamA] = await db
+      .insert(affiliateStreams)
+      .values({
+        uuid: crypto.randomUUID(),
+        streamCode: streamCodeA,
+        affiliateId: partnerA.id,
+        productId: smartWatch!.id,
+        name: 'TikTok Smart Watch Oqimi',
+        subId1: 'tiktok_uz',
+        subId2: 'cr_video_1',
+        utmSource: 'tiktok',
+        utmMedium: 'cpc',
+        utmCampaign: 'watch_july',
+        clicksCount: 12,
+      })
+      .returning();
+
+    // Partner B must NOT be able to query or claim ownership of Partner A's stream
+    const partnerAOwnedStreams = await db
+      .select()
+      .from(affiliateStreams)
+      .where(and(eq(affiliateStreams.id, streamA.id), eq(affiliateStreams.affiliateId, partnerA.id)));
+    const partnerBCrossCheck = await db
+      .select()
+      .from(affiliateStreams)
+      .where(and(eq(affiliateStreams.id, streamA.id), eq(affiliateStreams.affiliateId, partnerB.id)));
+
+    const [streamAttributedLead] = await db
+      .insert(leads)
+      .values({
+        leadUuid: `test-stream-lead-${tsNow}`,
+        customerName: 'Azizbek Toshmatov',
+        phoneNumber: '+998907778899',
+        productId: smartWatch!.id,
+        productTitleSnapshot: smartWatch!.title,
+        productSubdomain: smartWatch!.slug,
+        originalPriceSnapshot: smartWatch!.originalPrice,
+        discountPriceSnapshot: smartWatch!.discountPrice,
+        status: 'Yangi',
+        sourceType: 'affiliate',
+        affiliateId: partnerA.id,
+        affiliateCode: partnerA.referralCode,
+        streamId: streamA.id,
+        streamCode: streamA.streamCode,
+        subId1: streamA.subId1,
+        subId2: streamA.subId2,
+      })
+      .returning();
+
+    await db.delete(leads).where(eq(leads.id, streamAttributedLead.id));
+    await db.delete(affiliateStreams).where(eq(affiliateStreams.id, streamA.id));
+    await db.delete(affiliates).where(eq(affiliates.id, partnerA.id));
+    await db.delete(affiliates).where(eq(affiliates.id, partnerB.id));
+
+    assert(
+      partnerAOwnedStreams.length === 1 &&
+        partnerBCrossCheck.length === 0 &&
+        streamAttributedLead.streamId === streamA.id &&
+        streamAttributedLead.streamCode === streamCodeA &&
+        streamAttributedLead.affiliateId === partnerA.id,
+      'Test 38: affiliate_streams enforces strict partnerId ownership isolation and persists lead stream attribution'
+    );
+
+    // 23. normalizeProductVariants & formatOfferPriceRange
+    const parsedVariants = normalizeProductVariants(
+      JSON.stringify([
+        { label: '1 batareka', sku: '7595020', originalPrice: 386000, discountPrice: 199000 },
+        { label: '2 batareka', sku: '7595952', originalPrice: 399000, discountPrice: 237000 },
+        { label: '', originalPrice: 100, discountPrice: 100 },
+      ])
+    );
+    const fallbackVariants = normalizeProductVariants('invalid-json', {
+      sizes: '["M", "L"]',
+      originalPrice: 300000,
+      discountPrice: 150000,
+    });
+    const rangeStr = formatOfferPriceRange(parsedVariants, 199000, "so'm", 'en-US');
+    const singleStr = formatOfferPriceRange([], 250000, "so'm", 'en-US');
+
+    assert(
+      parsedVariants.length === 2 &&
+        parsedVariants[0].label === '1 batareka' &&
+        parsedVariants[1].discountPrice === 237000 &&
+        fallbackVariants.length === 2 &&
+        fallbackVariants[0].label === 'M' &&
+        rangeStr === "199,000 – 237,000 so'm" &&
+        singleStr === "250,000 so'm",
+      'Test 39: normalizeProductVariants parses variants/fallback sizes and formatOfferPriceRange formats price ranges accurately'
+    );
+
+    // 24. sanitizeHttpUrl & isSafeHttpUrl URL safety checks
+    assert(
+      sanitizeHttpUrl('https://t.me/onlinemarketuz') === 'https://t.me/onlinemarketuz' &&
+        isSafeHttpUrl('http://instagram.com/shop') === true &&
+        sanitizeHttpUrl('javascript:alert(1)') === null &&
+        sanitizeHttpUrl('data:text/html,<script>alert(1)</script>') === null &&
+        sanitizeHttpUrl('/relative/path') === null &&
+        isSafeHttpUrl('') === false,
+      'Test 40: sanitizeHttpUrl and isSafeHttpUrl accept http/https and reject unsafe schemes or relative URLs'
+    );
+
+    // 25. ownerStreams DB CRUD + direct lead attribution isolation + onDelete: 'set null'
+    const ownTs = Date.now();
+    const ownStreamCode = `own-${ownTs.toString(36).slice(-6)}`;
+    const [createdOwnerStream] = await db
+      .insert(ownerStreams)
+      .values({
+        uuid: `own-${crypto.randomUUID()}`,
+        streamCode: ownStreamCode,
+        productId: smartWatch!.id,
+        createdByAdminId: adminRows[0]?.id ?? null,
+        name: 'Admin Telegram Kanali',
+        socialNetworkName: 'Telegram',
+        socialUrl: 'https://t.me/onlinemarket_channel',
+        ctaButtonText: 'Telegram kanalga o‘tish',
+        utmSource: 'telegram',
+        utmMedium: 'channel',
+        utmCampaign: 'admin_promo',
+        clicksCount: 5,
+      })
+      .returning();
+
+    const [ownerAttributedLead] = await db
+      .insert(leads)
+      .values({
+        leadUuid: `test-own-lead-${ownTs}`,
+        customerName: 'Dilshodbek Rahimov',
+        phoneNumber: '+998905556677',
+        productId: smartWatch!.id,
+        productTitleSnapshot: smartWatch!.title,
+        productSubdomain: smartWatch!.slug,
+        originalPriceSnapshot: smartWatch!.originalPrice,
+        discountPriceSnapshot: smartWatch!.discountPrice,
+        status: 'Yangi',
+        sourceType: 'direct',
+        affiliateId: null,
+        affiliateCode: null,
+        streamId: null,
+        ownerStreamId: createdOwnerStream.id,
+        streamCode: createdOwnerStream.streamCode,
+        commissionStatus: 'NONE',
+        commissionAmount: 0,
+      })
+      .returning();
+
+    await db.delete(ownerStreams).where(eq(ownerStreams.id, createdOwnerStream.id));
+    const [reloadedOwnerLead] = await db
+      .select()
+      .from(leads)
+      .where(eq(leads.id, ownerAttributedLead.id));
+    await db.delete(leads).where(eq(leads.id, ownerAttributedLead.id));
+
+    assert(
+      Boolean(createdOwnerStream?.id) &&
+        ownerAttributedLead.sourceType === 'direct' &&
+        ownerAttributedLead.commissionStatus === 'NONE' &&
+        ownerAttributedLead.commissionAmount === 0 &&
+        ownerAttributedLead.affiliateId === null &&
+        ownerAttributedLead.ownerStreamId === createdOwnerStream.id &&
+        reloadedOwnerLead?.ownerStreamId === null,
+      'Test 41: owner_streams persists direct-only attribution with zero CPA commission and deleting stream nullifies leads.ownerStreamId'
+    );
+
+    // 26. CPA Partner Application validation & approval/rejection lifecycle
+    const badTermsApp = validateAffiliateApplicationInput({
+      fullName: 'Sardorbek Karimov',
+      phone: '+998 90 123 45 67',
+      username: 'sardor_cpa',
+      email: 'sardor@example.uz',
+      telegram: 'sardor_tg',
+      trafficSources: 'TikTok va Telegram kanallar orqali trafik yuritaman',
+      agreedToTerms: false,
+    });
+    const badPhoneApp = validateAffiliateApplicationInput({
+      fullName: 'Sardorbek Karimov',
+      phone: '+998000000000',
+      username: 'sardor_cpa',
+      email: 'sardor@example.uz',
+      trafficSources: 'TikTok va Telegram kanallar orqali trafik yuritaman',
+      agreedToTerms: true,
+    });
+    const validAppCheck = validateAffiliateApplicationInput({
+      fullName: 'Sardorbek Karimov',
+      phone: '+998 90 456 78 90',
+      username: 'Sardor_CPA',
+      email: 'SARDOR@Example.UZ',
+      telegram: 'sardor_tg',
+      trafficSources: 'Instagram Reels va Telegram kanallar orqali sifatli trafik',
+      agreedToTerms: true,
+    });
+
+    assert(
+      !badTermsApp.valid &&
+        badTermsApp.errorCode === 'TERMS' &&
+        !badPhoneApp.valid &&
+        badPhoneApp.errorCode === 'PHONE' &&
+        validAppCheck.valid &&
+        validAppCheck.sanitized.username === 'sardor_cpa' &&
+        validAppCheck.sanitized.email === 'sardor@example.uz' &&
+        validAppCheck.sanitized.phone === '+998904567890' &&
+        validAppCheck.sanitized.telegram === '@sardor_tg' &&
+        suggestReferralCodeFromApplicant('sardor_cpa', 'Sardorbek') === 'SARDORCPA' &&
+        sanitizeReferralCode('ref@code!01') === 'REFCODE01',
+      'Test 42: validateAffiliateApplicationInput enforces terms/phone/fields and normalizes CPA applicant payloads'
+    );
+
+    const appTs = Date.now();
+    const [pendingAppApprove] = await db
+      .insert(affiliateApplications)
+      .values({
+        uuid: `test-app-appr-${appTs}`,
+        fullName: 'Test Nomzod Tasdiq',
+        phone: '+998901122334',
+        username: `appuser_${appTs}`,
+        email: `appuser_${appTs}@example.uz`,
+        telegram: '@test_nomzod',
+        trafficSources: 'TikTok va Telegram kanallar orqali 2 yillik CPA tajriba',
+        agreedToTerms: true,
+        agreedAt: new Date(),
+        status: 'PENDING',
+      })
+      .returning();
+
+    const [pendingAppReject] = await db
+      .insert(affiliateApplications)
+      .values({
+        uuid: `test-app-rej-${appTs}`,
+        fullName: 'Test Nomzod Rad',
+        phone: '+998909988776',
+        username: `rejuser_${appTs}`,
+        email: `rejuser_${appTs}@example.uz`,
+        telegram: '',
+        trafficSources: 'Sinov trafik kanali haqida maʼlumot',
+        agreedToTerms: true,
+        agreedAt: new Date(),
+        status: 'PENDING',
+      })
+      .returning();
+
+    const tempTestPass = 'PartnerTemp#2026';
+    const tempPassHash = await hashPassword(tempTestPass);
+    const refCodeTest = sanitizeReferralCode(`APP${appTs.toString().slice(-6)}`);
+
+    const [createdFromApp] = await db
+      .insert(affiliates)
+      .values({
+        uuid: `aff-app-${appTs}`,
+        fullName: pendingAppApprove.fullName,
+        username: pendingAppApprove.username,
+        email: pendingAppApprove.email,
+        phone: pendingAppApprove.phone,
+        passwordHash: tempPassHash,
+        referralCode: refCodeTest,
+        status: 'ACTIVE',
+      })
+      .returning();
+
+    const [approvedAppRow] = await db
+      .update(affiliateApplications)
+      .set({
+        status: 'APPROVED',
+        affiliateId: createdFromApp.id,
+        reviewedBy: 'Test Admin',
+        reviewedAt: new Date(),
+      })
+      .where(eq(affiliateApplications.id, pendingAppApprove.id))
+      .returning();
+
+    const [rejectedAppRow] = await db
+      .update(affiliateApplications)
+      .set({
+        status: 'REJECTED',
+        rejectionReason: 'Trafik manbasi tasdiqlanmadi',
+        reviewedBy: 'Test Admin',
+        reviewedAt: new Date(),
+      })
+      .where(eq(affiliateApplications.id, pendingAppReject.id))
+      .returning();
+
+    const passwordValidForNewPartner = await verifyPassword(tempTestPass, createdFromApp.passwordHash);
+    const newPartnerSessionToken = await createPartnerSession(createdFromApp.id);
+
+    await invalidateAllPartnerSessions(createdFromApp.id);
+    await db.delete(affiliateApplications).where(eq(affiliateApplications.id, pendingAppApprove.id));
+    await db.delete(affiliateApplications).where(eq(affiliateApplications.id, pendingAppReject.id));
+    await db.delete(affiliates).where(eq(affiliates.id, createdFromApp.id));
+
+    assert(
+      pendingAppApprove.status === 'PENDING' &&
+        approvedAppRow.status === 'APPROVED' &&
+        approvedAppRow.affiliateId === createdFromApp.id &&
+        createdFromApp.status === 'ACTIVE' &&
+        passwordValidForNewPartner &&
+        newPartnerSessionToken.length > 20 &&
+        rejectedAppRow.status === 'REJECTED' &&
+        rejectedAppRow.affiliateId === null &&
+        rejectedAppRow.rejectionReason === 'Trafik manbasi tasdiqlanmadi',
+      'Test 43: Affiliate application PENDING -> APPROVED creates active login-ready partner & REJECTED denies without account'
+    );
+
+    // 27. Uzbek phone formatting UX & Region quick-select parity
+    assert(
+      formatUzbekPhoneInput('901234567') === '+998 90 123 45 67' &&
+        formatUzbekPhoneInput('998901234567') === '+998 90 123 45 67' &&
+        formatUzbekPhoneInput('8901234567') === '+998 90 123 45 67' &&
+        formatUzbekPhoneInput('+99 90 123 45 67') === '+998 90 123 45 67' &&
+        formatUzbekPhoneInput('+998 99 812 34 56') === '+998 99 812 34 56' &&
+        formatUzbekPhoneInput('+99') === '+998 ' &&
+        isValidUzbekPhone('+998 90 123 45 67'),
+      'Test 44: formatUzbekPhoneInput handles 9-digit, 998, 8-prefix, broken +998 prefix recovery, and +998 99 numbers'
+    );
+
+    const quickValues = new Set(UZBEKISTAN_REGION_QUICK_OPTIONS.map(o => o.value));
+    assert(
+      UZBEKISTAN_REGION_QUICK_OPTIONS.length === UZBEKISTAN_REGIONS.length &&
+        UZBEKISTAN_REGIONS.every(r => quickValues.has(r)),
+      'Test 45: UZBEKISTAN_REGION_QUICK_OPTIONS covers every region in UZBEKISTAN_REGIONS cleanly'
+    );
+
+    // 28. Telegram Lead notification formatting with stream (oqim) & UTM parameters
+    const tgAffMsg = formatNewLeadTelegramMessage({
+      leadUuid: 'lead-tg-test-1',
+      customerName: 'Azizbek <Test>',
+      phoneNumber: '+998901234567',
+      productTitle: 'Smart Soat Pro',
+      discountPrice: 295000,
+      quantity: 2,
+      totalAmount: 590000,
+      region: 'Samarqand viloyati',
+      currency: "so'm",
+      subdomain: 'smart-soat',
+      sourceType: 'affiliate',
+      affiliateCode: 'PARTNER77',
+      streamCode: 'STR99',
+      streamName: 'TikTok Oqimi',
+      subId1: 'tt_video1',
+      subId2: 'uz_25',
+      utmSource: 'tiktok',
+      utmMedium: 'cpc',
+      utmCampaign: 'spring_sale',
+      fbclid: 'fb_click_1',
+    });
+
+    const tgOwnerMsg = formatNewLeadTelegramMessage({
+      leadUuid: 'lead-tg-test-2',
+      customerName: 'Dilnoza',
+      phoneNumber: '+998911234567',
+      productTitle: 'AirSound Pro',
+      discountPrice: 225000,
+      currency: "so'm",
+      subdomain: 'airsound',
+      sourceType: 'direct',
+      streamCode: 'OWN12',
+      streamName: 'Telegram Kanal',
+      utmSource: 'telegram',
+      utmCampaign: 'own_promo',
+    });
+
+    assert(
+      tgAffMsg.includes('Hamkorlik (CPA)') &&
+        tgAffMsg.includes('PARTNER77') &&
+        tgAffMsg.includes('TikTok Oqimi (STR99)') &&
+        tgAffMsg.includes('tt_video1 / uz_25') &&
+        tgAffMsg.includes('tiktok / cpc / spring_sale') &&
+        tgAffMsg.includes('Azizbek &lt;Test&gt;') &&
+        tgOwnerMsg.includes('Sayt egasi oqimi') &&
+        tgOwnerMsg.includes('Telegram Kanal (OWN12)') &&
+        tgOwnerMsg.includes('telegram / own_promo'),
+      'Test 46: formatNewLeadTelegramMessage renders CPA/Owner stream attribution, UTM tags, and escapes HTML'
+    );
+
+    // 29. Meta CAPI Lead payload builder with fbp, fbc, event_source_url, stream, and UTM
+    const capiPayload = buildConversionsApiPayload({
+      eventName: 'Lead',
+      eventId: 'lead_evt_test_1',
+      eventSourceUrl: 'https://smart-soat.onlinemarket.uz/?stream=STR99&utm_source=facebook&utm_campaign=uz_cpa',
+      userData: {
+        clientIpAddress: '198.51.100.1',
+        clientUserAgent: 'Mozilla/5.0',
+        phone: '+998901234567',
+        fbp: 'fb.1.1700000000000.123456789',
+        fbc: 'fb.1.1700000000000.IwAR0abc',
+      },
+      customData: {
+        currency: 'UZS',
+        value: 590000,
+        contentName: 'Smart Soat Pro',
+        contentId: '1',
+        numItems: 2,
+        utmSource: 'facebook',
+        utmMedium: 'cpc',
+        utmCampaign: 'uz_cpa',
+        streamCode: 'STR99',
+        sourceType: 'affiliate',
+      },
+    });
+    const capiEvent = capiPayload.data[0] as any;
+    assert(
+      capiEvent.event_name === 'Lead' &&
+        capiEvent.event_id === 'lead_evt_test_1' &&
+        capiEvent.event_source_url.includes('stream=STR99') &&
+        capiEvent.user_data.fbp === 'fb.1.1700000000000.123456789' &&
+        capiEvent.user_data.fbc === 'fb.1.1700000000000.IwAR0abc' &&
+        Array.isArray(capiEvent.user_data.ph) &&
+        capiEvent.user_data.ph[0].length === 64 &&
+        capiEvent.custom_data.content_ids?.[0] === '1' &&
+        capiEvent.custom_data.num_items === 2 &&
+        capiEvent.custom_data.utm_source === 'facebook' &&
+        capiEvent.custom_data.utm_campaign === 'uz_cpa' &&
+        capiEvent.custom_data.stream_code === 'STR99' &&
+        capiEvent.custom_data.source_type === 'affiliate',
+      'Test 47: buildConversionsApiPayload forwards fbp, fbc, hashed phone, event_source_url, stream, and UTM data'
+    );
+
+    // 30. Customer OrderModalSuccess visibility rules (no order details, affiliate hides confirm button, owner_streams preserves CTA)
+    const directModalState = resolveSuccessModalActions('direct', null);
+    const ownerStreamModalState = resolveSuccessModalActions('direct', {
+      socialNetworkName: 'Telegram',
+      socialUrl: 'https://t.me/onlinemarketuz',
+      ctaButtonText: 'Kanalga o‘tish',
+    });
+    const affiliateModalState = resolveSuccessModalActions('affiliate', {
+      socialNetworkName: 'Telegram',
+      socialUrl: 'https://t.me/should_never_show',
+      ctaButtonText: 'Hidden',
+    });
+
+    assert(
+      directModalState.showOrderDetails === false &&
+        directModalState.showOwnerStreamCta === false &&
+        directModalState.showConfirmButton === true &&
+        ownerStreamModalState.showOrderDetails === false &&
+        ownerStreamModalState.showOwnerStreamCta === true &&
+        ownerStreamModalState.safeSocialUrl === 'https://t.me/onlinemarketuz' &&
+        ownerStreamModalState.showConfirmButton === false &&
+        affiliateModalState.showOrderDetails === false &&
+        affiliateModalState.showOwnerStreamCta === false &&
+        affiliateModalState.safeSocialUrl === null &&
+        affiliateModalState.showConfirmButton === false,
+      'Test 48: OrderModalSuccess hides order details for all leads, hides confirm button on CPA affiliate leads, and preserves owner_streams CTA'
+    );
+
+    // 31. Product gallery auto-rotation slide builder & cyclic index progression
+    const slidesImgOnly = buildGallerySlides(['img1.jpg', '', 'img2.jpg'], false);
+    const slidesWithVideo = buildGallerySlides(['img1.jpg', 'img2.jpg'], true);
+    assert(
+      slidesImgOnly.length === 2 &&
+        slidesImgOnly.every(s => s.type === 'image') &&
+        getNextGallerySlideIndex(0, slidesImgOnly.length) === 1 &&
+        getNextGallerySlideIndex(1, slidesImgOnly.length) === 0 &&
+        slidesWithVideo.length === 3 &&
+        slidesWithVideo[2].type === 'video' &&
+        getNextGallerySlideIndex(1, slidesWithVideo.length) === 2 &&
+        getNextGallerySlideIndex(2, slidesWithVideo.length) === 0 &&
+        getNextGallerySlideIndex(0, 1) === 0,
+      'Test 49: buildGallerySlides & getNextGallerySlideIndex loop cleanly across images and optional video'
+    );
+
+    assert(
+      shouldUseGallerySlideTimer({
+        totalSlides: 3,
+        activeMedia: 'image',
+        isPaused: false,
+        isVideoAutoplayBlocked: false,
+      }) === true &&
+        shouldUseGallerySlideTimer({
+          totalSlides: 3,
+          activeMedia: 'image',
+          isPaused: true,
+          isVideoAutoplayBlocked: false,
+        }) === false &&
+        shouldUseGallerySlideTimer({
+          totalSlides: 3,
+          activeMedia: 'video',
+          isPaused: false,
+          isVideoAutoplayBlocked: false,
+        }) === false &&
+        shouldUseGallerySlideTimer({
+          totalSlides: 3,
+          activeMedia: 'video',
+          isPaused: false,
+          isVideoAutoplayBlocked: true,
+        }) === true &&
+        shouldUseGallerySlideTimer({
+          totalSlides: 1,
+          activeMedia: 'image',
+          isPaused: false,
+          isVideoAutoplayBlocked: false,
+        }) === false,
+      'Test 50: shouldUseGallerySlideTimer disables short timer during video playback and enables fallback timer only when autoplay is blocked'
+    );
+
+    const parsedWatch = parseProductVideoUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    const parsedShortLink = parseProductVideoUrl('https://youtu.be/AbCdEfGhI12?si=test');
+    const parsedShorts = parseProductVideoUrl('https://www.youtube.com/shorts/XyZ12345678?feature=share');
+    const testOrigin = 'https://onlinemarketshop.uz';
+    const watchEmbedUrl = parsedWatch?.type === 'youtube' ? buildYoutubeEmbedUrl(parsedWatch.videoId, testOrigin) : '';
+    const shortsEmbedUrl = parsedShorts?.type === 'youtube' ? buildYoutubeEmbedUrl(parsedShorts.videoId, testOrigin) : '';
+    assert(
+      parsedWatch?.type === 'youtube' &&
+        parsedWatch.videoId === 'dQw4w9WgXcQ' &&
+        parsedWatch.isShorts === false &&
+        parsedShortLink?.type === 'youtube' &&
+        parsedShortLink.videoId === 'AbCdEfGhI12' &&
+        parsedShorts?.type === 'youtube' &&
+        parsedShorts.videoId === 'XyZ12345678' &&
+        parsedShorts.isShorts === true &&
+        watchEmbedUrl ===
+          `https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&mute=1&playsinline=1&enablejsapi=1&rel=0&origin=${testOrigin}` &&
+        shortsEmbedUrl ===
+          `https://www.youtube.com/embed/XyZ12345678?autoplay=1&mute=1&playsinline=1&enablejsapi=1&rel=0&origin=${testOrigin}`,
+      'Test 51: parseProductVideoUrl & buildYoutubeEmbedUrl parse watch/youtu.be/shorts and append required autoplay/mute/playsinline/enablejsapi/rel/origin params'
+    );
+
+    const previewDefaultBadges = resolveProductTrustBadges(
+      JSON.stringify([
+        "O'zbekiston bo'ylab tezkor yetkazib berish.",
+        "100% Sifat va original mahsulot kafolati.",
+        "Mahsulot yetib borgach to'lov qilish.",
+      ]),
+      ['Default 1', 'Default 2', 'Default 3']
+    );
+    const previewCustomBadges = resolveProductTrustBadges(
+      JSON.stringify(['2 yil rasmiy kafolat', 'Bepul konsultatsiya']),
+      ['Default 1', 'Default 2', 'Default 3']
+    );
+    const livePreview = buildPreviewProductFromEditorState({
+      title: 'Yangi Smart Soat Pro',
+      slug: 'smart-soat-pro',
+      description: 'Suvga chidamli\nAMOLED ekran',
+      mainImage: '/uploads/main.jpg',
+      additionalImages: '/uploads/a.jpg\n/uploads/b.jpg\n/uploads/c.jpg\n/uploads/d.jpg',
+      videoUrl: 'https://www.youtube.com/shorts/XyZ12345678',
+      originalPrice: '600000',
+      discountPrice: '300000',
+      currency: "so'm",
+      countdownExpiry: '2027-01-01T12:00',
+      timerEnabled: true,
+      evergreenTimerEnabled: true,
+      expiredMessage: 'Tugadi',
+      promoBadge: '50% AKSIYA',
+      orderButtonText: 'BUYURTMA',
+      subButtonText: 'Yetkazib bergach to‘lov',
+      nameFieldRequired: true,
+      phoneFieldRequired: true,
+      consentCheckbox: true,
+      allowQuantitySelection: true,
+      maxQuantity: '5',
+      defaultQuantity: '2',
+      allowSizeSelection: true,
+      sizes: ['M', 'L'],
+      sizeInput: 'XL',
+      sizeRequired: true,
+      trustBadges: '2 yil kafolat\nOriginal mahsulot',
+      footerText: 'Custom Footer 2026',
+      isPublished: true,
+    });
+    assert(
+      previewDefaultBadges.length === 3 &&
+        previewDefaultBadges[0] === 'Default 1' &&
+        previewCustomBadges.length === 2 &&
+        previewCustomBadges[0] === '2 yil rasmiy kafolat' &&
+        livePreview.title === 'Yangi Smart Soat Pro' &&
+        livePreview.slug === 'smart-soat-pro' &&
+        livePreview.discountPercent === 50 &&
+        JSON.parse(livePreview.additionalImages).length === 4 &&
+        livePreview.videoUrl === 'https://www.youtube.com/shorts/XyZ12345678' &&
+        JSON.parse(String(livePreview.sizes)).join(',') === 'M,L,XL' &&
+        livePreview.defaultQuantity === 2 &&
+        livePreview.evergreenTimerEnabled === true &&
+        JSON.parse(livePreview.trustBadges).length === 2 &&
+        livePreview.footerText === 'Custom Footer 2026',
+      'Test 52: buildPreviewProductFromEditorState & resolveProductTrustBadges map all live unsaved form fields for 9:16 preview'
+    );
+
+    const previewOwnerUrl = buildOwnerStreamUrl({
+      origin: 'https://onlinemarketshop.uz',
+      productSlug: 'smart-soat',
+      streamCode: 'tg-main',
+      utmSource: 'telegram',
+      utmMedium: 'channel',
+      utmCampaign: 'spring_sale',
+    });
+    const urlEmptyEval = evaluateOwnerStreamUrlStatus('');
+    const urlInvalidEval = evaluateOwnerStreamUrlStatus('javascript:alert(1)');
+    const urlIncompleteEval = evaluateOwnerStreamUrlStatus('https://t.me/');
+    const urlValidEval = evaluateOwnerStreamUrlStatus('https://t.me/onlinemarketshop_uz');
+    assert(
+      previewOwnerUrl ===
+        'https://onlinemarketshop.uz/?p=smart-soat&stream=tg-main&utm_source=telegram&utm_medium=channel&utm_campaign=spring_sale' &&
+        urlEmptyEval.status === 'empty' &&
+        urlEmptyEval.safeUrl === null &&
+        urlInvalidEval.status === 'invalid' &&
+        urlInvalidEval.safeUrl === null &&
+        urlIncompleteEval.status === 'incomplete' &&
+        urlIncompleteEval.safeUrl === 'https://t.me/' &&
+        urlValidEval.status === 'valid' &&
+        urlValidEval.safeUrl === 'https://t.me/onlinemarketshop_uz',
+      'Test 53: buildOwnerStreamUrl & evaluateOwnerStreamUrlStatus build live UTM links and evaluate empty/invalid/incomplete/valid URLs'
+    );
+
+    // 32. Simplified 6-Field Self-Application Validation & Full Admin Vendor Validation
+    const badStirVendor = validateVendorFormInput(
+      {
+        storeName: 'Tech Zone',
+        ownerFullName: 'Rustam Alimov',
+        phone: '+998 90 444 55 66',
+        taxId: '12345',
+        agreedToTerms: true,
+      },
+      { isSelfApplication: false }
+    );
+    const badPinflVendor = validateVendorFormInput(
+      {
+        storeName: 'Tech Zone',
+        ownerFullName: 'Rustam Alimov',
+        phone: '+998 90 444 55 66',
+        pinfl: '123456',
+        agreedToTerms: true,
+      },
+      { isSelfApplication: false }
+    );
+    const badDocUrlVendor = validateVendorFormInput(
+      {
+        storeName: 'Tech Zone',
+        ownerFullName: 'Rustam Alimov',
+        phone: '+998 90 444 55 66',
+        documentUrl: 'javascript:alert(1)',
+        agreedToTerms: true,
+      },
+      { isSelfApplication: false }
+    );
+    const missingTelegramSelfVendor = validateVendorFormInput(
+      {
+        ownerFullName: 'Dilshodbek Karimov',
+        phone: '+998 91 555 66 77',
+        telegram: '',
+        productNotes: 'Smart soat Ultra 9',
+        agreedToTerms: true,
+      },
+      { isSelfApplication: true }
+    );
+    const missingProductsSelfVendor = validateVendorFormInput(
+      {
+        ownerFullName: 'Dilshodbek Karimov',
+        phone: '+998 91 555 66 77',
+        telegram: '@dilshod_shop',
+        productNotes: '',
+        agreedToTerms: true,
+      },
+      { isSelfApplication: true }
+    );
+    const validSelfVendor = validateVendorFormInput(
+      {
+        ownerFullName: 'Dilshodbek Karimov',
+        phone: '+998 91 555 66 77',
+        telegram: 'dilshod_shop',
+        productNotes: 'Smart soat Ultra 9, https://uzum.uz/smart-soat',
+        marketplaceExperience: 'Uzumda 1 yil tajriba',
+        startingCapital: '35 000 000',
+        status: 'Faol', // Must be forcibly overridden to 'Tekshiruvda'
+        adminNote: 'Attempted injected note', // Must be cleared
+        agreedToTerms: true,
+      },
+      { isSelfApplication: true }
+    );
+    const urlOnlyDerivedName = deriveVendorStoreName('Azizbek', 'https://uzum.uz/product/12345');
+
+    assert(
+      !badStirVendor.valid &&
+        badStirVendor.errorCode === 'TAX_ID' &&
+        !badPinflVendor.valid &&
+        badPinflVendor.errorCode === 'PINFL' &&
+        !badDocUrlVendor.valid &&
+        badDocUrlVendor.errorCode === 'DOCUMENT_URL' &&
+        !missingTelegramSelfVendor.valid &&
+        missingTelegramSelfVendor.errorCode === 'TELEGRAM' &&
+        !missingProductsSelfVendor.valid &&
+        missingProductsSelfVendor.errorCode === 'PRODUCT_NOTES' &&
+        validSelfVendor.valid &&
+        validSelfVendor.data.status === 'Tekshiruvda' &&
+        validSelfVendor.data.adminNote === '' &&
+        validSelfVendor.data.telegram === '@dilshod_shop' &&
+        validSelfVendor.data.storeName.includes('Dilshodbek Karimov') &&
+        validSelfVendor.data.storeName.includes('Smart soat Ultra 9') &&
+        validSelfVendor.data.productNotes === 'Smart soat Ultra 9, https://uzum.uz/smart-soat' &&
+        validSelfVendor.data.marketplaceExperience === 'Uzumda 1 yil tajriba' &&
+        validSelfVendor.data.startingCapital === '35 000 000' &&
+        urlOnlyDerivedName === 'Azizbek do‘koni' &&
+        VENDOR_FULFILLMENT_MODELS.join(',') === 'FBS,FBO,DBS' &&
+        normalizeVendorFulfillmentModel('invalid') === 'FBS',
+      'Test 54: Simplified 6-field vendor self-application validates required fields, auto-derives storeName, forces Tekshiruvda, and keeps admin tax/doc checks intact'
+    );
+
+    // 33. Self-Applied 6-Field Vendor DB Persistence & Admin Full-Detail Completion -> Faol -> To‘xtatilgan
+    if (validSelfVendor.valid) {
+      const [selfVendorRow] = await db
+        .insert(vendors)
+        .values({
+          uuid: `vendor-test-self-${Date.now()}`,
+          ...validSelfVendor.data,
+          status: 'Tekshiruvda',
+          adminNote: '',
+          applicationSource: 'self_apply',
+          agreedAt: new Date(),
+        })
+        .returning();
+
+      const [approvedSelfVendor] = await db
+        .update(vendors)
+        .set({
+          storeName: 'Dilshod Electronics Store',
+          businessType: 'MChJ',
+          legalEntityName: '"DILSHOD TECH" MChJ',
+          taxId: '305998877',
+          pinfl: '31205950011221',
+          isVatPayer: true,
+          region: 'Toshkent shahri',
+          status: 'Faol',
+          fulfillmentModel: 'FBS',
+          commissionAgreement: '40000 CPL tasdiqlandi',
+          adminNote: 'Qo‘ng‘iroq orqali barcha rekvizitlar kiritildi',
+          updatedAt: new Date(),
+        })
+        .where(eq(vendors.id, selfVendorRow.id))
+        .returning();
+
+      const [suspendedSelfVendor] = await db
+        .update(vendors)
+        .set({
+          status: 'To‘xtatilgan',
+          adminNote: 'Vaqtincha to‘xtatildi',
+          updatedAt: new Date(),
+        })
+        .where(eq(vendors.id, selfVendorRow.id))
+        .returning();
+
+      await db.delete(vendors).where(eq(vendors.id, selfVendorRow.id));
+
+      assert(
+        selfVendorRow.status === 'Tekshiruvda' &&
+          selfVendorRow.applicationSource === 'self_apply' &&
+          selfVendorRow.productNotes === 'Smart soat Ultra 9, https://uzum.uz/smart-soat' &&
+          selfVendorRow.marketplaceExperience === 'Uzumda 1 yil tajriba' &&
+          selfVendorRow.startingCapital === '35 000 000' &&
+          approvedSelfVendor.storeName === 'Dilshod Electronics Store' &&
+          approvedSelfVendor.status === 'Faol' &&
+          approvedSelfVendor.taxId === '305998877' &&
+          approvedSelfVendor.isVatPayer === true &&
+          approvedSelfVendor.fulfillmentModel === 'FBS' &&
+          approvedSelfVendor.commissionAgreement === '40000 CPL tasdiqlandi' &&
+          suspendedSelfVendor.status === 'To‘xtatilgan' &&
+          suspendedSelfVendor.adminNote === 'Vaqtincha to‘xtatildi',
+        'Test 55: Simplified self-applied vendor persists with Tekshiruvda/intake fields and accepts full admin details through moderation'
+      );
+    }
+
+    // 34. Simple single-type Partner Stream creation + stream order quantity/total/CPA attribution
+    const stTs = Date.now();
+    const simplePassHash = await hashPassword('PartnerSimple#2026');
+    const [simplePartner] = await db
+      .insert(affiliates)
+      .values({
+        uuid: `aff-simple-${stTs}`,
+        fullName: 'Sodda Oqim Hamkor',
+        username: `simple_aff_${stTs}`,
+        email: `simple_aff_${stTs}@example.uz`,
+        phone: '+998901230099',
+        passwordHash: simplePassHash,
+        referralCode: `SMP${stTs.toString().slice(-5)}`,
+        status: 'ACTIVE',
+      })
+      .returning();
+
+    const simpleStreamCode = `${(stTs + 77).toString().slice(-6)}`;
+    const [simpleStream] = await db
+      .insert(affiliateStreams)
+      .values({
+        uuid: `str-simple-${stTs}`,
+        streamCode: simpleStreamCode,
+        affiliateId: simplePartner.id,
+        productId: smartWatch!.id,
+        name: 'Sodda Meta Oqim',
+        subId1: null,
+        subId2: null,
+        utmSource: null,
+        utmMedium: null,
+        utmCampaign: null,
+      })
+      .returning();
+
+    const [resolvedStreamLookup] = await db
+      .select({ productId: affiliateStreams.productId, affiliateId: affiliateStreams.affiliateId })
+      .from(affiliateStreams)
+      .where(eq(affiliateStreams.streamCode, simpleStreamCode))
+      .limit(1);
+
+    const streamOrderQty = 3;
+    const streamOrderTotal = Number(smartWatch!.discountPrice) * streamOrderQty;
+    const streamOrderComm = computeInitialAffiliateCommission({
+      sourceType: 'affiliate',
+      product: smartWatch!,
+      affiliate: simplePartner,
+      totalAmount: streamOrderTotal,
+      customerName: 'Javohir Karimov',
+      phoneNumber: '+998901234500',
+    });
+
+    const [simpleStreamLead] = await db
+      .insert(leads)
+      .values({
+        leadUuid: `lead-simple-stream-${stTs}`,
+        customerName: 'Javohir Karimov',
+        phoneNumber: '+998901234500',
+        productId: smartWatch!.id,
+        productTitleSnapshot: smartWatch!.title,
+        productSubdomain: smartWatch!.slug,
+        originalPriceSnapshot: smartWatch!.originalPrice,
+        discountPriceSnapshot: smartWatch!.discountPrice,
+        quantity: streamOrderQty,
+        totalAmount: streamOrderTotal,
+        region: 'Toshkent shahri',
+        status: 'Yangi',
+        sourceType: 'affiliate',
+        affiliateId: simplePartner.id,
+        affiliateCode: simplePartner.referralCode,
+        streamId: simpleStream.id,
+        streamCode: simpleStream.streamCode,
+        commissionStatus: streamOrderComm.commissionStatus,
+        commissionAmount: streamOrderComm.commissionAmount,
+      })
+      .returning();
+
+    await db.delete(leads).where(eq(leads.id, simpleStreamLead.id));
+    await db.delete(affiliateStreams).where(eq(affiliateStreams.id, simpleStream.id));
+    await db.delete(affiliates).where(eq(affiliates.id, simplePartner.id));
+
+    assert(
+      simpleStream.name === 'Sodda Meta Oqim' &&
+        simpleStream.subId1 === null &&
+        simpleStream.utmSource === null &&
+        resolvedStreamLookup?.productId === smartWatch!.id &&
+        simpleStreamLead.quantity === 3 &&
+        simpleStreamLead.totalAmount === streamOrderTotal &&
+        simpleStreamLead.region === 'Toshkent shahri' &&
+        simpleStreamLead.sourceType === 'affiliate' &&
+        simpleStreamLead.streamId === simpleStream.id &&
+        simpleStreamLead.streamCode === simpleStreamCode &&
+        simpleStreamLead.affiliateId === simplePartner.id,
+      'Test 56: Simple single-type partner stream creates cleanly, resolves product by streamCode, and attributes quantity/total/region/CPA lead'
+    );
+
+    // 57. Uzbekistan STIR (9-digit) & JShShIR / PINFL (14-digit) checksum + pattern validation
+    const stirPrefix = '30599887';
+    const stirCheck = computeUzbekStirCheckDigit(stirPrefix);
+    const validStir = `${stirPrefix}${stirCheck}`;
+    const validStirInspect = inspectUzbekStir(validStir);
+    const badStirInspect = inspectUzbekStir(`${stirPrefix}${(stirCheck! + 1) % 10}`);
+    const dummyStirInspect = inspectUzbekStir('111111111');
+    const seqStirInspect = inspectUzbekStir('123456789');
+    const shortStirInspect = inspectUzbekStir('30599');
+
+    const pinflPrefix = '3120595001122'; // Male 1995-05-12
+    const pinflCheck = computeUzbekPinflCheckDigit(pinflPrefix);
+    const validPinfl = `${pinflPrefix}${pinflCheck}`;
+    const validPinflInspect = inspectUzbekPinfl(validPinfl);
+    const test54PinflInspect = inspectUzbekPinfl('31205950011223'); // check digit mismatch (1 vs 3)
+    const dummyPinflInspect = inspectUzbekPinfl('00000000000000');
+    const badPrefixPinflInspect = inspectUzbekPinfl('91205950011221');
+    const badDatePinflInspect = inspectUzbekPinfl('33102950011221');
+    const shortPinflInspect = inspectUzbekPinfl('31205950');
+
+    assert(
+      stirCheck !== null &&
+        validStirInspect.status === 'valid' &&
+        validStirInspect.checksumValid === true &&
+        badStirInspect.status === 'checksum_mismatch' &&
+        badStirInspect.checksumValid === false &&
+        dummyStirInspect.status === 'invalid_pattern' &&
+        seqStirInspect.status === 'invalid_pattern' &&
+        shortStirInspect.status === 'incomplete' &&
+        pinflCheck !== null &&
+        validPinflInspect.status === 'valid' &&
+        validPinflInspect.checksumValid === true &&
+        validPinflInspect.birthYear === 1995 &&
+        validPinflInspect.gender === 'male' &&
+        test54PinflInspect.status === 'checksum_mismatch' &&
+        dummyPinflInspect.status === 'invalid_pattern' &&
+        badPrefixPinflInspect.status === 'invalid_structure' &&
+        badDatePinflInspect.status === 'invalid_structure' &&
+        shortPinflInspect.status === 'incomplete',
+      'Test 57: STIR (9-digit) and PINFL (14-digit 7-3-1) checksum, date structure, and dummy pattern validators work accurately'
+    );
+
+    // 58. Legal entity name, customs/certificate document note & URL inspection + registry lookup links
+    const suspiciousDocs = inspectVendorLegalAndDocs({
+      businessType: 'Xitoy / Import savdo',
+      legalEntityName: 'test company',
+      documentNote: '',
+      documentUrl: 'javascript:alert(1)',
+    });
+    const validDocs = inspectVendorLegalAndDocs({
+      businessType: 'MChJ',
+      legalEntityName: '"BARAKA IMPEX" MChJ',
+      documentNote: 'Guvohnoma #UZ-442190, GTD #26001/14022026',
+      documentUrl: 'https://drive.google.com/file/d/abc123/view',
+    });
+    const lookupWithStir = buildVendorLookupUrls({
+      taxId: validStir,
+      legalEntityName: '"BARAKA IMPEX" MChJ',
+      storeName: 'Baraka Store',
+    });
+    const emptyLookup = buildVendorLookupUrls({});
+
+    assert(
+      suspiciousDocs.legalEntity === 'suspicious' &&
+        suspiciousDocs.documentNote === 'import_recommended' &&
+        suspiciousDocs.documentUrl === 'invalid' &&
+        suspiciousDocs.safeDocumentUrl === null &&
+        validDocs.legalEntity === 'valid' &&
+        validDocs.documentNote === 'valid' &&
+        validDocs.documentUrl === 'valid' &&
+        validDocs.safeDocumentUrl === 'https://drive.google.com/file/d/abc123/view' &&
+        Boolean(lookupWithStir.orginfoUrl?.startsWith('https://orginfo.uz/search/all/?q=')) &&
+        Boolean(lookupWithStir.orginfoUrl?.includes(validStir)) &&
+        Boolean(lookupWithStir.registrySearchUrl?.startsWith('https://www.google.com/search?q=')) &&
+        emptyLookup.orginfoUrl === null &&
+        emptyLookup.registrySearchUrl === null,
+      'Test 58: Legal entity/customs note/URL verification and sanitized registry lookup URL builder handle valid, suspicious, and empty inputs cleanly'
+    );
+
+    // 59. Partner deletion transaction: cleans sessions/streams/payouts, preserves historical leads, and affiliates.delete permission exists
+    const delTs = Date.now();
+    const [affDelPerm] = await db
+      .select()
+      .from(permissions)
+      .where(eq(permissions.code, 'affiliates.delete'))
+      .limit(1);
+
+    const [delPartner] = await db
+      .insert(affiliates)
+      .values({
+        uuid: `aff-del-${delTs}`,
+        fullName: 'Ochirish Test Hamkor',
+        username: `del_partner_${delTs}`,
+        email: `del_${delTs}@example.uz`,
+        phone: '+998901112233',
+        passwordHash: await hashPassword('DelPass2026!'),
+        referralCode: `del${delTs.toString().slice(-6)}`,
+        status: 'ACTIVE',
+      })
+      .returning();
+
+    const [delStream] = await db
+      .insert(affiliateStreams)
+      .values({
+        uuid: `str-del-${delTs}`,
+        streamCode: `strdel-${delTs.toString().slice(-6)}`,
+        affiliateId: delPartner.id,
+        productId: smartWatch!.id,
+        name: 'Ochirish Oqimi',
+      })
+      .returning();
+
+    const [delPayout] = await db
+      .insert(affiliatePayouts)
+      .values({
+        payoutUuid: `pay-del-${delTs}`,
+        affiliateId: delPartner.id,
+        amount: 50000,
+        paymentDetails: '9860 0000 0000 0000',
+        status: 'PENDING',
+      })
+      .returning();
+
+    await createPartnerSession(delPartner.id);
+
+    const [delLead] = await db
+      .insert(leads)
+      .values({
+        leadUuid: `lead-del-${delTs}`,
+        customerName: 'Saqlanadigan Buyurtma',
+        phoneNumber: '+998909998877',
+        productId: smartWatch!.id,
+        productTitleSnapshot: smartWatch!.title,
+        productSubdomain: smartWatch!.slug,
+        originalPriceSnapshot: smartWatch!.originalPrice,
+        discountPriceSnapshot: smartWatch!.discountPrice,
+        quantity: 1,
+        totalAmount: smartWatch!.discountPrice,
+        status: 'Yangi',
+        sourceType: 'affiliate',
+        affiliateId: delPartner.id,
+        affiliateCode: delPartner.referralCode,
+        streamId: delStream.id,
+        streamCode: delStream.streamCode,
+        commissionStatus: 'HOLD',
+        commissionAmount: 25000,
+      })
+      .returning();
+
+    await db.transaction(async tx => {
+      await tx.delete(affiliateSessions).where(eq(affiliateSessions.affiliateId, delPartner.id));
+      await tx
+        .update(leads)
+        .set({ affiliateId: null, streamId: null, updatedAt: new Date() })
+        .where(eq(leads.affiliateId, delPartner.id));
+      await tx
+        .update(affiliateApplications)
+        .set({ affiliateId: null, updatedAt: new Date() })
+        .where(eq(affiliateApplications.affiliateId, delPartner.id));
+      await tx.delete(affiliateStreams).where(eq(affiliateStreams.affiliateId, delPartner.id));
+      await tx.delete(affiliatePayouts).where(eq(affiliatePayouts.affiliateId, delPartner.id));
+      await tx.delete(affiliates).where(eq(affiliates.id, delPartner.id));
+    });
+
+    const [remainingDelPartner] = await db.select().from(affiliates).where(eq(affiliates.id, delPartner.id));
+    const [remainingDelStream] = await db.select().from(affiliateStreams).where(eq(affiliateStreams.id, delStream.id));
+    const [remainingDelPayout] = await db.select().from(affiliatePayouts).where(eq(affiliatePayouts.id, delPayout.id));
+    const [preservedLead] = await db.select().from(leads).where(eq(leads.id, delLead.id));
+
+    await db.delete(leads).where(eq(leads.id, delLead.id));
+
+    assert(
+      Boolean(affDelPerm) &&
+        !remainingDelPartner &&
+        !remainingDelStream &&
+        !remainingDelPayout &&
+        Boolean(preservedLead) &&
+        preservedLead.affiliateId === null &&
+        preservedLead.streamId === null &&
+        preservedLead.customerName === 'Saqlanadigan Buyurtma',
+      'Test 59: affiliates.delete permission exists and partner deletion removes partner/sessions/streams/payouts while preserving historical leads'
+    );
+
+    // 60. Vendor Block/Unblock + "Ma’lumot tekshirildi" verification persistence & self-apply forced false
+    const vTs = Date.now();
+    const [verifiedVendor] = await db
+      .insert(vendors)
+      .values({
+        uuid: `vnd-ver-${vTs}`,
+        storeName: 'Tekshirilgan Do‘kon',
+        ownerFullName: 'Kamoliddin Tursunov',
+        phone: '+998901239988',
+        businessType: 'MChJ',
+        legalEntityName: '"KAMOL TRADE" MChJ',
+        taxId: validStir,
+        pinfl: validPinfl,
+        applicationSource: 'self_apply',
+        status: 'Tekshiruvda',
+        agreedToTerms: true,
+        agreedAt: new Date(),
+        documentsVerified: false,
+        documentsVerifiedAt: null,
+        documentsVerifiedBy: '',
+      })
+      .returning();
+
+    const [blockedVendor] = await db
+      .update(vendors)
+      .set({
+        status: 'To‘xtatilgan',
+        documentsVerified: true,
+        documentsVerifiedAt: new Date(),
+        documentsVerifiedBy: 'Super Admin',
+      })
+      .where(eq(vendors.id, verifiedVendor.id))
+      .returning();
+
+    const [unblockedVendor] = await db
+      .update(vendors)
+      .set({ status: 'Faol' })
+      .where(eq(vendors.id, verifiedVendor.id))
+      .returning();
+
+    await db.delete(vendors).where(eq(vendors.id, verifiedVendor.id));
+
+    assert(
+      verifiedVendor.documentsVerified === false &&
+        verifiedVendor.documentsVerifiedBy === '' &&
+        blockedVendor.status === 'To‘xtatilgan' &&
+        blockedVendor.documentsVerified === true &&
+        blockedVendor.documentsVerifiedBy === 'Super Admin' &&
+        blockedVendor.documentsVerifiedAt !== null &&
+        unblockedVendor.status === 'Faol' &&
+        unblockedVendor.documentsVerified === true,
+      'Test 60: Vendor block/unblock transitions and "Ma’lumot tekshirildi" metadata persist cleanly in PostgreSQL'
+    );
+
+    // 61. Optional Region on Order Form & Mandatory Name/Phone Validation + DB Persistence without Region
+    const optRegionTs = Date.now();
+    const emptyRegionNull = normalizeOptionalOrderRegion('');
+    const wsRegionNull = normalizeOptionalOrderRegion('   ');
+    const nilRegionNull = normalizeOptionalOrderRegion(null);
+    const validRegionNorm = normalizeOptionalOrderRegion('  Toshkent shahri  ');
+
+    const [noRegionLead] = await db
+      .insert(leads)
+      .values({
+        leadUuid: `lead-no-region-${optRegionTs}`,
+        customerName: 'Murodjon Olimov',
+        phoneNumber: '+998901112244',
+        productId: smartWatch!.id,
+        productTitleSnapshot: smartWatch!.title,
+        productSubdomain: smartWatch!.slug,
+        originalPriceSnapshot: smartWatch!.originalPrice,
+        discountPriceSnapshot: smartWatch!.discountPrice,
+        quantity: 1,
+        totalAmount: smartWatch!.discountPrice,
+        region: emptyRegionNull,
+        status: 'Yangi',
+      })
+      .returning();
+
+    const tgNoRegionMsg = formatNewLeadTelegramMessage({
+      leadUuid: noRegionLead.leadUuid,
+      customerName: noRegionLead.customerName,
+      phoneNumber: noRegionLead.phoneNumber,
+      productTitle: noRegionLead.productTitleSnapshot,
+      discountPrice: noRegionLead.discountPriceSnapshot,
+      region: noRegionLead.region,
+      currency: "so'm",
+      subdomain: noRegionLead.productSubdomain,
+    });
+
+    await db.delete(leads).where(eq(leads.id, noRegionLead.id));
+
+    assert(
+      emptyRegionNull === null &&
+        wsRegionNull === null &&
+        nilRegionNull === null &&
+        validRegionNorm === 'Toshkent shahri' &&
+        !isValidCustomerName('') &&
+        isValidCustomerName('Murodjon') &&
+        !isValidUzbekPhone('+998 90') &&
+        isValidUzbekPhone('+998 90 111 22 44') &&
+        noRegionLead.region === null &&
+        !tgNoRegionMsg.includes('Viloyat:'),
+      'Test 61: Order region is strictly optional (null/empty persists cleanly) while name and phone remain mandatory'
+    );
+
+    // 62. Optional Trust Badges: empty input must NEVER inject defaults & non-empty lines resolve cleanly
+    const emptyBadgesStr = resolveProductTrustBadges('', ['Default 1', 'Default 2']);
+    const emptyBadgesJson = resolveProductTrustBadges('[]', ['Default 1', 'Default 2']);
+    const whitespaceBadges = resolveProductTrustBadges('  \n  \n ', ['Default 1']);
+    const nullBadges = resolveProductTrustBadges(null, ['Default 1']);
+    const normalizedEmpty = normalizeProductTrustBadges(['', '   ']);
+    const emptyPreviewProduct = buildPreviewProductFromEditorState({
+      title: 'Kafolatsiz Mahsulot',
+      slug: 'kafolatsiz-mahsulot',
+      description: 'Tavsif',
+      mainImage: '/uploads/test.jpg',
+      additionalImages: '',
+      videoUrl: '',
+      originalPrice: '300000',
+      discountPrice: '150000',
+      currency: "so'm",
+      countdownExpiry: '',
+      timerEnabled: false,
+      evergreenTimerEnabled: false,
+      expiredMessage: '',
+      promoBadge: '',
+      orderButtonText: 'BUYURTMA',
+      subButtonText: '',
+      nameFieldRequired: true,
+      phoneFieldRequired: true,
+      consentCheckbox: true,
+      allowQuantitySelection: false,
+      maxQuantity: '10',
+      defaultQuantity: '1',
+      allowSizeSelection: false,
+      sizes: [],
+      sizeRequired: false,
+      trustBadges: '',
+      footerText: '',
+      isPublished: true,
+    });
+    const resolvedFromEmptyPreview = resolveProductTrustBadges(emptyPreviewProduct.trustBadges, [
+      'Should not appear',
+    ]);
+    const customBadgesParsed = resolveProductTrustBadges('2 yil rasmiy kafolat\n\nTekshirib olish', [
+      'Should not appear',
+    ]);
+
+    assert(
+      emptyBadgesStr.length === 0 &&
+        emptyBadgesJson.length === 0 &&
+        whitespaceBadges.length === 0 &&
+        nullBadges.length === 0 &&
+        normalizedEmpty.length === 0 &&
+        emptyPreviewProduct.trustBadges === '[]' &&
+        resolvedFromEmptyPreview.length === 0 &&
+        customBadgesParsed.length === 2 &&
+        customBadgesParsed[0] === '2 yil rasmiy kafolat' &&
+        customBadgesParsed[1] === 'Tekshirib olish',
+      'Test 62: Optional trustBadges returns empty array when blank (no hidden defaults) and preserves entered lines'
+    );
+
+    // 63. Public customer storefront automatic system theme vs special portal isolation
+    assert(
+      !isSpecialPortalPath('/') &&
+        !isSpecialPortalPath('/p/smart-soat', '?stream=abc') &&
+        isSpecialPortalPath('/admin') &&
+        isSpecialPortalPath('/partner/dashboard') &&
+        isSpecialPortalPath('/vendor-apply') &&
+        isSpecialPortalPath('/', '?admin=true') &&
+        shouldFollowDeviceSystemTheme({ pathname: '/', search: '' }) &&
+        shouldFollowDeviceSystemTheme({ pathname: '/p/smart-soat', search: '?stream=st1' }) &&
+        !shouldFollowDeviceSystemTheme({ pathname: '/admin', isAuthenticatedAdminView: true }) &&
+        !shouldFollowDeviceSystemTheme({ pathname: '/partner' }) &&
+        !shouldFollowDeviceSystemTheme({ pathname: '/vendor-apply' }) &&
+        !shouldFollowDeviceSystemTheme({ pathname: '/', isPreviewMode: true }) &&
+        resolveEffectiveTheme({
+          followSystemTheme: true,
+          systemTheme: 'light',
+          manualThemeMode: 'dark',
+        }) === 'light' &&
+        resolveEffectiveTheme({
+          followSystemTheme: true,
+          systemTheme: 'dark',
+          manualThemeMode: 'light',
+        }) === 'dark' &&
+        resolveEffectiveTheme({
+          followSystemTheme: false,
+          systemTheme: 'dark',
+          manualThemeMode: 'light',
+        }) === 'light',
+      'Test 63: Customer storefront automatically follows device prefers-color-scheme (ignoring stale manual mode) while Admin/Partner/Vendor/Preview retain manual theme control'
+    );
+
+    // 64. 3-line Trust Badges placeholders (uz/ru/en) + empty-save stays empty & non-empty shows on customer page
+    const expectedUzPlaceholder = [
+      "O'zbekiston bo'ylab tezkor yetkazib berish.",
+      "100% Sifat va original mahsulot kafolati.",
+      "Mahsulot yetib borgach to'lov qilish.",
+    ].join('\n');
+    const typedCustomFromPlaceholder = expectedUzPlaceholder;
+    const savedEmptyJson = JSON.stringify(normalizeProductTrustBadges(''));
+    const savedFilledJson = JSON.stringify(normalizeProductTrustBadges(typedCustomFromPlaceholder));
+    const resolvedEmpty = resolveProductTrustBadges(savedEmptyJson);
+    const resolvedFilled = resolveProductTrustBadges(savedFilledJson);
+
+    assert(
+      uz.productEditor.trustBadgesPlaceholder === expectedUzPlaceholder &&
+        ru.productEditor.trustBadgesPlaceholder.split('\n').length === 3 &&
+        en.productEditor.trustBadgesPlaceholder.split('\n').length === 3 &&
+        savedEmptyJson === '[]' &&
+        resolvedEmpty.length === 0 &&
+        resolvedFilled.length === 3 &&
+        resolvedFilled[0] === "O'zbekiston bo'ylab tezkor yetkazib berish." &&
+        resolvedFilled[1] === "100% Sifat va original mahsulot kafolati." &&
+        resolvedFilled[2] === "Mahsulot yetib borgach to'lov qilish.",
+      'Test 64: Trust Badges shows exact 3-line placeholder in uz/ru/en, saves empty as [] (hidden on customer page), and shows entered lines when saved'
+    );
+
+    console.log(`\n--- TEST RUN RESULTS: ${passed} PASSED, ${failed} FAILED ---`);
+    process.exit(failed > 0 ? 1 : 0);
+  } catch (err) {
+    console.error('Test execution error:', err);
+    process.exit(1);
+  }
+}
+
+runTests();

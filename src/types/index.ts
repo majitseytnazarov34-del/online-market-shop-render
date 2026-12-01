@@ -1,0 +1,460 @@
+export interface Product {
+  id: number;
+  uuid: string;
+  title: string;
+  slug: string;
+  description: string;
+  mainImage: string;
+  additionalImages: string; // JSON string array
+  videoUrl?: string;
+  originalPrice: number;
+  discountPrice: number;
+  discountPercent?: number;
+  currency: string;
+  countdownExpiry: string | null;
+  timerEnabled: boolean;
+  evergreenTimerEnabled?: boolean;
+  expiredMessage: string;
+  promoBadge: string;
+  orderButtonText: string;
+  subButtonText: string;
+  nameFieldRequired: boolean;
+  phoneFieldRequired: boolean;
+  consentCheckbox: boolean;
+  allowQuantitySelection?: boolean;
+  maxQuantity?: number;
+  defaultQuantity?: number;
+  allowSizeSelection?: boolean;
+  sizes?: string | string[];
+  sizeRequired?: boolean;
+  trustBadges: string; // JSON string array
+  footerText: string;
+  seoTitle: string;
+  seoDescription: string;
+  isPublished: boolean;
+  cpaEnabled?: boolean;
+  cpaModel?: 'CPL' | 'CPS';
+  cpaCommissionValue?: number;
+  cpaTargetStatus?: 'Tasdiqlandi' | 'Yakunlandi';
+  vendorId?: number | null;
+  vendorName?: string | null;
+  vendorDispatchTime?: string | null;
+  stockQuantity?: number;
+  salesCount?: number;
+  conversionRate?: number;
+  isTop?: boolean;
+  isSandbox?: boolean;
+  leadBonus?: number;
+  preorderCount?: number;
+  isContest?: boolean;
+  variantsJson?: string;
+  variants?: ProductVariant[];
+  creatives?: ProductCreative[];
+  deactivatedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProductVariant {
+  label: string;
+  sku?: string;
+  originalPrice: number;
+  discountPrice: number;
+}
+
+export interface ProductCreative {
+  id: number;
+  uuid: string;
+  productId: number;
+  title: string;
+  mediaType: 'video' | 'image';
+  fileUrl: string;
+  originalFilename?: string;
+  mimeType?: string;
+  fileSizeBytes?: number;
+  createdAt: string;
+}
+
+export type VendorStatus = 'Faol' | 'Tekshiruvda' | 'To‘xtatilgan';
+export type VendorFulfillmentModel = 'FBS' | 'FBO' | 'DBS';
+export type VendorBusinessType =
+  | 'Xitoy / Import savdo'
+  | 'Mahalliy chakana / Ulgurji'
+  | 'YaTT'
+  | 'MChJ'
+  | 'O‘zini o‘zi band qilgan';
+
+export interface Vendor {
+  id: number;
+  uuid: string;
+  storeName: string;
+  ownerFullName: string;
+  phone: string;
+  telegram: string;
+  email: string;
+  businessType: VendorBusinessType | string;
+  legalEntityName: string;
+  taxId: string;
+  pinfl: string;
+  isVatPayer: boolean;
+  mainCategory: string;
+  estimatedSkuCount: number;
+  fulfillmentModel: VendorFulfillmentModel | string;
+  documentNote: string;
+  documentUrl: string;
+  region: string;
+  district: string;
+  warehouseAddress: string;
+  avgDispatchTime: string;
+  paymentDetails: string;
+  commissionAgreement: string;
+  adminNote: string;
+  applicationSource: 'admin' | 'self_apply' | string;
+  status: VendorStatus | string;
+  agreedToTerms: boolean;
+  agreedAt: string | null;
+  documentsVerified?: boolean;
+  documentsVerifiedAt?: string | null;
+  documentsVerifiedBy?: string;
+  productNotes?: string;
+  marketplaceExperience?: string;
+  startingCapital?: string;
+  productsCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VendorOption {
+  id: number;
+  storeName: string;
+  status?: string;
+  avgDispatchTime?: string;
+}
+
+export type ProductSortMode = 'newest' | 'top' | 'sandbox' | 'stock' | 'top_sales';
+
+export type LeadStatus = 'Yangi' | 'Bog‘lanildi' | 'Tasdiqlandi' | 'Yetkazishga berildi' | 'Yakunlandi' | 'Bekor qilindi';
+export type TrafficSourceType = 'direct' | 'affiliate';
+export type AffiliateCommissionStatus = 'NONE' | 'HOLD' | 'APPROVED' | 'FROZEN' | 'CANCELLED';
+
+export interface Lead {
+  id: number;
+  leadUuid: string;
+  customerName: string;
+  phoneNumber: string;
+  productId: number | null;
+  productTitleSnapshot: string;
+  productSubdomain: string;
+  productMainImage?: string | null;
+  originalPriceSnapshot: number;
+  discountPriceSnapshot: number;
+  selectedSize?: string | null;
+  quantity?: number;
+  totalAmount?: number;
+  region?: string | null;
+  status: LeadStatus;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  utmContent: string | null;
+  utmTerm: string | null;
+  metaCampaignId: string | null;
+  metaAdsetId: string | null;
+  metaAdId: string | null;
+  fbclid: string | null;
+  landingPage: string | null;
+  referrer: string | null;
+  notes: string | null;
+  sourceType?: TrafficSourceType;
+  affiliateId?: number | null;
+  affiliateCode?: string | null;
+  streamId?: number | null;
+  streamCode?: string | null;
+  subId1?: string | null;
+  subId2?: string | null;
+  commissionStatus?: AffiliateCommissionStatus;
+  commissionAmount?: number;
+  commissionModelSnapshot?: 'CPL' | 'CPS' | null;
+  commissionRateSnapshot?: number | null;
+  commissionTargetStatusSnapshot?: 'Tasdiqlandi' | 'Yakunlandi' | null;
+  commissionApprovedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AffiliatePartner {
+  id: number;
+  uuid: string;
+  fullName: string;
+  username: string;
+  email: string;
+  phone: string;
+  referralCode: string;
+  status: 'ACTIVE' | 'BLOCKED';
+  commissionOverrideEnabled: boolean;
+  customCommissionModel: 'CPL' | 'CPS' | null;
+  customCommissionValue: number | null;
+  paymentDetails: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+  stats?: {
+    totalLeads: number;
+    holdLeads: number;
+    approvedLeads: number;
+    cancelledLeads: number;
+    frozenLeads: number;
+    holdBalance: number;
+    approvedTotal: number;
+    paidTotal: number;
+    pendingPayoutTotal: number;
+    availableBalance: number;
+    streamsCount?: number;
+    pendingPayoutsCount?: number;
+  };
+}
+
+export interface AffiliatePayout {
+  id: number;
+  payoutUuid: string;
+  affiliateId: number;
+  affiliateName?: string;
+  affiliateUsername?: string;
+  affiliateCode?: string;
+  amount: number;
+  paymentDetails: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  adminNote: string | null;
+  processedBy: string | null;
+  processedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AffiliateApplicationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface AffiliateApplication {
+  id: number;
+  uuid: string;
+  fullName: string;
+  phone: string;
+  username: string;
+  email: string;
+  telegram: string;
+  trafficSources: string;
+  agreedToTerms: boolean;
+  agreedAt: string | null;
+  status: AffiliateApplicationStatus;
+  rejectionReason: string | null;
+  adminNote: string | null;
+  affiliateId: number | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  affiliateReferralCode?: string | null;
+}
+
+export interface PartnerOffer {
+  id: number;
+  title: string;
+  slug: string;
+  description?: string;
+  mainImage: string;
+  discountPrice: number;
+  originalPrice: number;
+  currency: string;
+  cpaModel: 'CPL' | 'CPS';
+  effectiveCommissionValue: number;
+  estimatedCommissionAmount: number;
+  cpaTargetStatus: 'Tasdiqlandi' | 'Yakunlandi';
+  isCustomRate: boolean;
+  vendorId: number | null;
+  vendorName: string | null;
+  vendorDispatchTime: string | null;
+  stockQuantity: number;
+  salesCount: number;
+  conversionRate: number;
+  acceptRate: number;
+  soldCount: number;
+  rejectedCount: number;
+  acceptedCount: number;
+  declinedCount: number;
+  leadBonus: number;
+  preorderCount: number;
+  isContest: boolean;
+  isTop: boolean;
+  isSandbox: boolean;
+  isPublished: boolean;
+  variants: ProductVariant[];
+  creatives: ProductCreative[];
+  activatedAt: string;
+  deactivatedAt: string | null;
+  createdAt: string;
+}
+
+export interface AffiliateStream {
+  id: number;
+  uuid: string;
+  streamCode: string;
+  affiliateId: number;
+  productId: number;
+  name: string;
+  subId1: string | null;
+  subId2: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  clicksCount: number;
+  leadsCount: number;
+  approvedLeadsCount: number;
+  approvedEarnings: number;
+  holdEarnings: number;
+  productTitle: string;
+  productSlug: string;
+  productMainImage: string;
+  productDiscountPrice: number;
+  productCurrency: string;
+  productStockQuantity: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OwnerStreamCta {
+  socialNetworkName: string;
+  socialUrl: string;
+  ctaButtonText: string;
+}
+
+export interface OwnerStream {
+  id: number;
+  uuid: string;
+  streamCode: string;
+  productId: number;
+  createdByAdminId: number | null;
+  name: string;
+  socialNetworkName: string;
+  socialUrl: string;
+  ctaButtonText: string;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  clicksCount: number;
+  leadsCount: number;
+  productTitle: string;
+  productSlug: string;
+  productMainImage: string;
+  productDiscountPrice: number;
+  productCurrency: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PartnerLead {
+  id: number;
+  leadUuid: string;
+  productTitle: string;
+  productSubdomain: string;
+  maskedPhone: string;
+  region: string | null;
+  quantity: number;
+  totalAmount: number;
+  status: LeadStatus;
+  subId1: string | null;
+  subId2: string | null;
+  commissionStatus: AffiliateCommissionStatus;
+  commissionAmount: number;
+  commissionModel: 'CPL' | 'CPS' | null;
+  commissionRate: number | null;
+  createdAt: string;
+}
+
+export interface PartnerDashboardStats {
+  totalLeads: number;
+  holdLeads: number;
+  approvedLeads: number;
+  cancelledLeads: number;
+  frozenLeads: number;
+  holdBalance: number;
+  approvedTotal: number;
+  paidTotal: number;
+  pendingPayoutTotal: number;
+  availableBalance: number;
+}
+
+export interface LeadNote {
+  id: number;
+  leadId: number;
+  authorName: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface AdCampaign {
+  id: number;
+  campaignId: string;
+  productId: number | null;
+  name: string;
+  objective: string;
+  status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED';
+  dailyBudget: number | null;
+  lifetimeBudget: number | null;
+  currency: string;
+  headline: string;
+  adText: string;
+  imageUrl: string;
+  targetSubdomain: string;
+  placements: string;
+  targetingCountry: string;
+  targetingAgeMin: number;
+  targetingAgeMax: number;
+  targetingGender: string;
+  targetingSpec?: string;
+  impressions: number;
+  clicks: number;
+  spend: number;
+  leadsCount: number;
+  cpl: number;
+  ctr: number;
+  cpc: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminUser {
+  id: number;
+  uid: string;
+  email: string;
+  username: string;
+  fullName: string;
+  role: 'SUPER_ADMIN' | 'ADMIN' | 'OPERATOR';
+  isActive: boolean;
+  permissions: string[];
+  createdAt?: string;
+}
+
+export interface AuditLog {
+  id: number;
+  actorId: number | null;
+  actorName: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details: string;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export interface MetaSettings {
+  id?: number;
+  appId: string;
+  appSecret: string;
+  adAccountId: string;
+  pageId: string;
+  instagramAccountId: string;
+  pixelId: string;
+  conversionsApiToken: string;
+  accessToken: string;
+  isLive: boolean;
+  updatedAt?: string;
+}

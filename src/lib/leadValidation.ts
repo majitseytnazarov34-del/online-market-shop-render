@@ -1,0 +1,363 @@
+export type LeadQualityReason = 'invalidPhone' | 'suspiciousName';
+
+export interface LeadQualityAnalysis {
+  isValidPhone: boolean;
+  isSuspiciousName: boolean;
+  isSuspicious: boolean;
+  reasons: LeadQualityReason[];
+}
+
+export function cleanPhoneString(raw: string): string {
+  return (raw || '').replace(/[\s\-()]/g, '');
+}
+
+/**
+ * Strictly validates Uzbekistan mobile/landline format: +998 followed by 9 digits.
+ */
+export function isValidUzbekPhone(raw: string): boolean {
+  const cleaned = cleanPhoneString(raw);
+  return /^\+998[0-9]{9}$/.test(cleaned);
+}
+
+/**
+ * Formats an Uzbekistan phone input smoothly as "+998 XX XXX XX XX"
+ * while preventing cursor/backspace traps and handling common paste formats.
+ */
+export function formatUzbekPhoneInput(raw: string): string {
+  const trimmed = (raw || '').trim();
+  let subscriberDigits = '';
+
+  if (/^\+998/.test(trimmed)) {
+    subscriberDigits = trimmed.slice(4).replace(/\D/g, '').slice(0, 9);
+  } else if (/^\+(?:99|98|9)(?:\s|$)/.test(trimmed)) {
+    // Recover cleanly if user backspaced inside the "+998 " prefix
+    const afterSpace = trimmed.replace(/^\+\d{1,2}\s*/, '');
+    subscriberDigits = afterSpace.replace(/\D/g, '').slice(0, 9);
+  } else {
+    const onlyDigits = trimmed.replace(/\D/g, '');
+    if (onlyDigits.startsWith('998')) {
+      subscriberDigits = onlyDigits.slice(3, 12);
+    } else if (onlyDigits.length === 10 && onlyDigits.startsWith('8')) {
+      // Handle 10-digit local paste like "8901234567"
+      subscriberDigits = onlyDigits.slice(1, 10);
+    } else if (onlyDigits.startsWith('99') && onlyDigits.length <= 2) {
+      // User backspaced inside the "+998" prefix
+      subscriberDigits = '';
+    } else {
+      subscriberDigits = onlyDigits.slice(0, 9);
+    }
+  }
+
+  if (!subscriberDigits) {
+    return '+998 ';
+  }
+
+  const p1 = subscriberDigits.slice(0, 2);
+  const p2 = subscriberDigits.slice(2, 5);
+  const p3 = subscriberDigits.slice(5, 7);
+  const p4 = subscriberDigits.slice(7, 9);
+
+  let formatted = `+998 ${p1}`;
+  if (p2) formatted += ` ${p2}`;
+  if (p3) formatted += ` ${p3}`;
+  if (p4) formatted += ` ${p4}`;
+  return formatted;
+}
+
+/**
+ * Validates customer name on checkout form.
+ */
+export function isValidCustomerName(name: string): boolean {
+  const trimmed = (name || '').trim();
+  if (trimmed.length < 2) return false;
+  const letters = trimmed.match(/\p{L}/gu);
+  if (!letters || letters.length < 2) return false;
+  return true;
+}
+
+const TEST_KEYWORD_REGEX = /\b(test|sinov|demo|qwerty|asdf|asdfg|zxcv|zxcvb|qwe|asd|zxc|fake|spam|aaa|bbb|xxx)\b/i;
+const VOWEL_REGEX = /[aeiouyаеёиоуыэюяөү]/i;
+const CONSONANT_CLUSTER_REGEX = /[bcdfghjklmnpqrstvwxzбвгджзйклмнпрстфхцчшщ]{5,}/i;
+const REPEATED_CHAR_REGEX = /(\p{L})\1{2,}/iu;
+
+export function isSuspiciousCustomerName(name: string): boolean {
+  const trimmed = (name || '').trim();
+  if (trimmed.length < 2) return true;
+  if (/\d/.test(trimmed)) return true;
+  if (TEST_KEYWORD_REGEX.test(trimmed)) return true;
+
+  const words = trimmed
+    .replace(/['‘’`ʻ-]/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (words.length === 0) return true;
+
+  for (const word of words) {
+    if (REPEATED_CHAR_REGEX.test(word)) return true;
+    if (CONSONANT_CLUSTER_REGEX.test(word)) return true;
+    if (word.length >= 4 && !VOWEL_REGEX.test(word)) return true;
+    if (word.length >= 6) {
+      const uniqueCount = new Set(word.toLowerCase().split('')).size;
+      if (uniqueCount <= 3) return true;
+    }
+  }
+
+  return false;
+}
+
+export function isDummyUzbekPhone(raw: string): boolean {
+  const cleaned = cleanPhoneString(raw);
+  if (!/^\+998[0-9]{9}$/.test(cleaned)) return false;
+  const sub = cleaned.slice(4);
+  if (/^(\d)\1{8}$/.test(sub)) return true; // e.g. +998000000000, +998111111111
+  if (sub === '123456789' || sub === '987654321') return true;
+  return false;
+}
+
+/**
+ * Analyzes an existing lead record for suspicious/test characteristics without altering stored data.
+ */
+export function analyzeLeadQuality(customerName: string, phoneNumber: string): LeadQualityAnalysis {
+  const reasons: LeadQualityReason[] = [];
+  const validFormat = isValidUzbekPhone(phoneNumber);
+  const dummyPhone = isDummyUzbekPhone(phoneNumber);
+  const isValidPhone = validFormat && !dummyPhone;
+  const isSuspiciousName = isSuspiciousCustomerName(customerName);
+
+  if (!isValidPhone) {
+    reasons.push('invalidPhone');
+  }
+  if (isSuspiciousName) {
+    reasons.push('suspiciousName');
+  }
+
+  return {
+    isValidPhone,
+    isSuspiciousName,
+    isSuspicious: reasons.length > 0,
+    reasons,
+  };
+}
+
+export const UZBEKISTAN_REGIONS: readonly string[] = [
+  'Toshkent shahri',
+  'Toshkent viloyati',
+  'Andijon viloyati',
+  'Buxoro viloyati',
+  'Farg‘ona viloyati',
+  'Jizzax viloyati',
+  'Xorazm viloyati',
+  'Namangan viloyati',
+  'Navoiy viloyati',
+  'Qashqadaryo viloyati',
+  'Qoraqalpog‘iston Respublikasi',
+  'Samarqand viloyati',
+  'Sirdaryo viloyati',
+  'Surxondaryo viloyati',
+];
+
+export interface RegionQuickOption {
+  value: string;
+  shortLabel: string;
+}
+
+export const UZBEKISTAN_REGION_QUICK_OPTIONS: readonly RegionQuickOption[] = [
+  { value: 'Toshkent shahri', shortLabel: 'Toshkent sh.' },
+  { value: 'Toshkent viloyati', shortLabel: 'Toshkent vil.' },
+  { value: 'Samarqand viloyati', shortLabel: 'Samarqand' },
+  { value: 'Farg‘ona viloyati', shortLabel: 'Farg‘ona' },
+  { value: 'Andijon viloyati', shortLabel: 'Andijon' },
+  { value: 'Namangan viloyati', shortLabel: 'Namangan' },
+  { value: 'Buxoro viloyati', shortLabel: 'Buxoro' },
+  { value: 'Qashqadaryo viloyati', shortLabel: 'Qashqadaryo' },
+  { value: 'Surxondaryo viloyati', shortLabel: 'Surxondaryo' },
+  { value: 'Xorazm viloyati', shortLabel: 'Xorazm' },
+  { value: 'Navoiy viloyati', shortLabel: 'Navoiy' },
+  { value: 'Jizzax viloyati', shortLabel: 'Jizzax' },
+  { value: 'Sirdaryo viloyati', shortLabel: 'Sirdaryo' },
+  { value: 'Qoraqalpog‘iston Respublikasi', shortLabel: 'Qoraqalpog‘iston' },
+];
+
+export function normalizeOptionalOrderRegion(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().slice(0, 100);
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function calculateDiscountPercent(originalPrice: number, discountPrice: number): number {
+  const orig = Number(originalPrice);
+  const disc = Number(discountPrice);
+  if (!Number.isFinite(orig) || !Number.isFinite(disc) || orig <= 0 || orig <= disc || disc <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.min(99, Math.round(((orig - disc) / orig) * 100)));
+}
+
+export function parseProductSizes(raw: string | string[] | null | undefined): string[] {
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = trimmed.split(',');
+      }
+    } else {
+      list = trimmed.split(',');
+    }
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of list) {
+    const val = String(item ?? '').trim();
+    if (!val) continue;
+    const key = val.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(val);
+  }
+  return result;
+}
+
+/**
+ * Strictly validates and normalizes external HTTP/HTTPS URLs to prevent XSS (javascript:, data:, etc.).
+ */
+export function sanitizeHttpUrl(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    if (!parsed.hostname || parsed.hostname.length < 2) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function isSafeHttpUrl(raw: string | null | undefined): boolean {
+  return sanitizeHttpUrl(raw) !== null;
+}
+
+export interface SuccessModalOwnerCtaInput {
+  socialNetworkName: string;
+  socialUrl: string;
+  ctaButtonText: string;
+}
+
+export interface SuccessModalDisplayState {
+  showOrderDetails: false;
+  showOwnerStreamCta: boolean;
+  safeSocialUrl: string | null;
+  showConfirmButton: boolean;
+}
+
+/**
+ * Resolves customer-facing OrderModalSuccess visibility rules:
+ * - Order details stay hidden from customer modal (admin/operator/Telegram only)
+ * - Owner stream social CTA shows only for non-affiliate leads with valid safe URL
+ * - Bottom "TUSHUNDIM, RAHMAT" button is hidden for CPA affiliate leads and owner-stream CTA modals
+ */
+export function resolveSuccessModalActions(
+  sourceType: 'direct' | 'affiliate' = 'direct',
+  ownerStreamCta: SuccessModalOwnerCtaInput | null | undefined = null
+): SuccessModalDisplayState {
+  const safeSocialUrl =
+    sourceType !== 'affiliate' && ownerStreamCta ? sanitizeHttpUrl(ownerStreamCta.socialUrl) : null;
+  const showOwnerStreamCta = Boolean(ownerStreamCta && safeSocialUrl);
+  const showConfirmButton = sourceType !== 'affiliate' && !showOwnerStreamCta;
+
+  return {
+    showOrderDetails: false,
+    showOwnerStreamCta,
+    safeSocialUrl,
+    showConfirmButton,
+  };
+}
+
+export interface BuildOwnerStreamUrlInput {
+  origin?: string;
+  productSlug?: string | null;
+  streamCode?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+}
+
+export function buildOwnerStreamUrl(input: BuildOwnerStreamUrlInput): string {
+  const base = (input.origin || '').replace(/\/+$/, '');
+  const params = new URLSearchParams();
+  const slug = (input.productSlug || '').trim();
+  const code = (input.streamCode || '').trim() || 'yangi-oqim';
+  const utmSource = (input.utmSource || '').trim();
+  const utmMedium = (input.utmMedium || '').trim();
+  const utmCampaign = (input.utmCampaign || '').trim();
+
+  if (slug) params.set('p', slug);
+  params.set('stream', code);
+  if (utmSource) params.set('utm_source', utmSource);
+  if (utmMedium) params.set('utm_medium', utmMedium);
+  if (utmCampaign) params.set('utm_campaign', utmCampaign);
+
+  return `${base}/?${params.toString()}`;
+}
+
+export type OwnerStreamUrlStatus = 'empty' | 'invalid' | 'incomplete' | 'valid';
+
+export interface OwnerStreamUrlEvaluation {
+  status: OwnerStreamUrlStatus;
+  safeUrl: string | null;
+}
+
+const BARE_SOCIAL_HOSTS = new Set([
+  't.me',
+  'telegram.me',
+  'instagram.com',
+  'www.instagram.com',
+  'youtube.com',
+  'www.youtube.com',
+  'youtu.be',
+  'tiktok.com',
+  'www.tiktok.com',
+  'facebook.com',
+  'www.facebook.com',
+  'vk.com',
+]);
+
+export function evaluateOwnerStreamUrlStatus(rawUrl: string | null | undefined): OwnerStreamUrlEvaluation {
+  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!trimmed) {
+    return { status: 'empty', safeUrl: null };
+  }
+
+  const safeUrl = sanitizeHttpUrl(trimmed);
+  if (!safeUrl) {
+    return { status: 'invalid', safeUrl: null };
+  }
+
+  try {
+    const parsed = new URL(safeUrl);
+    const host = parsed.hostname.toLowerCase();
+    const hasPath = parsed.pathname.replace(/\//g, '').length > 0;
+    const hasQuery = Array.from(parsed.searchParams.keys()).length > 0;
+    if (BARE_SOCIAL_HOSTS.has(host) && !hasPath && !hasQuery) {
+      return { status: 'incomplete', safeUrl };
+    }
+  } catch {
+    return { status: 'invalid', safeUrl: null };
+  }
+
+  return { status: 'valid', safeUrl };
+}
+
