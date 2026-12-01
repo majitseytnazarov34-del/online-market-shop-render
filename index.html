@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Online Market Shop - Savdo va Reklama Platformasi</title>
+    <meta name="description" content="Ko'p mahsulotli savdo va reklama boshqaruv platformasi" />
+    <meta property="og:title" content="Online Market Shop" />
+    <meta property="og:description" content="Ko'p mahsulotli savdo va reklama boshqaruv platformasi" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        try {
+          var path = window.location.pathname || '/';
+          var search = window.location.search || '';
+          var isSpecialPortal =
+            path === '/admin' ||
+            path.indexOf('/admin/') === 0 ||
+            path === '/partner' ||
+            path.indexOf('/partner/') === 0 ||
+            path === '/vendor-apply' ||
+            path.indexOf('/vendor-apply/') === 0 ||
+            search.indexOf('admin=true') !== -1;
+          var prefersDark =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var savedMode = isSpecialPortal ? localStorage.getItem('oms_theme_mode') : null;
+          var resolved =
+            savedMode === 'light' || savedMode === 'dark'
+              ? savedMode
+              : prefersDark
+              ? 'dark'
+              : 'light';
+          if (resolved === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+          document.documentElement.style.colorScheme = resolved;
+        } catch (e) {
+          var fallbackDark =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (fallbackDark) {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          } else {
+            document.documentElement.classList.remove('dark');
+            document.documentElement.style.colorScheme = 'light';
+          }
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

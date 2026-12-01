@@ -1,0 +1,6 @@
+{
+  "name": "Online Market Shop",
+  "description": "Ko'p mahsulotli savdo va reklama boshqaruv platformasi",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
