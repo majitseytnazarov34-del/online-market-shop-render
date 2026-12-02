@@ -204,6 +204,11 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   const attachedIframeRef = useRef<HTMLIFrameElement | null>(null);
   const ytSessionActiveRef = useRef(false);
   const preferSoundRef = useRef(preferSound);
+  // HTML5 <video>: true while the video is muted by OUR code (autoplay), not by the visitor's own choice
+  const autoMutedRef = useRef(false);
+  // HTML5 <video>: last time the visitor pressed/tapped on the video element or our overlay
+  const lastVideoGestureAtRef = useRef(0);
+  const mutedAtPointerDownRef = useRef(false);
 
   useEffect(() => {
     preferSoundRef.current = preferSound;
@@ -238,65 +243,94 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
 
     setNeedsSoundTap(false);
 
-    if (autoStart && parsed?.type === 'direct') {
-      const el = videoRef.current;
-      if (el) {
-        el.setAttribute('playsinline', '');
-        el.setAttribute('webkit-playsinline', '');
-        try {
-          el.currentTime = 0;
-        } catch {
-          // Ignore seek errors before metadata loads
+    const el = parsed?.type === 'direct' ? videoRef.current : null;
+    let onCanPlay: (() => void) | null = null;
+
+    if (el) {
+      el.playsInline = true;
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+    }
+
+    if (el && autoStart) {
+      // 1) ALWAYS start muted + inline: the only autoplay every phone/desktop browser allows.
+      const startMuted = () => {
+        autoMutedRef.current = true;
+        el.muted = true;
+        el.defaultMuted = true;
+        el.setAttribute('muted', '');
+        return el.play() ?? Promise.resolve();
+      };
+
+      // 2) After it is running: if the visitor already interacted with the page, try to turn sound on.
+      //    Chrome / iOS Safari pause the element when audible playback is not allowed -> fall back to muted.
+      const tryEnableSound = () => {
+        if (cancelled || !preferSoundRef.current) return;
+        if (!hasUserInteractedWithPage()) {
+          setNeedsSoundTap(true);
+          return;
         }
+        el.volume = 1;
+        el.muted = false;
+        window.setTimeout(() => {
+          if (cancelled) return;
+          if (el.paused || el.muted) {
+            startMuted().catch(() => {});
+            setNeedsSoundTap(true);
+          } else {
+            autoMutedRef.current = false;
+            setNeedsSoundTap(false);
+          }
+        }, 300);
+      };
 
-        const playMuted = () => {
-          el.muted = true;
-          el.defaultMuted = true;
-          return el.play();
-        };
-
-        const wantSound = preferSoundRef.current && hasUserInteractedWithPage();
-
-        if (wantSound) {
-          // 1) Try audible playback (allowed after an earlier user gesture on most browsers)
-          el.muted = false;
-          el.defaultMuted = false;
-          el.volume = 1;
-          el.play()
-            .then(() => {
-              if (!cancelled) setNeedsSoundTap(el.muted);
-            })
-            .catch(() => {
-              if (cancelled) return;
-              // 2) Browser blocked sound: keep playing muted and offer the "Ovozni yoqish" button
-              playMuted()
-                .then(() => {
-                  if (!cancelled) setNeedsSoundTap(true);
-                })
-                .catch(() => {
-                  if (!cancelled) {
-                    setIsPlaying(false);
-                    onAutoplayBlockedRef.current?.();
-                  }
-                });
-            });
-        } else {
-          playMuted()
-            .then(() => {
-              if (!cancelled && preferSoundRef.current) setNeedsSoundTap(true);
-            })
-            .catch(() => {
-              if (!cancelled) {
-                setIsPlaying(false);
-                onAutoplayBlockedRef.current?.();
+      let retried = false;
+      const attempt = () => {
+        startMuted()
+          .then(() => {
+            if (!cancelled) tryEnableSound();
+          })
+          .catch((err: unknown) => {
+            if (cancelled) return;
+            const name = (err as { name?: string } | null)?.name;
+            // AbortError / not-enough-data: retry once when the browser can actually play
+            if (!retried && name !== 'NotAllowedError') {
+              retried = true;
+              if (el.readyState >= 3) {
+                attempt();
+              } else {
+                onCanPlay = () => {
+                  if (!cancelled) attempt();
+                };
+                el.addEventListener('canplay', onCanPlay, { once: true });
               }
-            });
-        }
+              return;
+            }
+            // Truly blocked (e.g. iOS Low Power Mode): show the Play overlay
+            setIsPlaying(false);
+            onAutoplayBlockedRef.current?.();
+          });
+      };
+
+      try {
+        el.currentTime = 0;
+      } catch {
+        // Ignore seek errors before metadata loads
       }
+      attempt();
     }
 
     return () => {
       cancelled = true;
+      if (el) {
+        if (onCanPlay) el.removeEventListener('canplay', onCanPlay);
+        // Leaving the video slide (switching to an image): stop playback
+        try {
+          el.pause();
+        } catch {
+          // Ignore
+        }
+      }
     };
   }, [videoUrl, autoStart, parsed?.type, shouldMute]);
 
@@ -466,17 +500,54 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
 
   if (!parsed) return null;
 
+  // Visitor explicitly wants sound for the HTML5 video (called inside a user gesture or right after one)
+  const unmuteDirectVideoByUser = (el: HTMLVideoElement) => {
+    autoMutedRef.current = false;
+    el.defaultMuted = false;
+    el.removeAttribute('muted');
+    el.muted = false;
+    el.volume = 1;
+    setNeedsSoundTap(false);
+
+    const fallbackToMuted = () => {
+      autoMutedRef.current = true;
+      el.muted = true;
+      el.play()
+        .then(() => setNeedsSoundTap(true))
+        .catch(() => {
+          setIsPlaying(false);
+          onAutoplayBlockedRef.current?.();
+        });
+    };
+
+    if (el.paused) {
+      el.play().catch(fallbackToMuted);
+    }
+    // Some browsers pause right after (policy or click-to-pause toggle): resume with sound once more
+    window.setTimeout(() => {
+      if (el.paused && !el.ended && !el.muted) {
+        el.play().catch(fallbackToMuted);
+      }
+    }, 300);
+  };
+
+  const handleDirectVideoTapEnd = (el: HTMLVideoElement) => {
+    if (mutedAtPointerDownRef.current && autoMutedRef.current) {
+      mutedAtPointerDownRef.current = false;
+      lastVideoGestureAtRef.current = Date.now();
+      unmuteDirectVideoByUser(el);
+    }
+  };
+
   const handleStartDirectVideo = () => {
+    lastVideoGestureAtRef.current = Date.now();
+    pageHasUserInteraction = true;
     setIsPlaying(true);
     onVideoPlayRef.current?.();
-    setTimeout(() => {
-      const el = videoRef.current;
-      if (!el) return;
-      el.play().catch(() => {
-        setIsPlaying(false);
-        onAutoplayBlockedRef.current?.();
-      });
-    }, 0);
+    const el = videoRef.current;
+    if (!el) return;
+    // Synchronous play() inside the tap — required by iOS Safari; starts WITH sound
+    unmuteDirectVideoByUser(el);
   };
 
   const handleStartYoutubeVideo = () => {
@@ -492,17 +563,8 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     if (parsed.type === 'direct') {
       const el = videoRef.current;
       if (!el) return;
-      el.muted = false;
-      el.defaultMuted = false;
-      el.volume = 1;
-      el.play()
-        .then(() => setNeedsSoundTap(false))
-        .catch(() => {
-          // Still blocked: keep the video running muted, button stays visible
-          el.muted = true;
-          el.play().catch(() => {});
-          setNeedsSoundTap(true);
-        });
+      lastVideoGestureAtRef.current = Date.now();
+      unmuteDirectVideoByUser(el);
       return;
     }
 
@@ -624,9 +686,30 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           muted={shouldMute}
           playsInline
           preload="metadata"
-          onPlay={() => {
+          onPointerDown={(e) => {
+            lastVideoGestureAtRef.current = Date.now();
+            mutedAtPointerDownRef.current = e.currentTarget.muted;
+            pageHasUserInteraction = true;
+          }}
+          onKeyDown={(e) => {
+            lastVideoGestureAtRef.current = Date.now();
+            mutedAtPointerDownRef.current = e.currentTarget.muted;
+          }}
+          // First tap on an auto-muted video = "turn the sound on" (and keep playing).
+          // Native video controls swallow `click` on touch devices, so pointerup/touchend
+          // (both count as user gestures) are used; the flag reset prevents double handling.
+          onPointerUp={(e) => handleDirectVideoTapEnd(e.currentTarget)}
+          onTouchEnd={(e) => handleDirectVideoTapEnd(e.currentTarget)}
+          onClick={(e) => handleDirectVideoTapEnd(e.currentTarget)}
+          onPlay={(e) => {
             setIsPlaying(true);
             onVideoPlayRef.current?.();
+            // Visitor pressed Play (native controls / tap) on a video we muted -> start WITH sound
+            const el = e.currentTarget;
+            const userInitiated = Date.now() - lastVideoGestureAtRef.current < 1500;
+            if (userInitiated && el.muted && autoMutedRef.current) {
+              unmuteDirectVideoByUser(el);
+            }
           }}
           onVolumeChange={(e) => {
             // Visitor unmuted via native controls -> hide our sound button
