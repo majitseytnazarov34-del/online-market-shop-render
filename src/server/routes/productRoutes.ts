@@ -7,7 +7,13 @@ import { products, productCreatives, sessions, vendors, leads, affiliateStreams,
 import { eq, desc, and, gt } from 'drizzle-orm';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
-import { calculateDiscountPercent, parseProductSizes } from '../../lib/leadValidation.ts';
+import {
+  calculateDiscountPercent,
+  parseProductSizes,
+  normalizeRegionFieldMode,
+  resolveRegionFieldVisibility,
+} from '../../lib/leadValidation.ts';
+import { getSiteSettings } from '../siteSettings.ts';
 import { normalizeCpaModel, normalizeCpaTargetStatus } from '../../lib/affiliateCommission.ts';
 import { normalizeProductTrustBadges, normalizeProductVariants } from '../../lib/productCatalog.ts';
 import { saveUploadedFile } from '../storage.ts';
@@ -43,6 +49,17 @@ async function hasValidAdminSession(req: AuthRequest): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// Adds the resolved `showRegionField` flag (product override or global site setting) for the order form
+async function withRegionFieldVisibility<T extends { regionFieldMode?: string | null }>(
+  list: T[]
+): Promise<Array<T & { showRegionField: boolean }>> {
+  const settings = await getSiteSettings();
+  return list.map((p) => ({
+    ...p,
+    showRegionField: resolveRegionFieldVisibility(p.regionFieldMode, settings.orderFormRegionEnabled),
+  }));
 }
 
 function stripInternalCpaFields<T extends Record<string, any>>(product: T): T {
@@ -204,11 +221,11 @@ router.get('/', async (req: AuthRequest, res) => {
 
     if (isAdmin) {
       const enriched = await enrichProductsList(filtered);
-      return res.json({ products: enriched });
+      return res.json({ products: await withRegionFieldVisibility(enriched) });
     }
 
     res.json({
-      products: filtered.map(stripInternalCpaFields),
+      products: await withRegionFieldVisibility(filtered.map(stripInternalCpaFields)),
     });
   } catch (error) {
     console.error('Fetch products error:', error);
@@ -235,9 +252,11 @@ router.get('/by-slug/:slug', async (req: AuthRequest, res) => {
 
     if (isAdmin) {
       const [enriched] = await enrichProductsList([product]);
-      return res.json({ product: enriched });
+      const [withRegion] = await withRegionFieldVisibility([enriched]);
+      return res.json({ product: withRegion });
     }
-    res.json({ product: stripInternalCpaFields(product) });
+    const [publicProduct] = await withRegionFieldVisibility([stripInternalCpaFields(product)]);
+    res.json({ product: publicProduct });
   } catch (error) {
     console.error('Fetch product by slug error:', error);
     res.status(500).json({ error: 'Mahsulot ma\'lumotini yuklashda xatolik yuz berdi.' });
@@ -286,7 +305,8 @@ router.get('/by-stream/:code', async (req: AuthRequest, res) => {
       return res.status(404).json({ error: 'Mahsulot topilmadi.' });
     }
 
-    res.json({ product: stripInternalCpaFields(prodRows[0]) });
+    const [streamProduct] = await withRegionFieldVisibility([stripInternalCpaFields(prodRows[0])]);
+    res.json({ product: streamProduct });
   } catch (error) {
     console.error('Fetch product by stream error:', error);
     res.status(500).json({ error: 'Mahsulot ma\'lumotini yuklashda xatolik yuz berdi.' });
@@ -304,9 +324,11 @@ router.get('/:id', async (req: AuthRequest, res) => {
     const isAdmin = await hasValidAdminSession(req);
     if (isAdmin) {
       const [enriched] = await enrichProductsList(rows);
-      return res.json({ product: enriched });
+      const [withRegion] = await withRegionFieldVisibility([enriched]);
+      return res.json({ product: withRegion });
     }
-    res.json({ product: stripInternalCpaFields(rows[0]) });
+    const [publicById] = await withRegionFieldVisibility([stripInternalCpaFields(rows[0])]);
+    res.json({ product: publicById });
   } catch (error) {
     res.status(500).json({ error: 'Server xatoligi' });
   }
@@ -536,6 +558,7 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       orderButtonText: body.orderButtonText || '🛒 BUYURTMA BERISH',
       subButtonText: body.subButtonText !== undefined ? body.subButtonText : '💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz',
       nameFieldRequired: body.nameFieldRequired !== false,
+      regionFieldMode: normalizeRegionFieldMode(body.regionFieldMode),
       phoneFieldRequired: body.phoneFieldRequired !== false,
       consentCheckbox: body.consentCheckbox !== undefined ? Boolean(body.consentCheckbox) : true,
       allowQuantitySelection,
@@ -770,6 +793,10 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
       orderButtonText: body.orderButtonText !== undefined ? body.orderButtonText : existingRows[0].orderButtonText,
       subButtonText: body.subButtonText !== undefined ? body.subButtonText : existingRows[0].subButtonText,
       nameFieldRequired: body.nameFieldRequired !== undefined ? Boolean(body.nameFieldRequired) : existingRows[0].nameFieldRequired,
+      regionFieldMode:
+        body.regionFieldMode !== undefined
+          ? normalizeRegionFieldMode(body.regionFieldMode)
+          : normalizeRegionFieldMode(existingRows[0].regionFieldMode),
       phoneFieldRequired: body.phoneFieldRequired !== undefined ? Boolean(body.phoneFieldRequired) : existingRows[0].phoneFieldRequired,
       consentCheckbox: body.consentCheckbox !== undefined ? Boolean(body.consentCheckbox) : existingRows[0].consentCheckbox,
       allowQuantitySelection: nextAllowQty,

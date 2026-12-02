@@ -28,6 +28,7 @@ import { ProductLandingPage } from '../../public/ProductLandingPage.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import {
   calculateDiscountPercent,
+  normalizeRegionFieldMode,
   parseProductSizes,
 } from '../../../lib/leadValidation.ts';
 import {
@@ -113,6 +114,9 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [promoBadge, setPromoBadge] = useState('50% CHEGIRMA — AKSIYA');
   const [nameFieldRequired, setNameFieldRequired] = useState(true);
   const [phoneFieldRequired, setPhoneFieldRequired] = useState(true);
+  // Order form "Viloyat / Hudud" select for this product: inherit global setting / show / hide
+  const [regionFieldMode, setRegionFieldMode] = useState<'inherit' | 'show' | 'hide'>('inherit');
+  const [globalRegionFieldEnabled, setGlobalRegionFieldEnabled] = useState(true);
   const [orderButtonText, setOrderButtonText] = useState('🛒 BUYURTMA BERISH');
   const [subButtonText, setSubButtonText] = useState('💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz');
   const [consentCheckbox, setConsentCheckbox] = useState(true);
@@ -207,6 +211,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setPromoBadge(product.promoBadge ?? '');
       setNameFieldRequired(product.nameFieldRequired ?? true);
       setPhoneFieldRequired(product.phoneFieldRequired ?? true);
+      setRegionFieldMode(normalizeRegionFieldMode(product.regionFieldMode));
       setOrderButtonText(product.orderButtonText || '🛒 BUYURTMA BERISH');
       setSubButtonText(product.subButtonText ?? '💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz');
       setConsentCheckbox(product.consentCheckbox ?? true);
@@ -258,6 +263,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setPromoBadge('50% CHEGIRMA — AKSIYA');
       setNameFieldRequired(true);
       setPhoneFieldRequired(true);
+      setRegionFieldMode('inherit');
       setOrderButtonText('🛒 BUYURTMA BERISH');
       setSubButtonText('💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz');
       setConsentCheckbox(true);
@@ -326,6 +332,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         subButtonText,
         nameFieldRequired,
         phoneFieldRequired,
+        regionFieldMode,
+        globalRegionFieldEnabled,
         consentCheckbox,
         allowQuantitySelection,
         maxQuantity,
@@ -362,6 +370,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       subButtonText,
       nameFieldRequired,
       phoneFieldRequired,
+      regionFieldMode,
+      globalRegionFieldEnabled,
       consentCheckbox,
       allowQuantitySelection,
       maxQuantity,
@@ -383,6 +393,20 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
     if (!isOpen) return;
     bodyScrollRef.current?.scrollTo({ top: 0 });
   }, [activeTab, isOpen]);
+
+  // Global "show region on order form" setting (for the 'inherit' option label and live preview)
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    apiRequest<{ settings: { orderFormRegionEnabled: boolean } }>('/api/system/site-settings')
+      .then(res => {
+        if (!cancelled && res?.settings) setGlobalRegionFieldEnabled(res.settings.orderFormRegionEnabled !== false);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   if (!isOpen || !isAdminAuthenticated) return null;
 
@@ -800,6 +824,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         subButtonText,
         nameFieldRequired,
         phoneFieldRequired,
+        regionFieldMode,
         consentCheckbox,
         allowQuantitySelection,
         maxQuantity: parsedMaxQty,
@@ -1876,6 +1901,34 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                     />
                     <span>{t.productEditor.isPublishedLabel}</span>
                   </label>
+                </div>
+
+                <div className="mt-4">
+                  <label
+                    htmlFor="product-region-field-mode"
+                    className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+                  >
+                    {t.productEditor.regionFieldModeLabel}
+                  </label>
+                  <select
+                    id="product-region-field-mode"
+                    value={regionFieldMode}
+                    onChange={e => setRegionFieldMode(normalizeRegionFieldMode(e.target.value))}
+                    className="w-full sm:w-auto min-w-[260px] bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                  >
+                    <option value="inherit">
+                      {`${t.productEditor.regionFieldModeInherit} (${
+                        globalRegionFieldEnabled
+                          ? t.productEditor.regionFieldInheritOn
+                          : t.productEditor.regionFieldInheritOff
+                      })`}
+                    </option>
+                    <option value="show">{t.productEditor.regionFieldModeShow}</option>
+                    <option value="hide">{t.productEditor.regionFieldModeHide}</option>
+                  </select>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+                    {t.productEditor.regionFieldModeHint}
+                  </p>
                 </div>
               </div>
 

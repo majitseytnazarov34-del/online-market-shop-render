@@ -43,6 +43,7 @@ import {
   isValidUzbekPhone,
   normalizeOptionalOrderRegion,
   parseProductSizes,
+  resolveRegionFieldVisibility,
 } from '../../lib/leadValidation.ts';
 import {
   buildGallerySlides,
@@ -91,6 +92,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const showNameField = Boolean(product.nameFieldRequired) || hasPartnerStreamTraffic;
   const showPhoneField = Boolean(product.phoneFieldRequired) || hasPartnerStreamTraffic;
   const showQtySelector = Boolean(product.allowQuantitySelection) || hasPartnerStreamTraffic;
+  // "Viloyat / Hudud" select: product override ('show' / 'hide') or the global site setting (server-resolved)
+  const showRegionField = resolveRegionFieldVisibility(product.regionFieldMode, product.showRegionField);
   const initialQty = showQtySelector
     ? Math.max(1, Math.min(maxAllowedQty, Number(product.defaultQuantity || 1)))
     : 1;
@@ -363,7 +366,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     setErrorMessage(null);
     setSizeError(false);
 
-    const normalizedRegion = normalizeOptionalOrderRegion(region);
+    const normalizedRegion = showRegionField ? normalizeOptionalOrderRegion(region) : null;
 
     if (honeypot) {
       setSuccessData({
@@ -850,7 +853,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 </div>
               )}
 
-              {/* Uzbekistan Region / Viloyat Select (Optional) */}
+              {/* Uzbekistan Region / Viloyat Select (Optional; can be hidden per product or globally) */}
+              {showRegionField && (
               <div>
                 <label
                   htmlFor="order-region"
@@ -880,6 +884,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   ))}
                 </select>
               </div>
+              )}
 
               {/* Size Selection (only when enabled & sizes configured) */}
               {showSizeSelector && (

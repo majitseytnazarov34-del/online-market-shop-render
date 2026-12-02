@@ -7,9 +7,11 @@ import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import { MetaMarketingService } from '../metaService.ts';
 import { NotificationService } from '../telegramService.ts';
+import { getSiteSettings } from '../siteSettings.ts';
 import {
   isSuspiciousCustomerName,
   normalizeOptionalOrderRegion,
+  resolveRegionFieldVisibility,
   parseProductSizes,
   sanitizeHttpUrl,
 } from '../../lib/leadValidation.ts';
@@ -326,7 +328,12 @@ router.post('/submit', async (req, res) => {
     }
 
     const totalAmount = Number(productRow.discountPrice) * finalQuantity;
-    const finalRegion = normalizeOptionalOrderRegion(region);
+    // Region select may be hidden for this product (or globally): then never store a region
+    const regionFieldVisible = resolveRegionFieldVisibility(
+      productRow.regionFieldMode,
+      (await getSiteSettings()).orderFormRegionEnabled
+    );
+    const finalRegion = regionFieldVisible ? normalizeOptionalOrderRegion(region) : null;
 
     const cleanOpt = (val: unknown): string | null =>
       typeof val === 'string' && val.trim() ? val.trim() : null;

@@ -49,6 +49,10 @@ export interface Product {
   isContest?: boolean;
   variantsJson?: string;
   variants?: ProductVariant[];
+  /** Order form "Viloyat / Hudud" select: 'inherit' (global setting) | 'show' | 'hide' */
+  regionFieldMode?: 'inherit' | 'show' | 'hide';
+  /** Resolved by the server (product override or global setting) */
+  showRegionField?: boolean;
   creatives?: ProductCreative[];
   deactivatedAt?: string | null;
   createdAt: string;

@@ -12,6 +12,7 @@ import {
   EyeOff,
   KeyRound,
   Check,
+  MapPin,
 } from 'lucide-react';
 import { apiRequest } from '../../../lib/api.ts';
 import { ResetDataModal } from './ResetDataModal.tsx';
@@ -62,6 +63,45 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isLoadingEnv, setIsLoadingEnv] = useState(false);
   const [isApplyingEnv, setIsApplyingEnv] = useState(false);
   const [envFeedback, setEnvFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Order form: global "show region (viloyat) select" setting
+  const [orderFormRegionEnabled, setOrderFormRegionEnabled] = useState<boolean>(true);
+  const [isLoadingOrderForm, setIsLoadingOrderForm] = useState(true);
+  const [isSavingOrderForm, setIsSavingOrderForm] = useState(false);
+  const [orderFormFeedback, setOrderFormFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiRequest<{ settings: { orderFormRegionEnabled: boolean } }>('/api/system/site-settings')
+      .then(res => {
+        if (!cancelled && res?.settings) setOrderFormRegionEnabled(res.settings.orderFormRegionEnabled !== false);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsLoadingOrderForm(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleToggleOrderFormRegion = async () => {
+    const next = !orderFormRegionEnabled;
+    setIsSavingOrderForm(true);
+    setOrderFormFeedback(null);
+    try {
+      const res = await apiRequest<{ success: boolean; settings: { orderFormRegionEnabled: boolean } }>(
+        '/api/system/site-settings',
+        { method: 'PUT', body: JSON.stringify({ orderFormRegionEnabled: next }) }
+      );
+      setOrderFormRegionEnabled(res?.settings ? res.settings.orderFormRegionEnabled !== false : next);
+      setOrderFormFeedback({ type: 'success', text: t.settings.orderFormSaved });
+    } catch (err: any) {
+      setOrderFormFeedback({ type: 'error', text: err?.message || t.settings.orderFormSaveError });
+    } finally {
+      setIsSavingOrderForm(false);
+    }
+  };
 
   useEffect(() => {
     setLocalTelegramStatus(propTelegramStatus);
@@ -225,6 +265,58 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <span>{resetSuccessMsg}</span>
         </div>
       )}
+
+      {/* Order Form Settings: global region (viloyat) select toggle */}
+      <div className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl p-4 sm:p-6 space-y-3 shadow-xs dark:shadow-xl">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <MapPin className="w-4 h-4" />
+          </div>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">{t.settings.orderFormTitle}</h3>
+        </div>
+
+        <div className="flex items-start sm:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p id="order-form-region-label" className="text-sm font-semibold text-slate-800 dark:text-zinc-200">
+              {t.settings.orderFormRegionLabel}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
+              {t.settings.orderFormRegionHint}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={orderFormRegionEnabled}
+            aria-labelledby="order-form-region-label"
+            disabled={isLoadingOrderForm || isSavingOrderForm}
+            onClick={handleToggleOrderFormRegion}
+            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+              orderFormRegionEnabled
+                ? 'bg-emerald-500 border-emerald-500'
+                : 'bg-slate-300 border-slate-300 dark:bg-zinc-700 dark:border-zinc-600'
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                orderFormRegionEnabled ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+
+        {orderFormFeedback && (
+          <p
+            className={`text-xs font-medium ${
+              orderFormFeedback.type === 'success'
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-red-700 dark:text-red-400'
+            }`}
+          >
+            {orderFormFeedback.text}
+          </p>
+        )}
+      </div>
 
       {/* Telegram Bot Integration Live Status Card */}
       <div className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs dark:shadow-xl">

@@ -80,6 +80,24 @@ export async function ensureCatalogPermissions(): Promise<void> {
 export async function ensureSchemaExtensions(): Promise<void> {
   const { createPool } = await import('./index.ts');
   const pool = createPool();
+
+  // Order-form region toggle (safe, idempotent; existing rows get the default)
+  try {
+    await pool.query(`
+      ALTER TABLE products
+        ADD COLUMN IF NOT EXISTS region_field_mode text NOT NULL DEFAULT 'inherit';
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS site_settings (
+        key text PRIMARY KEY,
+        value text NOT NULL,
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+  } catch (err) {
+    console.error('[Schema Check] Failed to add region_field_mode / site_settings:', (err as Error)?.message);
+  }
+
   const checkRes = await pool.query(`
     SELECT column_name
     FROM information_schema.columns

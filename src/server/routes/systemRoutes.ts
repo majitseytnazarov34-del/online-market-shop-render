@@ -11,7 +11,8 @@ import {
   auditLogs,
 } from '../../db/schema.ts';
 import { sql } from 'drizzle-orm';
-import { requireAuth, AuthRequest } from '../auth.ts';
+import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
+import { getSiteSettings, updateSiteSettings } from '../siteSettings.ts';
 import { logAudit } from '../audit.ts';
 import { NotificationService } from '../telegramService.ts';
 
@@ -259,6 +260,40 @@ router.post('/reset-data', requireAuth, requireSuperAdmin, async (req: AuthReque
   } catch (error: any) {
     console.error('Reset data error:', error);
     res.status(500).json({ error: error.message || 'Ma\'lumotlarni tozalashda xatolik yuz berdi.' });
+  }
+});
+
+// GET /api/system/site-settings (any authenticated admin: used by Settings view and product editor preview)
+router.get('/site-settings', requireAuth, async (_req: AuthRequest, res) => {
+  try {
+    res.json({ settings: await getSiteSettings() });
+  } catch (error) {
+    console.error('Site settings read error:', error);
+    res.status(500).json({ error: 'Sozlamalarni yuklashda xatolik.' });
+  }
+});
+
+// PUT /api/system/site-settings (settings.edit permission; SUPER_ADMIN always allowed)
+router.put('/site-settings', requireAuth, requirePermission('settings.edit'), async (req: AuthRequest, res) => {
+  try {
+    const { orderFormRegionEnabled } = req.body || {};
+    if (typeof orderFormRegionEnabled !== 'boolean') {
+      return res.status(400).json({ error: 'Noto‘g‘ri qiymat yuborildi.' });
+    }
+    const settings = await updateSiteSettings({ orderFormRegionEnabled });
+    await logAudit(
+      req.user!.fullName,
+      req.user!.id,
+      'UPDATE_SITE_SETTINGS',
+      'SYSTEM',
+      'ORDER_FORM',
+      `Buyurtma shaklida viloyat tanlash: ${orderFormRegionEnabled ? 'yoqildi' : 'o‘chirildi'}`,
+      req
+    );
+    res.json({ success: true, settings });
+  } catch (error) {
+    console.error('Site settings update error:', error);
+    res.status(500).json({ error: 'Sozlamalarni saqlashda xatolik.' });
   }
 });
 

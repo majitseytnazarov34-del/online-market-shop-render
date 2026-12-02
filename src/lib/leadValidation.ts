@@ -179,6 +179,21 @@ export const UZBEKISTAN_REGION_QUICK_OPTIONS: readonly RegionQuickOption[] = [
   { value: 'Qoraqalpog‘iston Respublikasi', shortLabel: 'Qoraqalpog‘iston' },
 ];
 
+export type RegionFieldMode = 'inherit' | 'show' | 'hide';
+
+/** Per-product "Viloyat / Hudud" field mode. Unknown/empty values fall back to 'inherit' (global setting). */
+export function normalizeRegionFieldMode(raw: unknown): RegionFieldMode {
+  return raw === 'show' || raw === 'hide' ? raw : 'inherit';
+}
+
+/** Final visibility of the region select: product override wins, otherwise the global site setting. */
+export function resolveRegionFieldVisibility(mode: unknown, globalEnabled: boolean | undefined | null): boolean {
+  const normalized = normalizeRegionFieldMode(mode);
+  if (normalized === 'show') return true;
+  if (normalized === 'hide') return false;
+  return globalEnabled !== false;
+}
+
 export function normalizeOptionalOrderRegion(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim().slice(0, 100);

@@ -310,6 +310,13 @@ export interface TranslationDictionary {
     trustBadgesPlaceholder: string;
     trustBadgesHint: string;
     nameRequiredLabel: string;
+    regionFieldModeLabel: string;
+    regionFieldModeInherit: string;
+    regionFieldModeShow: string;
+    regionFieldModeHide: string;
+    regionFieldInheritOn: string;
+    regionFieldInheritOff: string;
+    regionFieldModeHint: string;
     phoneRequiredLabel: string;
     consentShowLabel: string;
     isPublishedLabel: string;
@@ -731,6 +738,11 @@ export interface TranslationDictionary {
     title: string;
     subtitle: string;
     tgTitle: string;
+    orderFormTitle: string;
+    orderFormRegionLabel: string;
+    orderFormRegionHint: string;
+    orderFormSaved: string;
+    orderFormSaveError: string;
     tgCheckBtn: string;
     tgTestBtn: string;
     tgSendingBtn: string;

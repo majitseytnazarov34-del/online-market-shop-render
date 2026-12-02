@@ -137,6 +137,8 @@ export const products = pgTable('products', {
   preorderCount: integer('preorder_count').notNull().default(0),
   isContest: boolean('is_contest').notNull().default(false),
   variantsJson: text('variants_json').notNull().default('[]'),
+  // Order form "Viloyat / Hudud" select: 'inherit' (global site setting) | 'show' | 'hide'
+  regionFieldMode: text('region_field_mode').notNull().default('inherit'),
   deactivatedAt: timestamp('deactivated_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -418,6 +420,13 @@ export const affiliateApplications = pgTable('affiliate_applications', {
 });
 
 // Drizzle Relations
+// 19. Global site settings (key/value). e.g. order_form_region_enabled = 'true' | 'false'
+export const siteSettings = pgTable('site_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   userPermissions: many(userPermissions),
   sessions: many(sessions),

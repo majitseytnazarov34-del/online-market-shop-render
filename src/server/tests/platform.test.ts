@@ -35,6 +35,7 @@ import {
 } from '../auth.ts';
 import { MetaMarketingService, buildConversionsApiPayload } from '../metaService.ts';
 import { formatNewLeadTelegramMessage } from '../telegramService.ts';
+import { getSiteSettings, updateSiteSettings } from '../siteSettings.ts';
 import {
   calculateDiscountPercent,
   parseProductSizes,
@@ -46,6 +47,8 @@ import {
   isValidCustomerName,
   isValidUzbekPhone,
   normalizeOptionalOrderRegion,
+  normalizeRegionFieldMode,
+  resolveRegionFieldVisibility,
   sanitizeHttpUrl,
   isSafeHttpUrl,
   resolveSuccessModalActions,
@@ -2355,6 +2358,35 @@ async function runTests() {
         resolvedFilled[2] === "Mahsulot yetib borgach to'lov qilish.",
       'Test 64: Trust Badges shows exact 3-line placeholder in uz/ru/en, saves empty as [] (hidden on customer page), and shows entered lines when saved'
     );
+
+    // Test 65: Region field visibility resolution (product override > global setting)
+    assert(
+      normalizeRegionFieldMode('show') === 'show' &&
+        normalizeRegionFieldMode('hide') === 'hide' &&
+        normalizeRegionFieldMode('anything') === 'inherit' &&
+        normalizeRegionFieldMode(undefined) === 'inherit' &&
+        resolveRegionFieldVisibility('inherit', true) === true &&
+        resolveRegionFieldVisibility('inherit', false) === false &&
+        resolveRegionFieldVisibility(undefined, undefined) === true &&
+        resolveRegionFieldVisibility('show', false) === true &&
+        resolveRegionFieldVisibility('hide', true) === false,
+      'Test 65: Region field mode normalizes safely and product show/hide overrides the global setting'
+    );
+
+    // Test 66: Global site setting persists (default true), and existing products default to 'inherit'
+    {
+      const originalSettings = await getSiteSettings();
+      const disabled = await updateSiteSettings({ orderFormRegionEnabled: false });
+      const enabled = await updateSiteSettings({ orderFormRegionEnabled: true });
+      await updateSiteSettings({ orderFormRegionEnabled: originalSettings.orderFormRegionEnabled });
+      const anyProduct = (await db.select().from(products).limit(1))[0];
+      assert(
+        disabled.orderFormRegionEnabled === false &&
+          enabled.orderFormRegionEnabled === true &&
+          (!anyProduct || ['inherit', 'show', 'hide'].includes(anyProduct.regionFieldMode)),
+        'Test 66: site_settings order_form_region_enabled persists and products.region_field_mode has a safe default'
+      );
+    }
 
     console.log(`\n--- TEST RUN RESULTS: ${passed} PASSED, ${failed} FAILED ---`);
     process.exit(failed > 0 ? 1 : 0);

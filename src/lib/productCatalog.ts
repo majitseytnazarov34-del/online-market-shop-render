@@ -6,6 +6,8 @@ import {
   isValidUzbekPhone,
   parseProductSizes,
   sanitizeHttpUrl,
+  normalizeRegionFieldMode,
+  resolveRegionFieldVisibility,
 } from './leadValidation.ts';
 
 export const VENDOR_BUSINESS_TYPES = [
@@ -854,6 +856,9 @@ export interface ProductEditorPreviewInput {
   seoDescription?: string;
   isPublished: boolean;
   variants?: ProductVariant[];
+  regionFieldMode?: string;
+  /** Global "show region on order form" site setting (for 'inherit' mode preview) */
+  globalRegionFieldEnabled?: boolean;
 }
 
 export function buildPreviewProductFromEditorState(input: ProductEditorPreviewInput): Product {
@@ -916,6 +921,8 @@ export function buildPreviewProductFromEditorState(input: ProductEditorPreviewIn
     seoDescription: (input.seoDescription || '').trim() || (input.description || '').slice(0, 160),
     isPublished: Boolean(input.isPublished),
     variants: Array.isArray(input.variants) ? input.variants : [],
+    regionFieldMode: normalizeRegionFieldMode(input.regionFieldMode),
+    showRegionField: resolveRegionFieldVisibility(input.regionFieldMode, input.globalRegionFieldEnabled),
     createdAt: nowIso,
     updatedAt: nowIso,
   };
