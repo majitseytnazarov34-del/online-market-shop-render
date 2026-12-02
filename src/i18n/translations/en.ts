@@ -88,6 +88,7 @@ export const en: TranslationDictionary = {
     watchVideo: 'Watch video',
     playAria: 'Play video',
     coverAltSuffix: 'video cover',
+    unmute: 'Turn on sound',
   },
   timer: {
     heading: 'Special offer ends in:',

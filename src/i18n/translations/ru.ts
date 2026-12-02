@@ -88,6 +88,7 @@ export const ru: TranslationDictionary = {
     watchVideo: 'Смотреть видео',
     playAria: 'Воспроизвести видео',
     coverAltSuffix: 'обложка видео',
+    unmute: 'Включить звук',
   },
   timer: {
     heading: 'До окончания специальной акции осталось:',

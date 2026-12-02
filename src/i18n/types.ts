@@ -88,6 +88,7 @@ export interface TranslationDictionary {
     watchVideo: string;
     playAria: string;
     coverAltSuffix: string;
+    unmute: string;
   };
   timer: {
     heading: string;

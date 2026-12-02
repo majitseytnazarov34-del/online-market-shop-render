@@ -88,6 +88,7 @@ export const uz: TranslationDictionary = {
     watchVideo: "Videoni ko'rish",
     playAria: 'Videoni ijro etish',
     coverAltSuffix: 'video muqovasi',
+    unmute: 'Ovozni yoqish',
   },
   timer: {
     heading: 'Maxsus aksiya yakunlanishiga qoldi:',

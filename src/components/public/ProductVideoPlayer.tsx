@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Play, Film } from 'lucide-react';
+import { Play, Film, VolumeX } from 'lucide-react';
 import { uz } from '../../i18n/translations/uz.ts';
 import {
   ParsedVideo,
@@ -18,6 +18,12 @@ interface ProductVideoPlayerProps {
   inGallery?: boolean;
   autoStart?: boolean;
   defaultMuted?: boolean;
+  /**
+   * Gallery mode: try to play WITH sound when the visitor has already interacted
+   * with the page (tap/click/key). If the browser still blocks audible autoplay,
+   * the video keeps playing muted and an "Ovozni yoqish" button is shown.
+   */
+  preferSound?: boolean;
   onVideoEnded?: () => void;
   onAutoplayBlocked?: () => void;
   onVideoPlay?: () => void;
@@ -25,6 +31,9 @@ interface ProductVideoPlayerProps {
 
 interface YTPlayerInstance {
   mute?: () => void;
+  unMute?: () => void;
+  isMuted?: () => boolean;
+  setVolume?: (volume: number) => void;
   playVideo?: () => void;
   stopVideo?: () => void;
   destroy?: () => void;
@@ -52,6 +61,37 @@ declare global {
 }
 
 let youtubeApiPromise: Promise<YTNamespace> | null = null;
+
+/* ------------------------------------------------------------------
+ * Page-level user interaction tracking.
+ * Browsers (iOS Safari, Android Chrome) only allow audible playback after
+ * the visitor has interacted with the page. We remember any earlier
+ * tap/click/key press (gallery thumbnail, button, etc.) so that when the
+ * gallery reaches the video slide we can try to start it with sound.
+ * ------------------------------------------------------------------ */
+let pageHasUserInteraction = false;
+
+if (typeof window !== 'undefined') {
+  const markInteraction = () => {
+    pageHasUserInteraction = true;
+  };
+  for (const evt of ['pointerdown', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(evt, markInteraction, { capture: true, passive: true });
+  }
+}
+
+function hasUserInteractedWithPage(): boolean {
+  if (pageHasUserInteraction) return true;
+  try {
+    const activation = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation;
+    return Boolean(activation?.hasBeenActive);
+  } catch {
+    return false;
+  }
+}
+
+const YT_PLAYING = 1;
+const YT_BUFFERING = 3;
 
 function loadYouTubeIframeApi(): Promise<YTNamespace> {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -146,6 +186,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   inGallery = false,
   autoStart = false,
   defaultMuted = false,
+  preferSound = false,
   onVideoEnded,
   onAutoplayBlocked,
   onVideoPlay,
@@ -155,11 +196,18 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   const iframeDomId = `yt-player-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [isPlaying, setIsPlaying] = useState(Boolean(autoStart));
   const [thumbError, setThumbError] = useState(false);
+  // True while the video is playing muted only because the browser blocked sound
+  const [needsSoundTap, setNeedsSoundTap] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const attachedIframeRef = useRef<HTMLIFrameElement | null>(null);
   const ytSessionActiveRef = useRef(false);
+  const preferSoundRef = useRef(preferSound);
+
+  useEffect(() => {
+    preferSoundRef.current = preferSound;
+  }, [preferSound]);
 
   const onVideoEndedRef = useRef(onVideoEnded);
   const onAutoplayBlockedRef = useRef(onAutoplayBlocked);
@@ -178,6 +226,8 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   }, [onVideoPlay]);
 
   const parsed = parseProductVideoUrl(videoUrl);
+  // Initial muted attribute: muted autoplay is the only start that every mobile browser allows.
+  // Sound is switched on imperatively afterwards when allowed (see startDirectPlayback / startYoutubeAudio).
   const shouldMute = Boolean(defaultMuted || (inGallery && autoStart));
   const youtubeVideoId = parsed?.type === 'youtube' ? parsed.videoId : '';
 
@@ -186,26 +236,61 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     setIsPlaying(Boolean(autoStart));
     setThumbError(false);
 
+    setNeedsSoundTap(false);
+
     if (autoStart && parsed?.type === 'direct') {
       const el = videoRef.current;
       if (el) {
-        if (shouldMute) {
-          el.muted = true;
-          el.defaultMuted = true;
-        }
+        el.setAttribute('playsinline', '');
+        el.setAttribute('webkit-playsinline', '');
         try {
           el.currentTime = 0;
         } catch {
           // Ignore seek errors before metadata loads
         }
-        const playPromise = el.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {
-            if (!cancelled) {
-              setIsPlaying(false);
-              onAutoplayBlockedRef.current?.();
-            }
-          });
+
+        const playMuted = () => {
+          el.muted = true;
+          el.defaultMuted = true;
+          return el.play();
+        };
+
+        const wantSound = preferSoundRef.current && hasUserInteractedWithPage();
+
+        if (wantSound) {
+          // 1) Try audible playback (allowed after an earlier user gesture on most browsers)
+          el.muted = false;
+          el.defaultMuted = false;
+          el.volume = 1;
+          el.play()
+            .then(() => {
+              if (!cancelled) setNeedsSoundTap(el.muted);
+            })
+            .catch(() => {
+              if (cancelled) return;
+              // 2) Browser blocked sound: keep playing muted and offer the "Ovozni yoqish" button
+              playMuted()
+                .then(() => {
+                  if (!cancelled) setNeedsSoundTap(true);
+                })
+                .catch(() => {
+                  if (!cancelled) {
+                    setIsPlaying(false);
+                    onAutoplayBlockedRef.current?.();
+                  }
+                });
+            });
+        } else {
+          playMuted()
+            .then(() => {
+              if (!cancelled && preferSoundRef.current) setNeedsSoundTap(true);
+            })
+            .catch(() => {
+              if (!cancelled) {
+                setIsPlaying(false);
+                onAutoplayBlockedRef.current?.();
+              }
+            });
         }
       }
     }
@@ -257,6 +342,40 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
       }, 5000);
     }
 
+    let soundCheckTimer: number | null = null;
+
+    // Start YouTube playback: with sound if the visitor already interacted, otherwise muted.
+    // If the unmuted start gets blocked (player stays muted or pauses), fall back to muted + sound button.
+    const startYoutubeAudio = (player: YTPlayerInstance) => {
+      const wantSound = preferSoundRef.current && hasUserInteractedWithPage();
+      if (!wantSound) {
+        player.mute?.();
+        player.playVideo?.();
+        if (preferSoundRef.current) setNeedsSoundTap(true);
+        return;
+      }
+
+      player.unMute?.();
+      player.setVolume?.(100);
+      player.playVideo?.();
+
+      if (soundCheckTimer !== null) window.clearTimeout(soundCheckTimer);
+      soundCheckTimer = window.setTimeout(() => {
+        soundCheckTimer = null;
+        if (!ytSessionActiveRef.current) return;
+        const state = player.getPlayerState?.();
+        const stillMuted = player.isMuted?.() === true;
+        const isRunning = state === YT_PLAYING || state === YT_BUFFERING;
+        if (!isRunning || stillMuted) {
+          player.mute?.();
+          player.playVideo?.();
+          setNeedsSoundTap(true);
+        } else {
+          setNeedsSoundTap(false);
+        }
+      }, 900);
+    };
+
     const handleMessage = (event: MessageEvent) => {
       if (!event.origin.includes('youtube.com') && !event.origin.includes('youtube-nocookie.com')) {
         return;
@@ -291,8 +410,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
 
         // Guard against StrictMode double-mount re-wrapping the exact same iframe DOM element
         if (attachedIframeRef.current === currentIframe && ytPlayerRef.current) {
-          ytPlayerRef.current.mute?.();
-          ytPlayerRef.current.playVideo?.();
+          startYoutubeAudio(ytPlayerRef.current);
           const state = ytPlayerRef.current.getPlayerState?.();
           if (state === 1 || state === 3) {
             hasStartedPlayback = true;
@@ -307,8 +425,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           events: {
             onReady: (event) => {
               if (!ytSessionActiveRef.current) return;
-              event.target.mute?.();
-              event.target.playVideo?.();
+              startYoutubeAudio(event.target);
 
               const state = event.target.getPlayerState?.();
               if (state === 1 || state === 3) {
@@ -342,6 +459,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     return () => {
       ytSessionActiveRef.current = false;
       clearWatchdog();
+      if (soundCheckTimer !== null) window.clearTimeout(soundCheckTimer);
       window.removeEventListener('message', handleMessage);
     };
   }, [isPlaying, youtubeVideoId, autoStart]);
@@ -366,6 +484,63 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     onVideoPlayRef.current?.();
   };
 
+  // Direct user gesture: browsers allow unmuting + playing inside this handler (iOS Safari included)
+  const handleEnableSound = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    pageHasUserInteraction = true;
+
+    if (parsed.type === 'direct') {
+      const el = videoRef.current;
+      if (!el) return;
+      el.muted = false;
+      el.defaultMuted = false;
+      el.volume = 1;
+      el.play()
+        .then(() => setNeedsSoundTap(false))
+        .catch(() => {
+          // Still blocked: keep the video running muted, button stays visible
+          el.muted = true;
+          el.play().catch(() => {});
+          setNeedsSoundTap(true);
+        });
+      return;
+    }
+
+    const player = ytPlayerRef.current;
+    if (player) {
+      player.unMute?.();
+      player.setVolume?.(100);
+      player.playVideo?.();
+      setNeedsSoundTap(false);
+      window.setTimeout(() => {
+        if (player.isMuted?.() === true) setNeedsSoundTap(true);
+      }, 800);
+    } else {
+      // Player API not ready yet: postMessage fallback
+      try {
+        const win = iframeRef.current?.contentWindow;
+        win?.postMessage(JSON.stringify({ event: 'command', func: 'unMute', args: [] }), '*');
+        win?.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+        setNeedsSoundTap(false);
+      } catch {
+        // Ignore cross-origin errors
+      }
+    }
+  };
+
+  const soundButton =
+    needsSoundTap && isPlaying ? (
+      <button
+        type="button"
+        onClick={handleEnableSound}
+        aria-label={t.video.unmute}
+        className="absolute left-2.5 bottom-2.5 z-20 flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full bg-black/80 backdrop-blur-md border border-white/20 text-white text-xs font-bold shadow-xl active:scale-95 transition cursor-pointer animate-pulse"
+      >
+        <VolumeX className="w-4 h-4 shrink-0" />
+        <span>{t.video.unmute}</span>
+      </button>
+    ) : null;
+
   const playerStage =
     parsed.type === 'youtube' ? (
       <div
@@ -385,7 +560,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             src={buildYoutubeEmbedUrl(parsed.videoId)}
             title={`${title} video`}
             className="w-full h-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
             allowFullScreen
             onLoad={() => {
               try {
@@ -432,6 +607,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             </div>
           </button>
         )}
+        {soundButton}
       </div>
     ) : (
       <div
@@ -451,6 +627,10 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           onPlay={() => {
             setIsPlaying(true);
             onVideoPlayRef.current?.();
+          }}
+          onVolumeChange={(e) => {
+            // Visitor unmuted via native controls -> hide our sound button
+            if (!e.currentTarget.muted && e.currentTarget.volume > 0) setNeedsSoundTap(false);
           }}
           onEnded={() => {
             setIsPlaying(false);
@@ -478,6 +658,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             </span>
           </button>
         )}
+        {soundButton}
       </div>
     );
 

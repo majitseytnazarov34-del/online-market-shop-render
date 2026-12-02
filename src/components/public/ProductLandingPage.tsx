@@ -51,6 +51,14 @@ import {
   shouldUseGallerySlideTimer,
 } from '../../lib/productCatalog.ts';
 
+
+/**
+ * "CPA hamkor bo‘lish" and "Do‘kon ochish" links in the buyer page footer.
+ * Hidden from buyers for now. To show them again (e.g. after connecting your own domain),
+ * change this to `true`. The /partner and /vendor-apply pages keep working either way.
+ */
+const SHOW_PUBLIC_RECRUITMENT_LINKS = false;
+
 interface ProductLandingPageProps {
   product: Product;
   onSecretAdminOpen?: () => void;
@@ -572,6 +580,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   inGallery
                   autoStart
                   defaultMuted
+                  preferSound={!previewMode}
                   onVideoEnded={handleGalleryVideoEnded}
                   onAutoplayBlocked={handleGalleryVideoAutoplayBlocked}
                   onVideoPlay={handleGalleryVideoPlay}
@@ -1029,20 +1038,24 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               <span>{t.public.termsOfUse}</span>
               <span aria-hidden="true">•</span>
               <span>{t.public.guarantee}</span>
-              <span aria-hidden="true">•</span>
-              <a
-                href="/partner?apply=1"
-                className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
-              >
-                {t.public.becomePartnerLink}
-              </a>
-              <span aria-hidden="true">•</span>
-              <a
-                href="/vendor-apply"
-                className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
-              >
-                {t.public.becomeVendorLink}
-              </a>
+              {SHOW_PUBLIC_RECRUITMENT_LINKS && (
+                <>
+                  <span aria-hidden="true">•</span>
+                  <a
+                    href="/partner?apply=1"
+                    className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
+                  >
+                    {t.public.becomePartnerLink}
+                  </a>
+                  <span aria-hidden="true">•</span>
+                  <a
+                    href="/vendor-apply"
+                    className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
+                  >
+                    {t.public.becomeVendorLink}
+                  </a>
+                </>
+              )}
             </div>
           </footer>
         </div>
