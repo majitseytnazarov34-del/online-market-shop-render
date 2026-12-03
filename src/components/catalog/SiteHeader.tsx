@@ -1,14 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, UserCircle2, X, ChevronDown, Handshake, Store, LogIn, FileText } from 'lucide-react';
+import { Search, UserCircle2, X, ChevronDown, Handshake, Store } from 'lucide-react';
 import { BrandLogo } from './BrandLogo.tsx';
 import { useCatalog, searchCatalog } from '../../lib/catalogStore.ts';
 import {
   catalogProductPath,
   handleSpaLinkClick,
   navigateTo,
-  PARTNER_APPLY_PATH,
   PARTNER_LOGIN_PATH,
-  VENDOR_APPLY_PATH,
 } from '../../lib/siteLinks.ts';
 import { CATALOG_TEXT } from './catalogText.ts';
 import { displayCurrency, formatPrice } from './ProductCard.tsx';
@@ -138,7 +136,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
           )}
         </div>
 
-        {/* Kabinet menu: partner & shop-owner apply / login */}
+        {/* Kabinet menu: login for existing partners & shop owners (applications live in the footer) */}
         <div ref={cabinetRef} className="relative shrink-0">
           <button
             type="button"
@@ -155,23 +153,10 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
           {cabinetOpen && (
             <div
               role="menu"
-              className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] shadow-xl p-1.5 z-50"
+              className="absolute right-0 mt-1.5 w-60 rounded-xl bg-white dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] shadow-xl p-1.5 z-50"
             >
-              <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <Handshake className="w-3.5 h-3.5" /> {CATALOG_TEXT.cpaTitle}
-              </p>
-              <a role="menuitem" href={PARTNER_APPLY_PATH} className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#2a2a31]">
-                <FileText className="w-4 h-4 text-amber-600" /> {CATALOG_TEXT.cpaApply}
-              </a>
               <a role="menuitem" href={PARTNER_LOGIN_PATH} className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#2a2a31]">
-                <LogIn className="w-4 h-4 text-amber-600" /> {CATALOG_TEXT.cpaLogin}
-              </a>
-              <div className="my-1 border-t border-slate-100 dark:border-[#32343d]" />
-              <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <Store className="w-3.5 h-3.5" /> {CATALOG_TEXT.vendorTitle}
-              </p>
-              <a role="menuitem" href={VENDOR_APPLY_PATH} className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#2a2a31]">
-                <FileText className="w-4 h-4 text-amber-600" /> {CATALOG_TEXT.vendorApply}
+                <Handshake className="w-4 h-4 text-amber-600" /> {CATALOG_TEXT.cpaLogin}
               </a>
               {onVendorLogin && (
                 <button
@@ -183,7 +168,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#2a2a31] text-left"
                 >
-                  <LogIn className="w-4 h-4 text-amber-600" /> {CATALOG_TEXT.vendorLogin}
+                  <Store className="w-4 h-4 text-amber-600" /> {CATALOG_TEXT.vendorLogin}
                 </button>
               )}
             </div>

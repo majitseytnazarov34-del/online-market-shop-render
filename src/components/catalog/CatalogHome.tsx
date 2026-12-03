@@ -1,11 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Truck, ShieldCheck, Wallet, Handshake, Store, ArrowRight, Flame, Sparkles } from 'lucide-react';
+import { Truck, ShieldCheck, Wallet, Flame, Sparkles } from 'lucide-react';
 import { SiteHeader } from './SiteHeader.tsx';
 import { SiteFooter } from './SiteFooter.tsx';
 import { ProductGrid } from './ProductCard.tsx';
 import { useCatalog, searchCatalog } from '../../lib/catalogStore.ts';
 import { useBrand, useDocumentTitle } from '../../brand/BrandContext.tsx';
-import { PARTNER_APPLY_PATH, PARTNER_LOGIN_PATH, VENDOR_APPLY_PATH } from '../../lib/siteLinks.ts';
 import { CATALOG_TEXT } from './catalogText.ts';
 
 interface CatalogHomeProps {
@@ -99,45 +98,6 @@ export const CatalogHome: React.FC<CatalogHomeProps> = ({ onSecretAdminOpen, onV
           </>
         )}
 
-        {/* Partnership */}
-        <section className="mt-12" id="partnership">
-          <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">{CATALOG_TEXT.partnershipTitle}</h2>
-          <p className="text-sm text-slate-500 dark:text-zinc-400 mb-4">{CATALOG_TEXT.partnershipSubtitle}</p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-2xl bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] p-5 flex flex-col">
-              <span className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center">
-                <Handshake className="w-5 h-5" />
-              </span>
-              <h3 className="mt-3 text-base font-black">{CATALOG_TEXT.cpaTitle}</h3>
-              <p className="mt-1 text-sm text-slate-600 dark:text-zinc-400 flex-1">{CATALOG_TEXT.cpaDesc}</p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <a href={PARTNER_APPLY_PATH} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-sm font-bold">
-                  {CATALOG_TEXT.cpaApply} <ArrowRight className="w-4 h-4" />
-                </a>
-                <a href={PARTNER_LOGIN_PATH} className="inline-flex items-center px-4 py-2 rounded-xl border border-slate-300 dark:border-[#3a3b44] text-sm font-bold hover:bg-slate-50 dark:hover:bg-[#26262c]">
-                  {CATALOG_TEXT.cpaLogin}
-                </a>
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] p-5 flex flex-col">
-              <span className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
-                <Store className="w-5 h-5" />
-              </span>
-              <h3 className="mt-3 text-base font-black">{CATALOG_TEXT.vendorTitle}</h3>
-              <p className="mt-1 text-sm text-slate-600 dark:text-zinc-400 flex-1">{CATALOG_TEXT.vendorDesc}</p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <a href={VENDOR_APPLY_PATH} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold">
-                  {CATALOG_TEXT.vendorApply} <ArrowRight className="w-4 h-4" />
-                </a>
-                {onVendorLogin && (
-                  <button type="button" onClick={onVendorLogin} className="inline-flex items-center px-4 py-2 rounded-xl border border-slate-300 dark:border-[#3a3b44] text-sm font-bold hover:bg-slate-50 dark:hover:bg-[#26262c]">
-                    {CATALOG_TEXT.vendorLogin}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </section>
       </main>
 
       <SiteFooter onSecretAdminOpen={onSecretAdminOpen} onVendorLogin={onVendorLogin} />

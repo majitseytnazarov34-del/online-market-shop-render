@@ -39,14 +39,14 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({ onSecretAdminOpen, onVen
         <div>
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">{CATALOG_TEXT.forPartners}</h4>
           <ul className="space-y-2">
-            <li><a href={PARTNER_APPLY_PATH} className={linkCls}>{CATALOG_TEXT.cpaTitle}</a></li>
+            <li><a href={PARTNER_APPLY_PATH} className={linkCls}>{CATALOG_TEXT.cpaApply}</a></li>
             <li><a href={PARTNER_LOGIN_PATH} className={linkCls}>{CATALOG_TEXT.cpaLogin}</a></li>
           </ul>
         </div>
         <div>
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">{CATALOG_TEXT.forVendors}</h4>
           <ul className="space-y-2">
-            <li><a href={VENDOR_APPLY_PATH} className={linkCls}>{CATALOG_TEXT.vendorTitle}</a></li>
+            <li><a href={VENDOR_APPLY_PATH} className={linkCls}>{CATALOG_TEXT.vendorApply}</a></li>
             {onVendorLogin && (
               <li>
                 <button type="button" onClick={onVendorLogin} className={`${linkCls} text-left`}>
