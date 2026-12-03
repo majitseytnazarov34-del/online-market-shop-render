@@ -1,3 +1,5 @@
+export type ProductType = 'catalog' | 'cpa';
+
 export interface Product {
   id: number;
   uuid: string;
@@ -61,6 +63,8 @@ export interface Product {
   catalogTimerEnabled?: boolean;
   /** Catalog product page: show promo extras (badge, trust badges, sticky CTA) (default off) */
   catalogPromoEnabled?: boolean;
+  /** 'catalog' (storefront only) or 'cpa' (partner offers + target landing only). Missing = 'cpa' */
+  productType?: ProductType;
   creatives?: ProductCreative[];
   deactivatedAt?: string | null;
   createdAt: string;

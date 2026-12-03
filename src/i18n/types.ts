@@ -137,6 +137,8 @@ export interface TranslationDictionary {
     adminPanelSubtitle: string;
     dashboard: string;
     products: string;
+    catalogProducts: string;
+    cpaProducts: string;
     leads: string;
     vendors: string;
     affiliates: string;
@@ -200,6 +202,16 @@ export interface TranslationDictionary {
   products: {
     title: string;
     subtitle: string;
+    catalogTitle: string;
+    catalogSubtitle: string;
+    cpaTitle: string;
+    cpaSubtitle: string;
+    moveToCatalogTooltip: string;
+    moveToCpaTooltip: string;
+    moveToCatalogConfirm: string;
+    moveToCpaConfirm: string;
+    movedToCatalog: string;
+    movedToCpa: string;
     clearTestProducts: string;
     addNewProduct: string;
     searchPlaceholder: string;
@@ -318,6 +330,9 @@ export interface TranslationDictionary {
     regionFieldInheritOn: string;
     regionFieldInheritOff: string;
     regionFieldModeHint: string;
+    typeCatalogBadge: string;
+    typeCpaBadge: string;
+    catalogPageHeading: string;
     storefrontHeading: string;
     showInCatalogLabel: string;
     showInCatalogHint: string;

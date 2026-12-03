@@ -36,9 +36,13 @@ import {
   normalizeProductVariants,
 } from '../../../lib/productCatalog.ts';
 import { promoUrl, catalogProductUrl } from '../../../lib/siteLinks.ts';
+import { normalizeProductType } from '../../../lib/productType.ts';
+import type { ProductType } from '../../../types/index.ts';
 
 interface ProductEditorModalProps {
   product: Product | null; // null for new product
+  /** Which menu opened the editor: "Katalog mahsulotlari" or "CPA mahsulotlar" (used for new products) */
+  productType?: ProductType;
   isOpen: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -74,6 +78,7 @@ function toUzbekSlug(text: string): string {
 
 export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   product,
+  productType: listProductType = 'cpa',
   isOpen,
   onClose,
   onSaved,
@@ -117,12 +122,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [phoneFieldRequired, setPhoneFieldRequired] = useState(true);
   // Order form "Viloyat / Hudud" select for this product: inherit global setting / show / hide
   const [regionFieldMode, setRegionFieldMode] = useState<'inherit' | 'show' | 'hide'>('inherit');
-  // Storefront visibility: catalog page (/shop/product/:slug) and target ad landing (/promo/:slug)
-  const [showInCatalog, setShowInCatalog] = useState(true);
-  const [promoEnabled, setPromoEnabled] = useState(true);
+  // Catalog products: optional countdown timer / promo extras on /shop/product/:slug (off by default)
   const [catalogTimerEnabled, setCatalogTimerEnabled] = useState(false);
   const [catalogPromoEnabled, setCatalogPromoEnabled] = useState(false);
-  const [copiedStorefrontLink, setCopiedStorefrontLink] = useState<'catalog' | 'promo' | null>(null);
+  const [copiedStorefrontLink, setCopiedStorefrontLink] = useState(false);
   const [globalRegionFieldEnabled, setGlobalRegionFieldEnabled] = useState(true);
   const [orderButtonText, setOrderButtonText] = useState('🛒 BUYURTMA BERISH');
   const [subButtonText, setSubButtonText] = useState('💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz');
@@ -140,6 +143,9 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [seoDescription, setSeoDescription] = useState('');
   const [isPublished, setIsPublished] = useState(true);
   const [cpaEnabled, setCpaEnabled] = useState(false);
+  // Existing products keep their own type; new ones get the type of the menu they were created from
+  const effectiveProductType: ProductType = normalizeProductType(product ? product.productType : listProductType);
+  const isCatalogType = effectiveProductType === 'catalog';
   const [cpaModel, setCpaModel] = useState<'CPL' | 'CPS'>('CPL');
   const [cpaCommissionValue, setCpaCommissionValue] = useState('30000');
   const [cpaTargetStatus, setCpaTargetStatus] = useState<'Tasdiqlandi' | 'Yakunlandi'>('Tasdiqlandi');
@@ -219,8 +225,6 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setNameFieldRequired(product.nameFieldRequired ?? true);
       setPhoneFieldRequired(product.phoneFieldRequired ?? true);
       setRegionFieldMode(normalizeRegionFieldMode(product.regionFieldMode));
-      setShowInCatalog(product.showInCatalog !== false);
-      setPromoEnabled(product.promoEnabled !== false);
       setCatalogTimerEnabled(product.catalogTimerEnabled === true);
       setCatalogPromoEnabled(product.catalogPromoEnabled === true);
       setOrderButtonText(product.orderButtonText || '🛒 BUYURTMA BERISH');
@@ -275,8 +279,6 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setNameFieldRequired(true);
       setPhoneFieldRequired(true);
       setRegionFieldMode('inherit');
-      setShowInCatalog(true);
-      setPromoEnabled(true);
       setCatalogTimerEnabled(false);
       setCatalogPromoEnabled(false);
       setOrderButtonText('🛒 BUYURTMA BERISH');
@@ -305,11 +307,11 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const currentSlug = slug || 'mahsulot';
-    const sampleUrl = promoUrl(currentSlug);
+    const sampleUrl = isCatalogType ? catalogProductUrl(currentSlug) : promoUrl(currentSlug);
     QRCode.toDataURL(sampleUrl, { width: 200, margin: 2 })
       .then(url => setQrCodeUrl(url))
       .catch(() => {});
-  }, [slug, isOpen]);
+  }, [slug, isOpen, isCatalogType]);
 
   // Load Store Owner (Vendor) options & saved creatives strictly in authenticated Admin session
   useEffect(() => {
@@ -708,7 +710,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   };
 
   const handleCopyLink = () => {
-    const sampleUrl = promoUrl(slug || 'mahsulot');
+    const sampleUrl = isCatalogType ? catalogProductUrl(slug || 'mahsulot') : promoUrl(slug || 'mahsulot');
     navigator.clipboard.writeText(sampleUrl);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
@@ -773,11 +775,11 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
     }
 
     const parsedCpaVal = Number(cpaCommissionValue || 0);
-    if (cpaEnabled && (!Number.isFinite(parsedCpaVal) || parsedCpaVal < 0)) {
+    if (!isCatalogType && cpaEnabled && (!Number.isFinite(parsedCpaVal) || parsedCpaVal < 0)) {
       showFormError('CPA komissiya qiymati manfiy bo‘lmasligi kerak.');
       return;
     }
-    if (cpaEnabled && cpaModel === 'CPS' && parsedCpaVal > 100) {
+    if (!isCatalogType && cpaEnabled && cpaModel === 'CPS' && parsedCpaVal > 100) {
       showFormError('CPS foiz stavkasi 100% dan oshmasligi kerak.');
       return;
     }
@@ -840,8 +842,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         nameFieldRequired,
         phoneFieldRequired,
         regionFieldMode,
-        showInCatalog,
-        promoEnabled,
+        productType: effectiveProductType,
         catalogTimerEnabled,
         catalogPromoEnabled,
         consentCheckbox,
@@ -851,7 +852,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         allowSizeSelection,
         sizes: finalSizes,
         sizeRequired,
-        cpaEnabled,
+        cpaEnabled: isCatalogType ? false : cpaEnabled,
         cpaModel,
         cpaCommissionValue: Number.isFinite(parsedCpaVal) && parsedCpaVal >= 0 ? parsedCpaVal : 0,
         cpaTargetStatus,
@@ -910,6 +911,16 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
             <div className="min-w-0">
               <h3 className="text-base font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
                 <span>{product ? t.productEditor.editTitle : t.productEditor.createTitle}</span>
+                <span
+                  data-testid="editor-product-type"
+                  className={`text-[11px] px-2 py-0.5 rounded-full font-bold border ${
+                    isCatalogType
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35'
+                      : 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/35'
+                  }`}
+                >
+                  {isCatalogType ? t.productEditor.typeCatalogBadge : t.productEditor.typeCpaBadge}
+                </span>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35 font-semibold">
                   {t.productEditor.paramsBadge}
                 </span>
@@ -1725,7 +1736,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                 </div>
               </div>
 
-              {/* Section 3C: CPA / Affiliate Program Terms */}
+              {/* Section 3C: CPA / Affiliate Program Terms (CPA products only) */}
+              {!isCatalogType && (
               <div className="bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -1820,6 +1832,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                   </div>
                 )}
               </div>
+              )}
 
               {/* Section 4: Form & Button Customization */}
               <div className="bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-2xl p-4 sm:p-5">
@@ -1947,64 +1960,47 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                   </p>
                 </div>
 
-                {/* Storefront pages: catalog (/shop/product/:slug) & target ad landing (/promo/:slug) */}
-                <div className="mt-5 p-4 rounded-2xl bg-slate-50 dark:bg-[#1a1a1e] border border-slate-200 dark:border-[#32343d] space-y-3" data-testid="storefront-settings">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-200">
-                    {t.productEditor.storefrontHeading}
-                  </h4>
-                  {([
-                    { id: 'showInCatalog', checked: showInCatalog, set: setShowInCatalog, label: t.productEditor.showInCatalogLabel, hint: t.productEditor.showInCatalogHint, disabled: false },
-                    { id: 'catalogTimerEnabled', checked: catalogTimerEnabled, set: setCatalogTimerEnabled, label: t.productEditor.catalogTimerLabel, hint: t.productEditor.catalogTimerHint, disabled: !showInCatalog },
-                    { id: 'catalogPromoEnabled', checked: catalogPromoEnabled, set: setCatalogPromoEnabled, label: t.productEditor.catalogPromoLabel, hint: t.productEditor.catalogPromoHint, disabled: !showInCatalog },
-                    { id: 'promoEnabled', checked: promoEnabled, set: setPromoEnabled, label: t.productEditor.promoEnabledLabel, hint: t.productEditor.promoEnabledHint, disabled: false },
-                  ] as const).map(opt => (
-                    <label
-                      key={opt.id}
-                      htmlFor={`storefront-${opt.id}`}
-                      className={`flex items-start gap-2.5 ${opt.disabled ? 'opacity-50' : 'cursor-pointer'} ${
-                        opt.id === 'catalogTimerEnabled' || opt.id === 'catalogPromoEnabled' ? 'pl-6' : ''
-                      }`}
-                    >
-                      <input
-                        id={`storefront-${opt.id}`}
-                        type="checkbox"
-                        checked={opt.checked}
-                        disabled={opt.disabled}
-                        onChange={e => opt.set(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 dark:border-[#3a3c46] accent-amber-500"
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-semibold text-slate-800 dark:text-zinc-200">{opt.label}</span>
-                        <span className="block text-[11px] text-slate-500 dark:text-zinc-400">{opt.hint}</span>
-                      </span>
-                    </label>
-                  ))}
-                  {!showInCatalog && !promoEnabled && (
-                    <p className="text-[11px] font-semibold text-red-600 dark:text-red-400">{t.productEditor.storefrontBothOffWarning}</p>
-                  )}
-                  <div className="pt-2 border-t border-slate-200 dark:border-[#32343d] space-y-1.5">
+                {/* Catalog products only: catalog page extras (CPA products have no catalog page) */}
+                {isCatalogType && (
+                  <div className="mt-5 p-4 rounded-2xl bg-slate-50 dark:bg-[#1a1a1e] border border-slate-200 dark:border-[#32343d] space-y-3" data-testid="catalog-page-settings">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-200">
+                      {t.productEditor.catalogPageHeading}
+                    </h4>
                     {([
-                      ['catalog', t.productEditor.catalogLinkLabel, catalogProductUrl(slug || 'mahsulot'), showInCatalog],
-                      ['promo', t.productEditor.promoLinkLabel, promoUrl(slug || 'mahsulot'), promoEnabled],
-                    ] as const).map(([key, label, url, enabled]) => (
-                      <div key={key} className={`flex items-center gap-2 text-[11px] ${enabled ? '' : 'opacity-50'}`}>
-                        <span className="shrink-0 font-semibold text-slate-600 dark:text-zinc-300 w-28">{label}</span>
-                        <code className="flex-1 min-w-0 truncate font-mono text-amber-700 dark:text-amber-300">{url}</code>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(url).catch(() => {});
-                            setCopiedStorefrontLink(key);
-                            setTimeout(() => setCopiedStorefrontLink(null), 1800);
-                          }}
-                          className="shrink-0 px-2 py-1 rounded-lg border border-slate-300 dark:border-[#3a3c46] text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-[#26262c] font-semibold"
-                        >
-                          {copiedStorefrontLink === key ? t.productEditor.linkCopied : t.productEditor.linkCopy}
-                        </button>
-                      </div>
+                      { id: 'catalogTimerEnabled', checked: catalogTimerEnabled, set: setCatalogTimerEnabled, label: t.productEditor.catalogTimerLabel, hint: t.productEditor.catalogTimerHint },
+                      { id: 'catalogPromoEnabled', checked: catalogPromoEnabled, set: setCatalogPromoEnabled, label: t.productEditor.catalogPromoLabel, hint: t.productEditor.catalogPromoHint },
+                    ] as const).map(opt => (
+                      <label key={opt.id} htmlFor={`storefront-${opt.id}`} className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          id={`storefront-${opt.id}`}
+                          type="checkbox"
+                          checked={opt.checked}
+                          onChange={e => opt.set(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300 dark:border-[#3a3c46] accent-amber-500"
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-xs font-semibold text-slate-800 dark:text-zinc-200">{opt.label}</span>
+                          <span className="block text-[11px] text-slate-500 dark:text-zinc-400">{opt.hint}</span>
+                        </span>
+                      </label>
                     ))}
+                    <div className="pt-2 border-t border-slate-200 dark:border-[#32343d] flex items-center gap-2 text-[11px]">
+                      <span className="shrink-0 font-semibold text-slate-600 dark:text-zinc-300">{t.productEditor.catalogLinkLabel}</span>
+                      <code className="flex-1 min-w-0 truncate font-mono text-amber-700 dark:text-amber-300">{catalogProductUrl(slug || 'mahsulot')}</code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(catalogProductUrl(slug || 'mahsulot')).catch(() => {});
+                          setCopiedStorefrontLink(true);
+                          setTimeout(() => setCopiedStorefrontLink(false), 1800);
+                        }}
+                        className="shrink-0 px-2 py-1 rounded-lg border border-slate-300 dark:border-[#3a3c46] text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-[#26262c] font-semibold"
+                      >
+                        {copiedStorefrontLink ? t.productEditor.linkCopied : t.productEditor.linkCopy}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Section 5: SEO & Footer */}
@@ -2160,8 +2156,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                 )}
               </div>
 
-              {/* Section 7: Original-Quality Ad Creatives (Admin Only) */}
-              {isAdminAuthenticated && (
+              {/* Section 7: Original-Quality Ad Creatives for CPA partners (Admin Only, CPA products only) */}
+              {isAdminAuthenticated && !isCatalogType && (
                 <div className="bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-2xl p-4 sm:p-5 space-y-3.5">
                   <div>
                     <h4 className="text-xs uppercase font-bold text-amber-600 dark:text-amber-400 tracking-wider flex items-center gap-1.5">
@@ -2305,7 +2301,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                 </p>
                 <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] text-[11px] font-mono text-slate-600 dark:text-zinc-300">
                   <span className="truncate max-w-[220px] sm:max-w-[300px]">
-                    {promoUrl(livePreviewProduct.slug || 'mahsulot')}
+                    {isCatalogType ? catalogProductUrl(livePreviewProduct.slug || 'mahsulot') : promoUrl(livePreviewProduct.slug || 'mahsulot')}
                   </span>
                   <span
                     className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-bold ${

@@ -145,6 +145,9 @@ export const products = pgTable('products', {
   // Catalog product page extras (off by default; promo landing always uses its own settings)
   catalogTimerEnabled: boolean('catalog_timer_enabled').notNull().default(false),
   catalogPromoEnabled: boolean('catalog_promo_enabled').notNull().default(false),
+  /** 'catalog' = organic storefront product (home + /shop/product/:slug, never a CPA offer);
+   *  'cpa' = CPA offer (partner streams + /promo/:slug target landing, never in the catalog) */
+  productType: text('product_type').notNull().default('cpa'),
   deactivatedAt: timestamp('deactivated_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

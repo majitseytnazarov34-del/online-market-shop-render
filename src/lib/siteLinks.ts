@@ -54,6 +54,17 @@ export function displayCatalogLabel(slug: string, origin: string = getSiteOrigin
   return `${origin.replace(/^https?:\/\//, '')}${catalogProductPath(slug)}`;
 }
 
+/** CPA partner stream link: /oqim/:code (resolves to the offer's /promo/:slug landing). */
+export function streamPath(code: string): string {
+  return `/oqim/${encodeURIComponent(String(code || '').trim())}`;
+}
+
+/** Extracts the stream code from /oqim/:code (null for any other path). */
+export function parseStreamPath(pathname: string): string | null {
+  const m = /^\/oqim\/([A-Za-z0-9_-]{3,32})\/?$/.exec(pathname || '');
+  return m ? m[1] : null;
+}
+
 export const PARTNER_APPLY_PATH = '/partner?apply=1';
 export const PARTNER_LOGIN_PATH = '/partner';
 export const VENDOR_APPLY_PATH = '/vendor-apply';

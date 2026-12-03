@@ -290,7 +290,7 @@ router.get('/offers', requirePartnerAuth, async (req: PartnerAuthRequest, res) =
       db
         .select()
         .from(products)
-        .where(and(eq(products.isPublished, true), eq(products.cpaEnabled, true)))
+        .where(and(eq(products.isPublished, true), eq(products.cpaEnabled, true), eq(products.productType, 'cpa')))
         .orderBy(desc(products.createdAt)),
       db
         .select({
@@ -425,12 +425,12 @@ router.get('/creatives/:creativeId/download', requirePartnerAuth, async (req: Pa
 
     const creative = rows[0];
     const prodRows = await db
-      .select({ id: products.id, isPublished: products.isPublished, cpaEnabled: products.cpaEnabled })
+      .select({ id: products.id, isPublished: products.isPublished, cpaEnabled: products.cpaEnabled, productType: products.productType })
       .from(products)
       .where(eq(products.id, creative.productId))
       .limit(1);
 
-    if (prodRows.length === 0 || !prodRows[0].isPublished || !prodRows[0].cpaEnabled) {
+    if (prodRows.length === 0 || !prodRows[0].isPublished || !prodRows[0].cpaEnabled || prodRows[0].productType === 'catalog') {
       return res.status(403).json({ error: 'Ushbu kreativ hozirda hamkorlar uchun faol emas.' });
     }
 
@@ -582,7 +582,9 @@ router.post('/streams', requirePartnerAuth, async (req: PartnerAuthRequest, res)
     const prodRows = await db
       .select()
       .from(products)
-      .where(and(eq(products.id, productId), eq(products.isPublished, true), eq(products.cpaEnabled, true)))
+      .where(
+        and(eq(products.id, productId), eq(products.isPublished, true), eq(products.cpaEnabled, true), eq(products.productType, 'cpa'))
+      )
       .limit(1);
 
     if (prodRows.length === 0) {

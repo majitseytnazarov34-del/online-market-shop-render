@@ -20,6 +20,7 @@ import {
   Handshake,
   Store,
   Link2,
+  LayoutGrid,
 } from 'lucide-react';
 import { AdminUser } from '../../types/index.ts';
 import { apiRequest } from '../../lib/api.ts';
@@ -88,7 +89,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
 
   const navItems = [
     { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
-    { id: 'products', label: t.nav.products, icon: Package },
+    { id: 'catalog-products', label: t.nav.catalogProducts, icon: LayoutGrid },
+    { id: 'products', label: t.nav.cpaProducts, icon: Package },
     { id: 'leads', label: t.nav.leads, icon: ShoppingBag },
     { id: 'vendors', label: t.nav.vendors, icon: Store },
     { id: 'affiliates', label: t.nav.affiliates, icon: Handshake },
@@ -309,8 +311,18 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
             onOpenProduct={slug => onOpenStore(slug)}
           />
         )}
+        {activeTab === 'catalog-products' && (
+          <ProductsView
+            key="catalog"
+            productType="catalog"
+            onOpenProduct={slug => onOpenStore(slug)}
+            userRole={user.role}
+          />
+        )}
         {activeTab === 'products' && (
           <ProductsView
+            key="cpa"
+            productType="cpa"
             onOpenProduct={slug => onOpenStore(slug)}
             userRole={user.role}
           />

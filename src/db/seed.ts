@@ -89,7 +89,8 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS show_in_catalog boolean NOT NULL DEFAULT true,
         ADD COLUMN IF NOT EXISTS promo_enabled boolean NOT NULL DEFAULT true,
         ADD COLUMN IF NOT EXISTS catalog_timer_enabled boolean NOT NULL DEFAULT false,
-        ADD COLUMN IF NOT EXISTS catalog_promo_enabled boolean NOT NULL DEFAULT false;
+        ADD COLUMN IF NOT EXISTS catalog_promo_enabled boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS product_type text NOT NULL DEFAULT 'cpa';
     `);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS site_settings (

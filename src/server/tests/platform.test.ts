@@ -43,7 +43,10 @@ import {
   promoUrl,
   promoUrlWithParams,
   displayPromoLabel,
+  parseStreamPath,
+  streamPath,
 } from '../../lib/siteLinks.ts';
+import { normalizeProductType, storefrontViewForType, isCatalogProduct } from '../../lib/productType.ts';
 import { searchCatalog } from '../../lib/catalogStore.ts';
 import {
   calculateDiscountPercent,
@@ -2482,8 +2485,7 @@ async function runTests() {
       ];
       assert(
         (!anyProduct ||
-          (anyProduct.showInCatalog === true &&
-            anyProduct.promoEnabled === true &&
+          (anyProduct.productType === 'cpa' &&
             anyProduct.catalogTimerEnabled === false &&
             anyProduct.catalogPromoEnabled === false)) &&
           tg.includes('https://my-shop.example/promo/smart-soat') &&
@@ -2492,7 +2494,46 @@ async function runTests() {
           searchCatalog(items, 'SOAT').length === 1 &&
           searchCatalog(items, 'smart ultra')[0]?.slug === 'a' &&
           searchCatalog(items, '').length === 0,
-        'Test 69: products default to catalog+promo visible with catalog timer/promo extras off; search and Telegram links are domain-agnostic'
+        'Test 69: existing products default to CPA type with catalog timer/promo extras off; search and Telegram links are domain-agnostic'
+      );
+    }
+
+    // Test 70: Catalog vs CPA product split — catalog products never reach partners, CPA never reach the catalog
+    {
+      const [target] = await db.select().from(products).where(eq(products.isPublished, true)).limit(1);
+      const original = { productType: target.productType, cpaEnabled: target.cpaEnabled };
+      // Move to catalog exactly like POST /api/products/:id/move-type does
+      await db.update(products).set({ productType: 'catalog', cpaEnabled: false }).where(eq(products.id, target.id));
+      const catalogRows = await db
+        .select({ id: products.id })
+        .from(products)
+        .where(and(eq(products.isPublished, true), eq(products.productType, 'catalog')));
+      const partnerOfferRows = await db
+        .select({ id: products.id })
+        .from(products)
+        .where(and(eq(products.isPublished, true), eq(products.cpaEnabled, true), eq(products.productType, 'cpa')));
+      await db.update(products).set(original).where(eq(products.id, target.id));
+      const catalogAfterRevert = await db
+        .select({ id: products.id })
+        .from(products)
+        .where(and(eq(products.isPublished, true), eq(products.productType, 'catalog')));
+      assert(
+        catalogRows.some(r => r.id === target.id) &&
+          !partnerOfferRows.some(r => r.id === target.id) &&
+          !catalogAfterRevert.some(r => r.id === target.id) &&
+          normalizeProductType(undefined) === 'cpa' &&
+          normalizeProductType('catalog') === 'catalog' &&
+          normalizeProductType('other') === 'cpa' &&
+          storefrontViewForType('catalog') === 'catalog' &&
+          storefrontViewForType(null) === 'promo' &&
+          isCatalogProduct({ productType: 'catalog' }) &&
+          !isCatalogProduct({}) &&
+          parseStreamPath('/oqim/STR99') === 'STR99' &&
+          parseStreamPath('/oqim/STR99/') === 'STR99' &&
+          parseStreamPath('/oqim/a') === null &&
+          parseStreamPath('/promo/x') === null &&
+          streamPath('ABC_1') === '/oqim/ABC_1',
+        'Test 70: catalog products appear only in the catalog (never as partner offers); CPA products never in the catalog; /oqim/:code parses'
       );
     }
 

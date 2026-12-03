@@ -19,7 +19,8 @@ import { uz } from './i18n/translations/uz.ts';
 import { useTheme } from './theme/ThemeContext.tsx';
 import { CatalogHome } from './components/catalog/CatalogHome.tsx';
 import { useBrand } from './brand/BrandContext.tsx';
-import { catalogProductPath, parseStorefrontPath, promoPath, type StorefrontView } from './lib/siteLinks.ts';
+import { catalogProductPath, parseStorefrontPath, parseStreamPath, promoPath, type StorefrontView } from './lib/siteLinks.ts';
+import { storefrontViewForType } from './lib/productType.ts';
 
 type PublicView = 'home' | StorefrontView;
 
@@ -118,7 +119,8 @@ function parseRouteFromLocation(): RouteState {
     detectedView = 'promo';
   }
 
-  const detectedStreamCode = (urlParams.get('stream') || '').trim() || null;
+  // CPA partner stream: /oqim/:code (new links) or ?stream=CODE (older links)
+  const detectedStreamCode = parseStreamPath(pathname) || (urlParams.get('stream') || '').trim() || null;
   if (!detectedSlug && detectedStreamCode) {
     detectedView = 'promo';
   }
@@ -210,6 +212,8 @@ export default function App() {
         }
 
         const product = result.product || null;
+        // Admin preview skips the server-side page checks: still open the page that matches the product type
+        if (product && preview) finalView = storefrontViewForType(product.productType);
         if (product) {
           // Canonical address: /shop/product/:slug or /promo/:slug (query params such as utm/stream are kept)
           const isSubdomainRoute = !parseStorefrontPath(window.location.pathname).slug && !new URLSearchParams(window.location.search).get('p');
@@ -233,7 +237,15 @@ export default function App() {
           streamProduct = null;
         }
         if (streamProduct) {
-          setPublicView('promo');
+          // Open the offer's own page and keep ?stream=CODE in the address so attribution
+          // (partner, sub ids, utm) is read by the order form exactly as before
+          const view = storefrontViewForType(streamProduct.productType);
+          const url = new URL(window.location.href);
+          url.pathname = view === 'catalog' ? catalogProductPath(streamProduct.slug) : promoPath(streamProduct.slug);
+          url.searchParams.delete('p');
+          url.searchParams.set('stream', route.streamCode);
+          window.history.replaceState({}, '', url.toString());
+          setPublicView(view);
           setCurrentProduct(streamProduct);
         } else {
           // Unknown / paused stream: show the catalog instead of an empty page

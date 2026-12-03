@@ -5,6 +5,7 @@ import express, { Router } from 'express';
 import { db } from '../../db/index.ts';
 import { products, productCreatives, sessions, vendors, leads, affiliateStreams, ownerStreams } from '../../db/schema.ts';
 import { eq, desc, and, gt, sql } from 'drizzle-orm';
+import { normalizeProductType } from '../../lib/productType.ts';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import {
@@ -214,6 +215,9 @@ router.get('/', async (req: AuthRequest, res) => {
     if (isPublishedOnly) {
       filtered = filtered.filter(p => p.isPublished);
     }
+    if (req.query.type === 'catalog' || req.query.type === 'cpa') {
+      filtered = filtered.filter(p => normalizeProductType(p.productType) === req.query.type);
+    }
     if (search) {
       const s = search.toLowerCase();
       filtered = filtered.filter(p => p.title.toLowerCase().includes(s) || p.slug.toLowerCase().includes(s));
@@ -251,7 +255,7 @@ router.get('/catalog', async (_req, res) => {
         createdAt: products.createdAt,
       })
       .from(products)
-      .where(and(eq(products.isPublished, true), eq(products.showInCatalog, true)))
+      .where(and(eq(products.isPublished, true), eq(products.productType, 'catalog')))
       .orderBy(desc(products.createdAt));
 
     // Popularity = real orders count (all time) + manual sales counter; "TOP" products first
@@ -309,17 +313,13 @@ router.get('/by-slug/:slug', async (req: AuthRequest, res) => {
     // Storefront view: 'catalog' (/shop/product/:slug) or 'promo' (/promo/:slug, legacy /?p= and /p/)
     const view = req.query.view === 'catalog' ? 'catalog' : req.query.view === 'promo' ? 'promo' : null;
     if (view && !isPreview) {
-      if (view === 'catalog' && product.showInCatalog === false) {
-        return res.status(404).json({
-          error: 'Ushbu mahsulot katalogda mavjud emas.',
-          promoAvailable: product.promoEnabled !== false,
-        });
+      // Catalog products open only as catalog pages; CPA products only as target landings
+      const type = normalizeProductType(product.productType);
+      if (view === 'catalog' && type !== 'catalog') {
+        return res.status(404).json({ error: 'Ushbu mahsulot katalogda mavjud emas.', promoAvailable: true });
       }
-      if (view === 'promo' && product.promoEnabled === false) {
-        return res.status(404).json({
-          error: 'Ushbu reklama sahifasi o‘chirilgan.',
-          catalogAvailable: product.showInCatalog !== false,
-        });
+      if (view === 'promo' && type !== 'cpa') {
+        return res.status(404).json({ error: 'Ushbu mahsulot uchun reklama sahifasi yo‘q.', catalogAvailable: true });
       }
     }
 
@@ -562,7 +562,9 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       });
     }
 
-    const cpaEnabled = Boolean(body.cpaEnabled);
+    const productType = normalizeProductType(body.productType);
+    // Catalog products are never CPA offers
+    const cpaEnabled = productType === 'catalog' ? false : Boolean(body.cpaEnabled);
     const cpaModel = normalizeCpaModel(body.cpaModel);
     const rawCpaValue = Number(body.cpaCommissionValue ?? 0);
     if (cpaEnabled && (!Number.isFinite(rawCpaValue) || rawCpaValue < 0)) {
@@ -632,8 +634,9 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       subButtonText: body.subButtonText !== undefined ? body.subButtonText : '💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz',
       nameFieldRequired: body.nameFieldRequired !== false,
       regionFieldMode: normalizeRegionFieldMode(body.regionFieldMode),
-      showInCatalog: body.showInCatalog !== false,
-      promoEnabled: body.promoEnabled !== false,
+      productType,
+      showInCatalog: productType === 'catalog',
+      promoEnabled: productType === 'cpa',
       catalogTimerEnabled: body.catalogTimerEnabled === true,
       catalogPromoEnabled: body.catalogPromoEnabled === true,
       phoneFieldRequired: body.phoneFieldRequired !== false,
@@ -756,8 +759,14 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
       });
     }
 
+    const nextProductType =
+      body.productType !== undefined ? normalizeProductType(body.productType) : normalizeProductType(existingRows[0].productType);
     const nextCpaEnabled =
-      body.cpaEnabled !== undefined ? Boolean(body.cpaEnabled) : existingRows[0].cpaEnabled;
+      nextProductType === 'catalog'
+        ? false
+        : body.cpaEnabled !== undefined
+        ? Boolean(body.cpaEnabled)
+        : existingRows[0].cpaEnabled;
     const nextCpaModel =
       body.cpaModel !== undefined ? normalizeCpaModel(body.cpaModel) : normalizeCpaModel(existingRows[0].cpaModel);
     const rawNextCpaValue =
@@ -874,8 +883,9 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
         body.regionFieldMode !== undefined
           ? normalizeRegionFieldMode(body.regionFieldMode)
           : normalizeRegionFieldMode(existingRows[0].regionFieldMode),
-      showInCatalog: body.showInCatalog !== undefined ? Boolean(body.showInCatalog) : existingRows[0].showInCatalog,
-      promoEnabled: body.promoEnabled !== undefined ? Boolean(body.promoEnabled) : existingRows[0].promoEnabled,
+      productType: nextProductType,
+      showInCatalog: nextProductType === 'catalog',
+      promoEnabled: nextProductType === 'cpa',
       catalogTimerEnabled:
         body.catalogTimerEnabled !== undefined ? Boolean(body.catalogTimerEnabled) : existingRows[0].catalogTimerEnabled,
       catalogPromoEnabled:
@@ -956,6 +966,44 @@ router.post('/:id/toggle-publish', requireAuth, async (req: AuthRequest, res) =>
     'PRODUCT',
     String(id),
     `Mahsulot holati o'zgartirildi: ${updated[0].isPublished ? 'E\'lon qilindi' : 'E\'londan olindi'}`,
+    req
+  );
+
+  const [enriched] = await enrichProductsList(updated);
+  res.json({ success: true, product: enriched });
+});
+
+// POST /api/products/:id/move-type  { productType: 'catalog' | 'cpa' }
+// Moves a product between "Katalog mahsulotlari" and "CPA mahsulotlar". Moving to the catalog
+// switches CPA off (partners stop seeing the offer); existing streams/leads are kept.
+router.post('/:id/move-type', requireAuth, requirePermission('products.edit'), async (req: AuthRequest, res) => {
+  const id = parseInt(req.params.id, 10);
+  const target = req.body?.productType;
+  if (target !== 'catalog' && target !== 'cpa') {
+    return res.status(400).json({ error: 'Noto‘g‘ri mahsulot turi.' });
+  }
+  const rows = await db.select().from(products).where(eq(products.id, id)).limit(1);
+  if (rows.length === 0) return res.status(404).json({ error: 'Mahsulot topilmadi' });
+
+  const updated = await db
+    .update(products)
+    .set({
+      productType: target,
+      showInCatalog: target === 'catalog',
+      promoEnabled: target === 'cpa',
+      ...(target === 'catalog' ? { cpaEnabled: false } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(products.id, id))
+    .returning();
+
+  await logAudit(
+    req.user!.fullName,
+    req.user!.id,
+    'MOVE_PRODUCT_TYPE',
+    'PRODUCT',
+    String(id),
+    `Mahsulot turi o'zgartirildi: ${target === 'catalog' ? 'Katalog mahsuloti' : 'CPA mahsulot'} (${updated[0].slug})`,
     req
   );
 

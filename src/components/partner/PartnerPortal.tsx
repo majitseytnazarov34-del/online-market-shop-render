@@ -231,17 +231,15 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ partner, onLogout 
   ];
 
   const buildOfferReferralUrl = (offer: PartnerOffer) => {
-    const url = new URL(window.location.origin);
-    url.searchParams.set('p', offer.slug);
+    const url = new URL(`${window.location.origin}/promo/${encodeURIComponent(offer.slug)}`);
     url.searchParams.set('ref', partner.referralCode);
     return url.toString();
   };
 
+  // Stream link: /oqim/:code (opens the offer's target landing; older ?p=&stream= links keep working)
   const buildStreamUrl = (stream: AffiliateStream) => {
-    const url = new URL(window.location.origin);
-    if (stream.productSlug) url.searchParams.set('p', stream.productSlug);
+    const url = new URL(`${window.location.origin}/oqim/${encodeURIComponent(stream.streamCode)}`);
     url.searchParams.set('ref', partner.referralCode);
-    url.searchParams.set('stream', stream.streamCode);
     if (stream.subId1) url.searchParams.set('sub1', stream.subId1);
     if (stream.subId2) url.searchParams.set('sub2', stream.subId2);
     if (stream.utmSource) url.searchParams.set('utm_source', stream.utmSource);

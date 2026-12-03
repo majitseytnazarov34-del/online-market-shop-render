@@ -30,6 +30,7 @@ import {
   FlaskConical,
   Boxes,
   TrendingUp,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { Product, ProductSortMode, VendorOption } from '../../../types/index.ts';
 import { apiRequest } from '../../../lib/api.ts';
@@ -37,7 +38,8 @@ import { filterAndSortCatalogItems } from '../../../lib/productCatalog.ts';
 import { ProductEditorModal } from './ProductEditorModal.tsx';
 import { ResetDataModal } from './ResetDataModal.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
-import { promoUrl, displayPromoLabel } from '../../../lib/siteLinks.ts';
+import { promoUrl, displayPromoLabel, catalogProductUrl, displayCatalogLabel } from '../../../lib/siteLinks.ts';
+import type { ProductType } from '../../../types/index.ts';
 
 const PRODUCT_RESET_SCOPES = ['products', 'campaigns'];
 export const PRODUCTS_VIEW_MODE_STORAGE_KEY = 'oms_admin_products_view_mode';
@@ -59,6 +61,8 @@ function readInitialViewMode(): ProductViewMode {
 }
 
 interface ProductsViewProps {
+  /** 'catalog' = "Katalog mahsulotlari" menu, 'cpa' = "CPA mahsulotlar" menu */
+  productType?: ProductType;
   onOpenProduct: (slug: string) => void;
   refreshKey?: number;
   userRole?: string;
@@ -100,11 +104,16 @@ const ProductThumb: React.FC<{
 };
 
 export const ProductsView: React.FC<ProductsViewProps> = ({
+  productType = 'cpa',
   onOpenProduct,
   refreshKey = 0,
   userRole = 'ADMIN',
 }) => {
   const { t, dateLocale } = useLanguage();
+  const isCatalogList = productType === 'catalog';
+  // Public page of a product in this list: catalog page or CPA target landing
+  const productUrl = (slug: string) => (isCatalogList ? catalogProductUrl(slug) : promoUrl(slug));
+  const productLabel = (slug: string) => (isCatalogList ? displayCatalogLabel(slug) : displayPromoLabel(slug));
   const [products, setProducts] = useState<Product[]>([]);
   const [vendorOptions, setVendorOptions] = useState<VendorOption[]>([]);
   const [selectedVendorId, setSelectedVendorId] = useState<string>('all');
@@ -156,7 +165,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     setIsLoading(true);
     try {
       const [prodRes, vendorRes] = await Promise.allSettled([
-        apiRequest<{ products: Product[] }>('/api/products'),
+        apiRequest<{ products: Product[] }>(`/api/products?type=${productType}`),
         apiRequest<{ vendors: VendorOption[] }>('/api/vendors/options'),
       ]);
       if (prodRes.status === 'fulfilled') {
@@ -221,6 +230,24 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     }
   };
 
+  // Move a product between "Katalog mahsulotlari" and "CPA mahsulotlar"
+  const handleMoveType = async (p: Product) => {
+    const target: ProductType = isCatalogList ? 'cpa' : 'catalog';
+    const question = target === 'catalog' ? t.products.moveToCatalogConfirm : t.products.moveToCpaConfirm;
+    if (!window.confirm(`"${p.title}"\n\n${question}`)) return;
+    try {
+      await apiRequest(`/api/products/${p.id}/move-type`, {
+        method: 'POST',
+        body: JSON.stringify({ productType: target }),
+      });
+      setProducts(prev => prev.filter(item => item.id !== p.id));
+      if (galleryPreviewProduct?.id === p.id) setGalleryPreviewProduct(null);
+      showBanner('success', `"${p.title}" ${target === 'catalog' ? t.products.movedToCatalog : t.products.movedToCpa}`);
+    } catch (err: any) {
+      showBanner('error', err.message || t.common.errorOccurred);
+    }
+  };
+
   const confirmDeleteProduct = async () => {
     if (!productToDelete) return;
     setIsDeleting(true);
@@ -240,13 +267,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   };
 
   const handleShowQr = async (p: Product) => {
-    const url = promoUrl(p.slug);
+    const url = productUrl(p.slug);
     const qr = await QRCode.toDataURL(url, { width: 280, margin: 2 });
     setQrModalProduct({ product: p, qrUrl: qr });
   };
 
   const handleCopyLink = (p: Product) => {
-    const url = promoUrl(p.slug);
+    const url = productUrl(p.slug);
     navigator.clipboard.writeText(url);
     setCopiedId(p.id);
     setTimeout(() => setCopiedId(null), 2000);
@@ -389,6 +416,19 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         type="button"
         onClick={e => {
           e.stopPropagation();
+          handleMoveType(p);
+        }}
+        title={isCatalogList ? t.products.moveToCpaTooltip : t.products.moveToCatalogTooltip}
+        aria-label={isCatalogList ? t.products.moveToCpaTooltip : t.products.moveToCatalogTooltip}
+        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#222227] dark:hover:bg-[#2b2c33] border border-slate-200 dark:border-[#32343d] text-violet-600 dark:text-violet-400 transition cursor-pointer"
+      >
+        <ArrowLeftRight className="w-4 h-4" />
+      </button>
+
+      <button
+        type="button"
+        onClick={e => {
+          e.stopPropagation();
           handleDuplicate(p);
         }}
         title={t.products.duplicateTooltip}
@@ -420,10 +460,16 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl p-4 sm:p-5 shadow-xs dark:shadow-xl">
         <div className="min-w-0">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Package className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span>{t.products.title}</span>
+            {isCatalogList ? (
+              <LayoutGrid className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+            ) : (
+              <Package className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+            )}
+            <span>{isCatalogList ? t.products.catalogTitle : t.products.cpaTitle}</span>
           </h2>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">{t.products.subtitle}</p>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+            {isCatalogList ? t.products.catalogSubtitle : t.products.cpaSubtitle}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
@@ -657,7 +703,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           <td className="py-3 px-4 whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
                               <span className="font-mono text-amber-700 dark:text-amber-300 font-semibold bg-amber-50 dark:bg-amber-500/10 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-500/20">
-                                {displayPromoLabel(p.slug)}
+                                {productLabel(p.slug)}
                               </span>
                               <button
                                 type="button"
@@ -735,7 +781,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-[11px] text-amber-700 dark:text-amber-300 truncate">
-                            {displayPromoLabel(p.slug)}
+                            {productLabel(p.slug)}
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
@@ -813,7 +859,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
-                          <span className="font-mono text-amber-700 dark:text-amber-300">{displayPromoLabel(p.slug)}</span>
+                          <span className="font-mono text-amber-700 dark:text-amber-300">{productLabel(p.slug)}</span>
                           {p.description && (
                             <>
                               <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">·</span>
@@ -961,7 +1007,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                     )}
                                   </div>
                                   <div className="font-mono text-[11px] text-amber-700 dark:text-amber-300 truncate mt-0.5">
-                                    {displayPromoLabel(p.slug)}
+                                    {productLabel(p.slug)}
                                   </div>
                                   <div className="flex items-center gap-2 mt-1 tabular-nums">
                                     <span className="font-black text-emerald-600 dark:text-emerald-400 text-xs">
@@ -1069,7 +1115,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                             {p.discountPrice.toLocaleString(dateLocale)} {displayCurrency}
                           </span>
                           <span className="font-mono text-[10px] text-amber-300/90 truncate max-w-[120px]">
-                            {displayPromoLabel(p.slug)}
+                            {productLabel(p.slug)}
                           </span>
                         </div>
                       </div>
@@ -1128,7 +1174,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             <div className="p-5 space-y-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2 mb-1">
-                  <span className="font-mono text-xs text-amber-700 dark:text-amber-300">{displayPromoLabel(galleryPreviewProduct.slug)}</span>
+                  <span className="font-mono text-xs text-amber-700 dark:text-amber-300">{productLabel(galleryPreviewProduct.slug)}</span>
                   {galleryPreviewProduct.videoUrl && (
                     <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400">
                       <span aria-hidden="true">·</span>
@@ -1166,6 +1212,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
       {/* Product Editor Modal */}
       <ProductEditorModal
+        productType={productType}
         product={selectedProductForEdit}
         isOpen={isEditorOpen}
         onClose={() => setIsEditorOpen(false)}
@@ -1191,7 +1238,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               <div className="min-w-0 flex-1 text-xs">
                 <div className="font-bold text-slate-900 dark:text-white truncate">{productToDelete.title}</div>
                 <div className="text-[11px] font-mono text-amber-700 dark:text-amber-400 truncate">
-                  {t.products.deleteModalSubdomain} {displayPromoLabel(productToDelete.slug)}
+                  {t.products.deleteModalSubdomain} {productLabel(productToDelete.slug)}
                 </div>
                 <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                   {t.products.deleteModalPrice}{' '}
@@ -1243,7 +1290,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm">
           <div className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl">
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">{qrModalProduct.product.title}</h3>
-            <p className="text-xs text-amber-700 dark:text-amber-400 font-mono mb-4">{displayPromoLabel(qrModalProduct.product.slug)}</p>
+            <p className="text-xs text-amber-700 dark:text-amber-400 font-mono mb-4">{productLabel(qrModalProduct.product.slug)}</p>
 
             <div className="bg-white p-4 rounded-2xl inline-block shadow-inner border border-slate-200 dark:border-transparent mb-4">
               <img src={qrModalProduct.qrUrl} alt="QR Code" className="w-56 h-56 mx-auto" />
