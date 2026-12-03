@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Play, Film, VolumeX } from 'lucide-react';
 import { uz } from '../../i18n/translations/uz.ts';
+import type { TranslationDictionary } from '../../i18n/types';
 import {
   ParsedVideo,
   buildYoutubeEmbedUrl,
@@ -27,6 +28,8 @@ interface ProductVideoPlayerProps {
   onVideoEnded?: () => void;
   onAutoplayBlocked?: () => void;
   onVideoPlay?: () => void;
+  /** Explicit texts (Karakalpak owner-stream landing); default Uzbek */
+  translations?: TranslationDictionary;
 }
 
 interface YTPlayerInstance {
@@ -190,8 +193,9 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   onVideoEnded,
   onAutoplayBlocked,
   onVideoPlay,
+  translations,
 }) => {
-  const t = uz;
+  const t = translations ?? uz;
   const reactId = React.useId();
   const iframeDomId = `yt-player-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [isPlaying, setIsPlaying] = useState(Boolean(autoStart));

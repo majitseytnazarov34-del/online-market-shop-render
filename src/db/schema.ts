@@ -397,6 +397,8 @@ export const ownerStreams = pgTable('owner_streams', {
   socialNetworkName: text('social_network_name').notNull(),
   socialUrl: text('social_url').notNull(),
   ctaButtonText: text('cta_button_text').notNull(),
+  /** Target landing language for this owner stream: 'uz' (default) or 'kaa' (Qaraqalpaqsha) */
+  landingLanguage: text('landing_language').notNull().default('uz'),
   utmSource: text('utm_source'),
   utmMedium: text('utm_medium'),
   utmCampaign: text('utm_campaign'),

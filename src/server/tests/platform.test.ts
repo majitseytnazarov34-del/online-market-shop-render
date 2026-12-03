@@ -23,6 +23,12 @@ import {
   permissions,
 } from '../../db/schema.ts';
 import { ensureCatalogPermissions, ensureSchemaExtensions } from '../../db/seed.ts';
+import {
+  KARAKALPAKSTAN_DISTRICTS,
+  formatKarakalpakstanRegion,
+  normalizeLandingLanguage,
+} from '../../lib/landingLanguage.ts';
+import { kaaLanding, translateServerErrorToKaa, translateStandardLineToKaa } from '../../i18n/landing/kaa.ts';
 import { eq, desc, and } from 'drizzle-orm';
 import {
   createSession,
@@ -2534,6 +2540,68 @@ async function runTests() {
           parseStreamPath('/promo/x') === null &&
           streamPath('ABC_1') === '/oqim/ABC_1',
         'Test 70: catalog products appear only in the catalog (never as partner offers); CPA products never in the catalog; /oqim/:code parses'
+      );
+    }
+
+    // 71. Qaraqalpaqsha landing language (site-owner streams only)
+    {
+      const kaaCode = `own-kaa-${Date.now().toString(36).slice(-5)}`;
+      const [kaaStream] = await db
+        .insert(ownerStreams)
+        .values({
+          uuid: `own-${crypto.randomUUID()}`,
+          streamCode: kaaCode,
+          productId: smartWatch!.id,
+          createdByAdminId: adminRows[0]?.id ?? null,
+          name: 'Nókis Telegram',
+          socialNetworkName: 'Telegram',
+          socialUrl: 'https://t.me/nukus_channel',
+          ctaButtonText: 'Kanalǵa ótiw',
+          landingLanguage: normalizeLandingLanguage('kaa'),
+        })
+        .returning();
+      const [defaultStream] = await db
+        .insert(ownerStreams)
+        .values({
+          uuid: `own-${crypto.randomUUID()}`,
+          streamCode: `${kaaCode}-uz`,
+          productId: smartWatch!.id,
+          createdByAdminId: adminRows[0]?.id ?? null,
+          name: 'Toshkent Telegram',
+          socialNetworkName: 'Telegram',
+          socialUrl: 'https://t.me/tashkent_channel',
+          ctaButtonText: 'Kanalga o‘tish',
+        })
+        .returning();
+      await db.delete(ownerStreams).where(eq(ownerStreams.id, kaaStream.id));
+      await db.delete(ownerStreams).where(eq(ownerStreams.id, defaultStream.id));
+
+      const allKaaKeysTranslated =
+        kaaLanding.public.nameLabel === 'Atıńız' &&
+        kaaLanding.public.phoneLabel === 'Telefon nomerińiz' &&
+        kaaLanding.public.defaultOrderButton.includes('BUYIRTPA BERIW') &&
+        kaaLanding.public.regionPlaceholder === 'Qala yamasa rayondı tańlań' &&
+        kaaLanding.ownerStreams === uz.ownerStreams;
+      const noCyrillic = !/[Ѐ-ӿ]/.test(
+        JSON.stringify([kaaLanding.public, kaaLanding.timer, kaaLanding.successModal, kaaLanding.video])
+      );
+      assert(
+        kaaStream.landingLanguage === 'kaa' &&
+          defaultStream.landingLanguage === 'uz' &&
+          normalizeLandingLanguage(undefined) === 'uz' &&
+          normalizeLandingLanguage('ru') === 'uz' &&
+          KARAKALPAKSTAN_DISTRICTS.length === 17 &&
+          new Set(KARAKALPAKSTAN_DISTRICTS).size === 17 &&
+          KARAKALPAKSTAN_DISTRICTS[0] === 'Nókis qalası' &&
+          KARAKALPAKSTAN_DISTRICTS.includes('Ellikqala rayonı') &&
+          formatKarakalpakstanRegion('Nókis qalası') === 'Qoraqalpog‘iston — Nókis qalası' &&
+          normalizeOptionalOrderRegion(formatKarakalpakstanRegion('Shımbay rayonı')) === 'Qoraqalpog‘iston — Shımbay rayonı' &&
+          allKaaKeysTranslated &&
+          noCyrillic &&
+          translateStandardLineToKaa("Mahsulot yetib borgach to'lov qilish.") === 'Ónim jetip barǵannan keyin tólew.' &&
+          translateStandardLineToKaa('Maxsus matn') === 'Maxsus matn' &&
+          translateServerErrorToKaa('Mahsulot topilmadi.') === 'Ónim tabılmadı.',
+        'Test 71: owner streams store landing_language (default uz); Qaraqalpaqsha texts, 17 districts and "Qoraqalpog‘iston — ..." region format'
       );
     }
 

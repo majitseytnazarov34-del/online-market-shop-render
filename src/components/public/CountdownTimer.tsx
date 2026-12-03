@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { uz } from '../../i18n/translations/uz.ts';
 import { useLanguage } from '../../i18n/LanguageContext.tsx';
+import type { TranslationDictionary } from '../../i18n/types';
 
 interface CountdownTimerProps {
   expiryDate: string | null;
@@ -9,6 +10,8 @@ interface CountdownTimerProps {
   expiredMessage: string;
   productKey?: string | number;
   useContextLanguage?: boolean;
+  /** Explicit texts (Karakalpak owner-stream landing); overrides the language choice */
+  translations?: TranslationDictionary;
 }
 
 interface TimeLeft {
@@ -65,9 +68,10 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
   expiredMessage,
   productKey = 'default',
   useContextLanguage = false,
+  translations,
 }) => {
   const { t: contextT } = useLanguage();
-  const t = useContextLanguage ? contextT : uz;
+  const t = translations ?? (useContextLanguage ? contextT : uz);
   const storageKey = `oms_evergreen_24h_${String(productKey)}`;
 
   const calculateTimeLeft = useCallback((): TimeLeft => {

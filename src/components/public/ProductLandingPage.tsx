@@ -30,6 +30,18 @@ import {
   trackStreamVisitOnce,
 } from '../../lib/metaPixel.ts';
 import { uz } from '../../i18n/translations/uz.ts';
+import {
+  kaaLanding,
+  translateOrderButtonToKaa,
+  translateServerErrorToKaa,
+  translateStandardLineToKaa,
+  translateSubButtonToKaa,
+} from '../../i18n/landing/kaa.ts';
+import {
+  KARAKALPAKSTAN_DISTRICTS,
+  formatKarakalpakstanRegion,
+  type LandingLanguage,
+} from '../../lib/landingLanguage.ts';
 import { useLanguage } from '../../i18n/LanguageContext.tsx';
 import { ThemeSwitcher } from '../common/ThemeSwitcher.tsx';
 import { LanguageSwitcher } from '../common/LanguageSwitcher.tsx';
@@ -93,6 +105,8 @@ interface ProductLandingPageProps {
   previewMode?: boolean;
   initialGalleryIndex?: number;
   onGalleryIndexChange?: (index: number) => void;
+  /** Buyer-facing language of a site-owner stream landing ('kaa' = Qaraqalpaqsha). Ignored on catalog pages. */
+  landingLanguage?: LandingLanguage;
 }
 
 export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
@@ -103,14 +117,29 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   previewMode = false,
   initialGalleryIndex = 0,
   onGalleryIndexChange,
+  landingLanguage = 'uz',
 }) => {
   const { t: contextT, dateLocale: contextDateLocale } = useLanguage();
-  const t = previewMode ? contextT : uz;
+  // Karakalpak only for owner-stream target landings (never the catalog storefront)
+  const kaaActive = landingLanguage === 'kaa' && variant !== 'catalog';
+  const t = kaaActive ? kaaLanding : previewMode ? contextT : uz;
+  const kaaTranslations = kaaActive ? kaaLanding : undefined;
   const dateLocale = previewMode ? contextDateLocale : 'uz-UZ';
   const isCatalog = variant === 'catalog' && !previewMode;
   const { brandName } = useBrand();
   const [catalogTab, setCatalogTab] = useState<'recommended' | 'description'>('recommended');
   useDocumentTitle(product.title || null, !previewMode);
+
+  // Karakalpak landing: mark the document language for browsers / screen readers
+  useEffect(() => {
+    if (!kaaActive || previewMode) return;
+    const root = document.documentElement;
+    const previous = root.lang;
+    root.lang = 'kaa';
+    return () => {
+      root.lang = previous;
+    };
+  }, [kaaActive, previewMode]);
 
   const affAttribution = React.useMemo(
     () => (previewMode ? {} : extractAffiliateParams()),
@@ -210,19 +239,22 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
   // Standardized guarantee lines (or custom trust badges edited by admin)
   const trustBadgesList: string[] = React.useMemo(
-    () =>
-      resolveProductTrustBadges(product.trustBadges, [
+    () => {
+      const list = resolveProductTrustBadges(product.trustBadges, [
         t.public.trustFastDelivery,
         t.public.trustOriginal,
         t.public.trustCashOnDelivery,
-      ]),
-    [product.trustBadges, t]
+      ]);
+      return kaaActive ? list.map(translateStandardLineToKaa) : list;
+    },
+    [product.trustBadges, t, kaaActive]
   );
 
   const displayCurrency = product.currency === "so'm" ? t.common.currency : product.currency;
   const rawBtn = (product.orderButtonText || '').trim();
-  const displayOrderBtn =
-    !rawBtn ||
+  const displayOrderBtn = kaaActive
+    ? translateOrderButtonToKaa(rawBtn)
+    : !rawBtn ||
     rawBtn === 'BUYURTMA BERISH' ||
     rawBtn === 'BUYURTMA BERISH - 50% CHEGIRMA' ||
     rawBtn === '🛍️ BUYURTMA BERISH' ||
@@ -232,8 +264,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       : rawBtn;
 
   const rawSubBtn = (product.subButtonText || '').trim();
-  const displaySubBtn =
-    !rawSubBtn ||
+  const displaySubBtn = kaaActive
+    ? translateSubButtonToKaa(rawSubBtn)
+    : !rawSubBtn ||
     rawSubBtn === 'To‘lovni mahsulotni tekshirib olgach qilasiz' ||
     rawSubBtn === 'To‘lovni mahsulotni qo‘lingizga olib tekshirgach qilasiz' ||
     rawSubBtn === 'To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz' ||
@@ -243,7 +276,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       : rawSubBtn;
   // Default footer note uses the brand name from admin settings
   const displayFooterText =
-    !product.footerText ||
+    kaaActive && product.footerText && /barcha huquqlar himoyalangan/i.test(product.footerText)
+      ? product.footerText.replace(/barcha huquqlar himoyalangan/i, 'Barlıq huqıqlar qorǵalǵan')
+      : !product.footerText ||
     product.footerText === 'Online Market Shop © 2026. Barcha huquqlar himoyalangan.'
       ? t.public.footerDefaultNote.replace('Online Market Shop', brandName)
       : product.footerText;
@@ -525,7 +560,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         ownerStreamCta: response.ownerStreamCta ?? null,
       });
     } catch (err: any) {
-      setErrorMessage(err.message || t.public.errOrderFailed);
+      const rawMessage = err?.message || '';
+      setErrorMessage(
+        (kaaActive && rawMessage ? translateServerErrorToKaa(rawMessage) : rawMessage) || t.public.errOrderFailed
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -591,6 +629,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   autoStart
                   defaultMuted
                   preferSound={!previewMode}
+                  translations={kaaTranslations}
                   onVideoEnded={handleGalleryVideoEnded}
                   onAutoplayBlocked={handleGalleryVideoAutoplayBlocked}
                   onVideoPlay={handleGalleryVideoPlay}
@@ -734,9 +773,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             expiryDate={product.countdownExpiry}
             enabled={Boolean(product.timerEnabled) && (isCatalog ? Boolean(product.catalogTimerEnabled) : true)}
             evergreenEnabled={Boolean(product.evergreenTimerEnabled)}
-            expiredMessage={product.expiredMessage}
+            expiredMessage={kaaActive ? translateStandardLineToKaa(product.expiredMessage || '') : product.expiredMessage}
             productKey={product.slug || product.id}
             useContextLanguage={Boolean(previewMode)}
+            translations={kaaTranslations}
           />
     </>
   );
@@ -899,11 +939,21 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   <option value="" className="bg-white dark:bg-[#222227] text-slate-400 dark:text-zinc-400">
                     {t.public.regionPlaceholder}
                   </option>
-                  {UZBEKISTAN_REGIONS.map(reg => (
-                    <option key={reg} value={reg} className="bg-white dark:bg-[#222227] text-slate-900 dark:text-white">
-                      {reg}
-                    </option>
-                  ))}
+                  {kaaActive
+                    ? KARAKALPAKSTAN_DISTRICTS.map(district => (
+                        <option
+                          key={district}
+                          value={formatKarakalpakstanRegion(district)}
+                          className="bg-white dark:bg-[#222227] text-slate-900 dark:text-white"
+                        >
+                          {district}
+                        </option>
+                      ))
+                    : UZBEKISTAN_REGIONS.map(reg => (
+                        <option key={reg} value={reg} className="bg-white dark:bg-[#222227] text-slate-900 dark:text-white">
+                          {reg}
+                        </option>
+                      ))}
                 </select>
               </div>
               )}
@@ -1105,7 +1155,17 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           quantity={successData.quantity}
           region={successData.region}
           sourceType={successData.sourceType}
-          ownerStreamCta={isCatalog && !product.catalogPromoEnabled ? null : successData.ownerStreamCta}
+          ownerStreamCta={
+            isCatalog && !product.catalogPromoEnabled
+              ? null
+              : kaaActive && successData.ownerStreamCta
+                ? {
+                    ...successData.ownerStreamCta,
+                    ctaButtonText: translateStandardLineToKaa(successData.ownerStreamCta.ctaButtonText),
+                  }
+                : successData.ownerStreamCta
+          }
+          translations={kaaTranslations}
           onClose={() => setSuccessData(null)}
         />
       )}

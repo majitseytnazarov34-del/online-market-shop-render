@@ -6,6 +6,7 @@ import { db } from '../../db/index.ts';
 import { products, productCreatives, sessions, vendors, leads, affiliateStreams, ownerStreams } from '../../db/schema.ts';
 import { eq, desc, and, gt, sql } from 'drizzle-orm';
 import { normalizeProductType } from '../../lib/productType.ts';
+import { normalizeLandingLanguage } from '../../lib/landingLanguage.ts';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import {
@@ -345,6 +346,8 @@ router.get('/by-stream/:code', async (req: AuthRequest, res) => {
 
   try {
     let targetProductId: number | null = null;
+    // Karakalpak landing is available ONLY for site-owner streams (never for CPA partner streams)
+    let landingLanguage: 'uz' | 'kaa' = 'uz';
     const affStreamRows = await db
       .select({ productId: affiliateStreams.productId })
       .from(affiliateStreams)
@@ -355,12 +358,13 @@ router.get('/by-stream/:code', async (req: AuthRequest, res) => {
       targetProductId = affStreamRows[0].productId;
     } else {
       const ownStreamRows = await db
-        .select({ productId: ownerStreams.productId })
+        .select({ productId: ownerStreams.productId, landingLanguage: ownerStreams.landingLanguage })
         .from(ownerStreams)
         .where(eq(ownerStreams.streamCode, code))
         .limit(1);
       if (ownStreamRows.length > 0) {
         targetProductId = ownStreamRows[0].productId;
+        landingLanguage = normalizeLandingLanguage(ownStreamRows[0].landingLanguage);
       }
     }
 
@@ -379,7 +383,7 @@ router.get('/by-stream/:code', async (req: AuthRequest, res) => {
     }
 
     const [streamProduct] = await withRegionFieldVisibility([stripInternalCpaFields(prodRows[0])]);
-    res.json({ product: streamProduct });
+    res.json({ product: streamProduct, landingLanguage });
   } catch (error) {
     console.error('Fetch product by stream error:', error);
     res.status(500).json({ error: 'Mahsulot ma\'lumotini yuklashda xatolik yuz berdi.' });

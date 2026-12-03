@@ -26,31 +26,44 @@ import {
   sanitizeHttpUrl,
 } from '../../../lib/leadValidation.ts';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
+import { normalizeLandingLanguage, type LandingLanguage } from '../../../lib/landingLanguage.ts';
+import { LandingLanguageFlag } from '../../common/LandingLanguageFlag.tsx';
 
-const SOCIAL_PRESETS: Array<{ name: string; defaultCtaUz: string; defaultCtaRu: string; defaultCtaEn: string }> = [
+const SOCIAL_PRESETS: Array<{
+  name: string;
+  defaultCtaUz: string;
+  defaultCtaRu: string;
+  defaultCtaEn: string;
+  /** Used when the stream's landing language is Qaraqalpaqsha */
+  defaultCtaKaa: string;
+}> = [
   {
     name: 'Telegram',
     defaultCtaUz: 'Telegram kanalga o‘tish',
     defaultCtaRu: 'Перейти в Telegram-канал',
     defaultCtaEn: 'Open Telegram channel',
+    defaultCtaKaa: 'Telegram kanalǵa ótiw',
   },
   {
     name: 'Instagram',
     defaultCtaUz: 'Instagram sahifamizga o‘tish',
     defaultCtaRu: 'Перейти в Instagram',
     defaultCtaEn: 'Visit Instagram page',
+    defaultCtaKaa: 'Instagram betimizge ótiw',
   },
   {
     name: 'YouTube',
     defaultCtaUz: 'YouTube kanalimizga o‘tish',
     defaultCtaRu: 'Перейти на YouTube-канал',
     defaultCtaEn: 'Open YouTube channel',
+    defaultCtaKaa: 'YouTube kanalımızǵa ótiw',
   },
   {
     name: 'TikTok',
     defaultCtaUz: 'TikTok sahifamizga o‘tish',
     defaultCtaRu: 'Перейти в TikTok',
     defaultCtaEn: 'Visit TikTok page',
+    defaultCtaKaa: 'TikTok betimizge ótiw',
   },
 ];
 
@@ -73,6 +86,7 @@ export const OwnerStreamsView: React.FC = () => {
   const [formSocialName, setFormSocialName] = useState('Telegram');
   const [formSocialUrl, setFormSocialUrl] = useState('');
   const [formCtaText, setFormCtaText] = useState('');
+  const [formLandingLanguage, setFormLandingLanguage] = useState<LandingLanguage>('uz');
   const [formUtmSource, setFormUtmSource] = useState('');
   const [formUtmMedium, setFormUtmMedium] = useState('');
   const [formUtmCampaign, setFormUtmCampaign] = useState('');
@@ -104,7 +118,9 @@ export const OwnerStreamsView: React.FC = () => {
     loadData();
   }, [loadData]);
 
-  const getPresetCta = (preset: (typeof SOCIAL_PRESETS)[number]) => {
+  // The CTA is shown to buyers, so a Karakalpak landing gets the Karakalpak preset
+  const getPresetCta = (preset: (typeof SOCIAL_PRESETS)[number], landingLang: LandingLanguage = formLandingLanguage) => {
+    if (landingLang === 'kaa') return preset.defaultCtaKaa;
     if (language === 'ru') return preset.defaultCtaRu;
     if (language === 'en') return preset.defaultCtaEn;
     return preset.defaultCtaUz;
@@ -116,6 +132,7 @@ export const OwnerStreamsView: React.FC = () => {
       set.add(p.defaultCtaUz);
       set.add(p.defaultCtaRu);
       set.add(p.defaultCtaEn);
+      set.add(p.defaultCtaKaa);
     });
     return set;
   }, []);
@@ -127,7 +144,8 @@ export const OwnerStreamsView: React.FC = () => {
     setFormName('');
     setFormSocialName('Telegram');
     setFormSocialUrl('https://t.me/');
-    setFormCtaText(getPresetCta(SOCIAL_PRESETS[0]));
+    setFormCtaText(getPresetCta(SOCIAL_PRESETS[0], 'uz'));
+    setFormLandingLanguage('uz');
     setFormUtmSource('');
     setFormUtmMedium('');
     setFormUtmCampaign('');
@@ -143,6 +161,7 @@ export const OwnerStreamsView: React.FC = () => {
     setFormSocialName(stream.socialNetworkName);
     setFormSocialUrl(stream.socialUrl);
     setFormCtaText(stream.ctaButtonText);
+    setFormLandingLanguage(normalizeLandingLanguage(stream.landingLanguage));
     setFormUtmSource(stream.utmSource || '');
     setFormUtmMedium(stream.utmMedium || '');
     setFormUtmCampaign(stream.utmCampaign || '');
@@ -176,6 +195,7 @@ export const OwnerStreamsView: React.FC = () => {
         socialNetworkName: formSocialName.trim(),
         socialUrl: safeUrl,
         ctaButtonText: formCtaText.trim(),
+        landingLanguage: formLandingLanguage,
         utmSource: formUtmSource.trim() || null,
         utmMedium: formUtmMedium.trim() || null,
         utmCampaign: formUtmCampaign.trim() || null,
@@ -438,6 +458,19 @@ export const OwnerStreamsView: React.FC = () => {
                         <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35">
                           {stream.streamCode}
                         </span>
+                        {(() => {
+                          const lang = normalizeLandingLanguage(stream.landingLanguage);
+                          const langName = lang === 'kaa' ? t.ownerStreams.landingLanguageKaa : t.ownerStreams.landingLanguageUz;
+                          return (
+                            <span
+                              title={`${t.ownerStreams.landingLanguageLabel}: ${langName}`}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-bold bg-slate-50 text-slate-700 border border-slate-200 dark:bg-[#222227] dark:text-zinc-300 dark:border-[#32343d]"
+                            >
+                              <LandingLanguageFlag language={lang} size={10} title={langName} />
+                              <span>{lang === 'kaa' ? 'QQ' : 'UZ'}</span>
+                            </span>
+                          );
+                        })()}
                       </div>
                       <p className="text-xs text-slate-600 dark:text-zinc-400 truncate mt-0.5">
                         {stream.productTitle} •{' '}
@@ -618,6 +651,43 @@ export const OwnerStreamsView: React.FC = () => {
                         className="w-full min-h-[42px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                       />
                     </div>
+                  </div>
+
+                  {/* Landing language (buyer-facing texts of this stream's target page) */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1.5">
+                      {t.ownerStreams.landingLanguageLabel}
+                    </label>
+                    <div role="radiogroup" aria-label={t.ownerStreams.landingLanguageLabel} className="grid grid-cols-2 gap-2">
+                      {(['uz', 'kaa'] as const).map(lang => {
+                        const active = formLandingLanguage === lang;
+                        return (
+                          <button
+                            key={lang}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => {
+                              setFormLandingLanguage(lang);
+                              // Swap an untouched preset button text to the chosen landing language
+                              const preset = SOCIAL_PRESETS.find(p => p.name === formSocialName.trim());
+                              if (preset && (!formCtaText.trim() || presetDefaultsSet.has(formCtaText.trim()))) {
+                                setFormCtaText(getPresetCta(preset, lang));
+                              }
+                            }}
+                            className={`min-h-[42px] flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
+                              active
+                                ? 'bg-amber-50 border-amber-500 text-amber-800 ring-1 ring-amber-500 dark:bg-amber-500/15 dark:text-amber-200 dark:border-amber-400'
+                                : 'bg-slate-50 border-slate-300 text-slate-700 hover:border-amber-400 dark:bg-[#141417] dark:border-[#32343d] dark:text-zinc-300'
+                            }`}
+                          >
+                            <LandingLanguageFlag language={lang} size={13} />
+                            <span>{lang === 'kaa' ? t.ownerStreams.landingLanguageKaa : t.ownerStreams.landingLanguageUz}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">{t.ownerStreams.landingLanguageHint}</p>
                   </div>
 
                   {/* Social Presets */}

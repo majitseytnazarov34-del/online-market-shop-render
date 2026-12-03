@@ -3,6 +3,7 @@ import confetti from 'canvas-confetti';
 import { CheckCircle2, ExternalLink, PhoneCall, Sparkles, X } from 'lucide-react';
 import { uz } from '../../i18n/translations/uz.ts';
 import { OwnerStreamCta } from '../../types/index.ts';
+import type { TranslationDictionary } from '../../i18n/types';
 import { resolveSuccessModalActions } from '../../lib/leadValidation.ts';
 
 interface OrderModalSuccessProps {
@@ -17,15 +18,18 @@ interface OrderModalSuccessProps {
   region?: string | null;
   sourceType?: 'direct' | 'affiliate';
   ownerStreamCta?: OwnerStreamCta | null;
+  /** Explicit texts (Karakalpak owner-stream landing); default Uzbek */
+  translations?: TranslationDictionary;
   onClose: () => void;
 }
 
 export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
   sourceType = 'direct',
   ownerStreamCta = null,
+  translations,
   onClose,
 }) => {
-  const t = uz;
+  const t = translations ?? uz;
   const { showOwnerStreamCta, safeSocialUrl, showConfirmButton } = resolveSuccessModalActions(
     sourceType,
     ownerStreamCta

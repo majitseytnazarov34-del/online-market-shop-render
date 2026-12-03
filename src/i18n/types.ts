@@ -1347,6 +1347,10 @@ export interface TranslationDictionary {
     ctaTextLabel: string;
     ctaTextPlaceholder: string;
     utmOptionalTitle: string;
+    landingLanguageLabel: string;
+    landingLanguageHint: string;
+    landingLanguageUz: string;
+    landingLanguageKaa: string;
     clicksLabel: string;
     leadsLabel: string;
     copyLinkBtn: string;

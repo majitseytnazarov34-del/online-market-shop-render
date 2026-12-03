@@ -352,6 +352,8 @@ export interface OwnerStream {
   socialNetworkName: string;
   socialUrl: string;
   ctaButtonText: string;
+  /** Buyer-facing landing language: 'uz' (default) or 'kaa' (Qaraqalpaqsha) */
+  landingLanguage?: 'uz' | 'kaa';
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;

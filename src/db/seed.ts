@@ -93,6 +93,10 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS product_type text NOT NULL DEFAULT 'cpa';
     `);
     await pool.query(`
+      ALTER TABLE owner_streams
+        ADD COLUMN IF NOT EXISTS landing_language text NOT NULL DEFAULT 'uz';
+    `);
+    await pool.query(`
       CREATE TABLE IF NOT EXISTS site_settings (
         key text PRIMARY KEY,
         value text NOT NULL,

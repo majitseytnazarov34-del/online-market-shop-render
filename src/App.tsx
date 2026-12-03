@@ -9,6 +9,7 @@ import { apiRequest } from './lib/api.ts';
 import { partnerApiRequest } from './lib/partnerApi.ts';
 import { Product, AdminUser, AffiliatePartner } from './types/index.ts';
 import { ProductLandingPage } from './components/public/ProductLandingPage.tsx';
+import { normalizeLandingLanguage, type LandingLanguage } from './lib/landingLanguage.ts';
 import { AdminLayout } from './components/admin/AdminLayout.tsx';
 import { AdminLogin } from './components/admin/AdminLogin.tsx';
 import { PartnerLogin } from './components/partner/PartnerLogin.tsx';
@@ -138,6 +139,8 @@ function parseRouteFromLocation(): RouteState {
 export default function App() {
   const [currentProduct, setCurrentProduct] = useState<Product | null>(null);
   const [publicView, setPublicView] = useState<PublicView>('home');
+  // Buyer-facing language of a site-owner stream landing (Qaraqalpaqsha only via owner streams)
+  const [landingLanguage, setLandingLanguage] = useState<LandingLanguage>('uz');
   const { brandName } = useBrand();
   const [isAdminMode, setIsAdminMode] = useState<boolean>(false);
   const [isPartnerMode, setIsPartnerMode] = useState<boolean>(false);
@@ -224,15 +227,32 @@ export default function App() {
             }
           }
         }
+        // Reloaded owner-stream landing (/promo/:slug?stream=CODE): restore the stream's landing language
+        let slugLanguage: LandingLanguage = 'uz';
+        if (product && finalView === 'promo' && route.streamCode) {
+          try {
+            const streamRes = await apiRequest<{ product: Product; landingLanguage?: string }>(
+              `/api/products/by-stream/${encodeURIComponent(route.streamCode)}`
+            );
+            if (streamRes.product?.id === product.id) {
+              slugLanguage = normalizeLandingLanguage(streamRes.landingLanguage);
+            }
+          } catch {
+            slugLanguage = 'uz';
+          }
+        }
+        setLandingLanguage(slugLanguage);
         setPublicView(finalView);
         setCurrentProduct(product);
       } else if (route.streamCode) {
         let streamProduct: Product | null = null;
+        let streamLanguage: LandingLanguage = 'uz';
         try {
-          const streamRes = await apiRequest<{ product: Product }>(
+          const streamRes = await apiRequest<{ product: Product; landingLanguage?: string }>(
             `/api/products/by-stream/${encodeURIComponent(route.streamCode)}`
           );
           streamProduct = streamRes.product || null;
+          streamLanguage = normalizeLandingLanguage(streamRes.landingLanguage);
         } catch {
           streamProduct = null;
         }
@@ -245,6 +265,7 @@ export default function App() {
           url.searchParams.delete('p');
           url.searchParams.set('stream', route.streamCode);
           window.history.replaceState({}, '', url.toString());
+          setLandingLanguage(view === 'promo' ? streamLanguage : 'uz');
           setPublicView(view);
           setCurrentProduct(streamProduct);
         } else {
@@ -482,6 +503,7 @@ export default function App() {
           key={`${publicView}:${currentProduct.id}`}
           product={currentProduct}
           variant={publicView === 'catalog' ? 'catalog' : 'promo'}
+          landingLanguage={publicView === 'promo' ? landingLanguage : 'uz'}
           onSecretAdminOpen={openAdminSecretly}
           onVendorLogin={openAdminSecretly}
         />

@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { db } from '../../db/index.ts';
 import { affiliateStreams, leads, ownerStreams, products } from '../../db/schema.ts';
 import { desc, eq } from 'drizzle-orm';
+import { normalizeLandingLanguage } from '../../lib/landingLanguage.ts';
 import { AuthRequest, requireAuth, requirePermission } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import { sanitizeHttpUrl } from '../../lib/leadValidation.ts';
@@ -137,6 +138,7 @@ router.post('/', requirePermission('products.create'), async (req: AuthRequest, 
         socialNetworkName,
         socialUrl: safeSocialUrl,
         ctaButtonText,
+        landingLanguage: normalizeLandingLanguage(req.body?.landingLanguage),
         utmSource,
         utmMedium,
         utmCampaign,
@@ -234,6 +236,10 @@ router.put('/:id', requirePermission('products.edit'), async (req: AuthRequest, 
         socialNetworkName,
         socialUrl: safeSocialUrl,
         ctaButtonText,
+        landingLanguage:
+          req.body?.landingLanguage !== undefined
+            ? normalizeLandingLanguage(req.body.landingLanguage)
+            : normalizeLandingLanguage(existingRows[0].landingLanguage),
         utmSource,
         utmMedium,
         utmCampaign,
