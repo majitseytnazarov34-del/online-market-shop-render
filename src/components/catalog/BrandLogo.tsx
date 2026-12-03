@@ -23,9 +23,9 @@ export const BrandLogo: React.FC<{ size?: 'sm' | 'md'; showName?: boolean; class
         />
       ) : (
         <span
-          className={`${box} rounded-lg bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center shadow-sm shadow-amber-500/20 shrink-0`}
+          className={`${box} rounded-lg bg-gradient-to-tr from-brand-800 to-brand-600 flex items-center justify-center shadow-sm shadow-brand-700/20 shrink-0`}
         >
-          <ShoppingBag className={size === 'sm' ? 'w-3.5 h-3.5 text-black' : 'w-4 h-4 sm:w-5 sm:h-5 text-black'} />
+          <ShoppingBag className={size === 'sm' ? 'w-3.5 h-3.5 text-white' : 'w-4 h-4 sm:w-5 sm:h-5 text-white'} />
         </span>
       )}
       {showName && (

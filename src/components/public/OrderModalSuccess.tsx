@@ -40,12 +40,12 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
       particleCount: 100,
       spread: 70,
       origin: { y: 0.6 },
-      colors: ['#F59E0B', '#10B981', '#3B82F6', '#EF4444'],
+      colors: ['#6D1A36', '#8C2446', '#E896AF', '#FDF2F5'],
     });
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/55 dark:bg-[#121215]/85 backdrop-blur-md">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/55 dark:bg-[#0F0F12]/85 backdrop-blur-md">
       <div className="relative w-full max-w-md max-h-[92vh] overflow-y-auto bg-white dark:bg-[#222227] border border-emerald-300 dark:border-emerald-500/45 rounded-3xl p-5 sm:p-7 shadow-2xl shadow-black/25 dark:shadow-black/50 text-slate-900 dark:text-[#F4F4F6] text-center">
         <button
           type="button"
@@ -75,11 +75,11 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
 
         {showOwnerStreamCta && ownerStreamCta && safeSocialUrl ? (
           <>
-            <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/35 rounded-xl p-3.5 text-sm text-amber-900 dark:text-amber-200 font-medium flex items-start gap-2.5 mb-5 text-left leading-snug">
-              <Sparkles className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="bg-brand-50 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/35 rounded-xl p-3.5 text-sm text-brand-900 dark:text-brand-200 font-medium flex items-start gap-2.5 mb-5 text-left leading-snug">
+              <Sparkles className="w-5 h-5 text-brand-700 dark:text-brand-400 shrink-0 mt-0.5" />
               <span>
                 {t.successModal.ownerStreamExtraPrefix}
-                <strong className="font-bold text-amber-950 dark:text-amber-100">
+                <strong className="font-bold text-brand-950 dark:text-brand-100">
                   {ownerStreamCta.socialNetworkName}
                 </strong>
                 {t.successModal.ownerStreamExtraSuffix}
@@ -91,7 +91,7 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setTimeout(onClose, 120)}
-              className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-base tracking-wide shadow-lg shadow-amber-500/20 active:scale-[0.98] transition flex items-center justify-center gap-2"
+              className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-800 hover:from-brand-500 hover:to-brand-700 text-white font-extrabold text-base tracking-wide shadow-lg shadow-brand-700/20 active:scale-[0.98] transition flex items-center justify-center gap-2"
             >
               <span>{ownerStreamCta.ctaButtonText}</span>
               <ExternalLink className="w-4 h-4 shrink-0" />
@@ -101,7 +101,7 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-base tracking-wide shadow-lg shadow-amber-500/20 active:scale-[0.98] transition cursor-pointer"
+            className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-800 hover:from-brand-500 hover:to-brand-700 text-white font-extrabold text-base tracking-wide shadow-lg shadow-brand-700/20 active:scale-[0.98] transition cursor-pointer"
           >
             {t.successModal.confirmButton}
           </button>

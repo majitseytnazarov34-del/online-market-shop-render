@@ -27,10 +27,10 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({ onSecretAdminOpen, onVen
     }
   };
 
-  const linkCls = 'text-sm text-slate-600 dark:text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400';
+  const linkCls = 'text-sm text-slate-600 dark:text-zinc-400 hover:text-brand-700 dark:hover:text-brand-400';
 
   return (
-    <footer className="mt-12 bg-white dark:bg-[#1c1c20] border-t border-slate-200 dark:border-[#2e2f36]">
+    <footer className="mt-12 bg-white dark:bg-[#141418] border-t border-slate-200/80 dark:border-white/[0.07]">
       <div className="max-w-6xl mx-auto px-4 py-8 grid gap-8 sm:grid-cols-3">
         <div>
           <BrandLogo />

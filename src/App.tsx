@@ -458,9 +458,9 @@ export default function App() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#f8fafc] dark:bg-[#121215] flex items-center justify-center text-slate-900 dark:text-white px-4">
+      <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0F0F12] flex items-center justify-center text-slate-900 dark:text-white px-4">
         <div className="flex flex-col items-center gap-3 text-center">
-          <div className="w-10 h-10 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+          <div className="w-10 h-10 border-2 border-brand-700 border-t-transparent rounded-full animate-spin" />
           <span className="text-sm font-semibold tracking-wide text-slate-600 dark:text-zinc-300">
             {uz.public.loadingProduct}
           </span>
@@ -495,7 +495,7 @@ export default function App() {
 
   // 2. PUBLIC PRODUCT LANDING PAGE (no public admin links/buttons; secret triggers open modal login)
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-[#121215] flex flex-col">
+    <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0F0F12] flex flex-col">
       {publicView === 'home' ? (
         <CatalogHome onSecretAdminOpen={openAdminSecretly} onVendorLogin={openAdminSecretly} />
       ) : currentProduct ? (
@@ -520,7 +520,7 @@ export default function App() {
             >
               {brandName} © {new Date().getFullYear()}
             </p>
-            <a href="/" className="block mt-2 text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline">
+            <a href="/" className="block mt-2 text-xs font-bold text-brand-700 dark:text-brand-400 hover:underline">
               {uz.public.notFoundBackToCatalog}
             </a>
           </div>

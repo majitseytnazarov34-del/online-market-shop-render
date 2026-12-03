@@ -151,9 +151,9 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
   }
 
   return (
-    <div className="w-full relative overflow-hidden bg-[#fffbeb] dark:bg-[#23242b] border border-amber-400/90 dark:border-amber-400/50 rounded-2xl p-3.5 sm:p-4 my-4 shadow-md dark:shadow-xl">
+    <div className="w-full relative overflow-hidden bg-brand-50 dark:bg-[#2A121B] border border-brand-600/90 dark:border-brand-400/50 rounded-2xl p-3.5 sm:p-4 my-4 shadow-md dark:shadow-xl">
       {/* Subtle Top Accent Highlight */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-400/50 via-amber-500 to-amber-400/50 dark:from-amber-500/35 dark:via-amber-400 dark:to-amber-500/35" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-brand-600/50 via-brand-700 to-brand-600/50 dark:from-brand-500/35 dark:via-brand-400 dark:to-brand-500/35" />
 
       {/* Heading with Lively Smooth Animated Curved Arrow */}
       <div className="relative z-10 flex items-center justify-center gap-2 mb-3.5">
@@ -161,7 +161,7 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
           viewBox="0 0 36 36"
           fill="none"
           aria-hidden="true"
-          className="w-7 h-7 sm:w-8 sm:h-8 text-orange-700 dark:text-amber-300 shrink-0 -mb-1 animate-arrow-gentle opacity-100"
+          className="w-7 h-7 sm:w-8 sm:h-8 text-brand-700 dark:text-brand-300 shrink-0 -mb-1 animate-arrow-gentle opacity-100"
         >
           <path
             d="M28 5C18 4 11 12 12 27"
@@ -184,43 +184,43 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
 
       {/* High-Contrast Tabular Countdown Grid */}
       <div className="relative z-10 grid grid-cols-4 gap-1.5 sm:gap-2.5 text-center">
-        <div className="bg-white dark:bg-[#141418] border border-amber-200 dark:border-[#363842] rounded-xl py-2.5 px-1 shadow-xs min-w-0 flex flex-col items-center justify-center">
+        <div className="bg-white dark:bg-[#17171C] border border-brand-200 dark:border-brand-500/25 rounded-xl py-2.5 px-1 shadow-xs min-w-0 flex flex-col items-center justify-center">
           <CountdownNumber
             value={timeLeft.days}
-            className="text-amber-700 dark:text-amber-400"
+            className="text-brand-700 dark:text-brand-400"
           />
           <div className="text-[10px] text-slate-800 dark:text-zinc-200 uppercase font-bold tracking-wider mt-1.5 truncate w-full px-1">
             {t.timer.days}
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#141418] border border-amber-200 dark:border-[#363842] rounded-xl py-2.5 px-1 shadow-xs min-w-0 flex flex-col items-center justify-center">
+        <div className="bg-white dark:bg-[#17171C] border border-brand-200 dark:border-brand-500/25 rounded-xl py-2.5 px-1 shadow-xs min-w-0 flex flex-col items-center justify-center">
           <CountdownNumber
             value={timeLeft.hours}
-            className="text-amber-700 dark:text-amber-400"
+            className="text-brand-700 dark:text-brand-400"
           />
           <div className="text-[10px] text-slate-800 dark:text-zinc-200 uppercase font-bold tracking-wider mt-1.5 truncate w-full px-1">
             {t.timer.hours}
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#141418] border border-amber-200 dark:border-[#363842] rounded-xl py-2.5 px-1 shadow-xs min-w-0 flex flex-col items-center justify-center">
+        <div className="bg-white dark:bg-[#17171C] border border-brand-200 dark:border-brand-500/25 rounded-xl py-2.5 px-1 shadow-xs min-w-0 flex flex-col items-center justify-center">
           <CountdownNumber
             value={timeLeft.minutes}
-            className="text-amber-700 dark:text-amber-400"
+            className="text-brand-700 dark:text-brand-400"
           />
           <div className="text-[10px] text-slate-800 dark:text-zinc-200 uppercase font-bold tracking-wider mt-1.5 truncate w-full px-1">
             {t.timer.minutes}
           </div>
         </div>
 
-        <div className="bg-amber-100/80 dark:bg-[#141418] border-2 border-amber-500 dark:border-amber-400/80 rounded-xl py-2.5 px-1 shadow-xs dark:shadow-[0_0_14px_rgba(245,158,11,0.14)] min-w-0 flex flex-col items-center justify-center">
+        <div className="bg-brand-100/80 dark:bg-[#17171C] border-2 border-brand-700 dark:border-brand-400/80 rounded-xl py-2.5 px-1 shadow-xs dark:shadow-[0_0_14px_rgba(176,58,98,0.22)] min-w-0 flex flex-col items-center justify-center">
           <CountdownNumber
             value={timeLeft.seconds}
             animateKey={timeLeft.seconds}
-            className="text-amber-900 dark:text-amber-300"
+            className="text-brand-900 dark:text-brand-300"
           />
-          <div className="text-[10px] text-amber-900 dark:text-amber-300 uppercase font-extrabold tracking-wider mt-1.5 truncate w-full px-1">
+          <div className="text-[10px] text-brand-900 dark:text-brand-300 uppercase font-extrabold tracking-wider mt-1.5 truncate w-full px-1">
             {t.timer.seconds}
           </div>
         </div>

@@ -20,45 +20,52 @@ export const ProductCard: React.FC<{ product: CatalogProduct }> = ({ product }) 
       href={href}
       onClick={e => handleSpaLinkClick(e, href)}
       data-testid="catalog-product-card"
-      className="group flex flex-col rounded-2xl bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] overflow-hidden hover:shadow-lg hover:-translate-y-0.5 transition"
+      className="group flex flex-col rounded-2xl bg-white dark:bg-[#17171C] border border-slate-200/80 dark:border-white/[0.07] overflow-hidden shadow-[0_1px_2px_rgba(15,15,18,0.04)] hover:shadow-[0_10px_30px_-12px_rgba(74,14,35,0.28)] dark:hover:shadow-[0_10px_30px_-12px_rgba(0,0,0,0.7)] hover:-translate-y-0.5 transition duration-300"
     >
-      <div className="relative aspect-square bg-slate-100 dark:bg-[#222227] overflow-hidden">
+      {/* Clean 1:1 image area */}
+      <div className="relative aspect-square bg-[#F8F9FA] dark:bg-[#1E1E24] overflow-hidden">
         {product.mainImage ? (
           <img
             src={product.mainImage}
             alt={product.title}
             loading="lazy"
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover text-[0px] transition-transform duration-500 group-hover:scale-105"
+            className="w-full h-full object-cover text-[0px] transition-transform duration-500 group-hover:scale-[1.04]"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-slate-400">
+          <div className="w-full h-full flex items-center justify-center text-slate-300 dark:text-zinc-600">
             <ImageIcon className="w-8 h-8" />
           </div>
         )}
         {hasDiscount && (
-          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-red-600 text-white text-xs font-black tabular-nums shadow">
+          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-brand-700 text-white text-[11px] sm:text-xs font-extrabold tabular-nums leading-tight shadow-sm">
             -{product.discountPercent}%
           </span>
         )}
       </div>
-      <div className="p-2.5 sm:p-3 flex flex-col gap-1 flex-1">
-        <h3 className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-zinc-100 line-clamp-2 leading-snug min-h-[2.5em]">
+
+      <div className="p-2.5 sm:p-3 flex flex-col flex-1">
+        {/* Price first, as in modern marketplaces */}
+        <div className="flex items-baseline flex-wrap gap-x-1.5">
+          <span className="text-[15px] sm:text-lg font-black text-slate-950 dark:text-white tabular-nums leading-tight">
+            {formatPrice(product.discountPrice)}
+            <span className="ml-1 text-[11px] sm:text-xs font-bold text-slate-500 dark:text-zinc-400">{displayCurrency(product.currency)}</span>
+          </span>
+        </div>
+        {hasDiscount ? (
+          <span className="text-[11px] sm:text-xs text-slate-400 dark:text-zinc-500 line-through tabular-nums">
+            {formatPrice(product.originalPrice)} {displayCurrency(product.currency)}
+          </span>
+        ) : (
+          <span className="text-[11px] sm:text-xs invisible" aria-hidden="true">&nbsp;</span>
+        )}
+        <h3 className="mt-1 text-xs sm:text-sm font-medium text-slate-700 dark:text-zinc-300 line-clamp-2 leading-snug min-h-[2.5em]">
           {product.title}
         </h3>
-        <div className="mt-auto pt-1">
-          {hasDiscount && (
-            <div className="text-[11px] sm:text-xs text-slate-400 dark:text-zinc-500 line-through tabular-nums">
-              {formatPrice(product.originalPrice)} {displayCurrency(product.currency)}
-            </div>
-          )}
-          <div className="text-sm sm:text-base font-black text-slate-900 dark:text-white tabular-nums">
-            {formatPrice(product.discountPrice)}{' '}
-            <span className="text-xs font-bold text-slate-500 dark:text-zinc-400">{displayCurrency(product.currency)}</span>
-          </div>
-        </div>
-        <span className="mt-1.5 w-full text-center py-1.5 rounded-xl bg-amber-500 group-hover:bg-amber-400 text-black text-xs font-bold transition">
-          {CATALOG_TEXT.buy}
+        <span className="mt-auto pt-2.5">
+          <span className="block w-full text-center py-2 rounded-xl bg-brand-700 group-hover:bg-brand-800 dark:group-hover:bg-brand-600 text-white text-xs sm:text-sm font-bold tracking-wide transition-colors">
+            {CATALOG_TEXT.buy}
+          </span>
         </span>
       </div>
     </a>

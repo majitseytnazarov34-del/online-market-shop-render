@@ -80,7 +80,7 @@ const CatalogRecommendations: React.FC<{ excludeSlug: string }> = ({ excludeSlug
     const rest = data.all.filter(p => p.slug !== excludeSlug && !others.some(o => o.id === p.id));
     return [...others, ...rest].slice(0, 10);
   }, [data, excludeSlug]);
-  if (loading) return <div className="h-40 rounded-2xl bg-slate-100 dark:bg-[#1c1c20] animate-pulse" />;
+  if (loading) return <div className="h-40 rounded-2xl bg-slate-100 dark:bg-[#141418] animate-pulse" />;
   if (items.length === 0) {
     return <p className="py-6 text-sm text-slate-500 dark:text-zinc-400">{CATALOG_TEXT.noRecommended}</p>;
   }
@@ -573,7 +573,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     <>
         {/* Sticky Brand Header + Smart Quick Checkout Bar */}
         <header className="sticky top-0 z-40 select-none w-full">
-          <div className="relative z-30 bg-white/95 dark:bg-[#222227]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#32343d] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+          <div className="relative z-30 bg-white/95 dark:bg-[#19191F]/95 backdrop-blur-md border-b border-slate-200 dark:border-white/[0.08] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
               <BrandLogo size="sm" />
             </div>
@@ -589,7 +589,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           {/* Sticky Top Quick Checkout Bar (auto-hides via fade-out when order form is visible) */}
           <div
             aria-hidden={isOrderFormVisible}
-            className={`absolute top-full left-0 right-0 z-10 bg-white/95 dark:bg-[#1e1f24]/95 backdrop-blur-lg border-b border-slate-200 dark:border-[#32343d] px-3.5 sm:px-4 py-2 shadow-md dark:shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-all duration-300 ease-out ${
+            className={`absolute top-full left-0 right-0 z-10 bg-white/95 dark:bg-[#1e1f24]/95 backdrop-blur-lg border-b border-slate-200 dark:border-white/[0.08] px-3.5 sm:px-4 py-2 shadow-md dark:shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-all duration-300 ease-out ${
               isOrderFormVisible
                 ? 'opacity-0 -translate-y-2 pointer-events-none'
                 : 'opacity-100 translate-y-0 pointer-events-auto'
@@ -599,7 +599,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               type="button"
               tabIndex={isOrderFormVisible ? -1 : 0}
               onClick={scrollToOrderForm}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-red-600/30 border border-red-400/50 dark:border-rose-400/40 active:scale-[0.98] transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer group"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-brand-600 to-brand-800 hover:from-brand-500 hover:to-brand-700 text-white font-black text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-brand-800/30 border border-brand-500/40 dark:border-brand-400/30 active:scale-[0.98] transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer group"
             >
               <span className="truncate">{displayOrderBtn}</span>
               <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
@@ -619,7 +619,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             onTouchCancel={() => setIsGalleryPaused(false)}
           >
             {/* Main Unified Media Viewer (Photo or Video inside same space-saving frame) */}
-            <div className="relative aspect-square w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-100 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] shadow-xl group">
+            <div className="relative aspect-square w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-100 dark:bg-[#19191F] border border-slate-200 dark:border-white/[0.08] shadow-xl group">
               {activeMedia === 'video' && parsedVideo ? (
                 <ProductVideoPlayer
                   videoUrl={product.videoUrl}
@@ -665,8 +665,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       onClick={() => handleSelectGalleryIndex(idx)}
                       className={`w-16 h-16 rounded-xl overflow-hidden shrink-0 border-2 transition cursor-pointer ${
                         isActiveImg
-                          ? 'border-amber-500 scale-95 shadow-md shadow-amber-500/20'
-                          : 'border-slate-200 dark:border-[#32343d] opacity-75 hover:opacity-100'
+                          ? 'border-brand-700 scale-95 shadow-md shadow-brand-700/20'
+                          : 'border-slate-200 dark:border-white/[0.08] opacity-75 hover:opacity-100'
                       }`}
                     >
                       <img
@@ -686,8 +686,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     aria-label={t.video.playAria}
                     className={`relative w-16 h-16 rounded-xl overflow-hidden shrink-0 border-2 transition cursor-pointer bg-slate-900 dark:bg-[#141417] ${
                       activeMedia === 'video'
-                        ? 'border-amber-500 scale-95 shadow-md shadow-amber-500/25'
-                        : 'border-slate-200 dark:border-[#32343d] opacity-85 hover:opacity-100'
+                        ? 'border-brand-700 scale-95 shadow-md shadow-brand-700/25'
+                        : 'border-slate-200 dark:border-white/[0.08] opacity-85 hover:opacity-100'
                     }`}
                   >
                     {videoThumbSrc ? (
@@ -701,7 +701,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       <div className="w-full h-full bg-gradient-to-br from-slate-800 to-slate-950 dark:from-[#2E3138] dark:to-[#141417]" />
                     )}
                     <div className="absolute inset-0 bg-black/35 flex flex-col items-center justify-center gap-0.5">
-                      <span className="w-7 h-7 rounded-full bg-amber-500 text-black flex items-center justify-center shadow">
+                      <span className="w-7 h-7 rounded-full bg-brand-700 text-white flex items-center justify-center shadow">
                         <Play className="w-3.5 h-3.5 fill-black ml-0.5" />
                       </span>
                       <span className="text-[9px] font-black tracking-wider text-white uppercase drop-shadow">
@@ -718,16 +718,16 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const priceBlock = (
     <>
           {/* Price Area */}
-          <div className="mt-4 p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] shadow-sm dark:shadow-lg">
+          <div className="mt-4 p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-[#19191F] border border-slate-200 dark:border-white/[0.08] shadow-sm dark:shadow-lg">
             <div className="flex items-start justify-between gap-3">
               {/* Promo Price Column */}
               <div className="min-w-0">
-                <span className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-300 uppercase font-extrabold tracking-wider block mb-1">
+                <span className="text-xs sm:text-sm text-brand-700 dark:text-brand-300 uppercase font-extrabold tracking-wider block mb-1">
                   {t.public.promoPriceLabel}
                 </span>
-                <div className="font-serif text-2xl sm:text-[32px] font-black text-emerald-600 dark:text-emerald-400 tracking-normal tabular-nums flex items-baseline gap-1.5 flex-wrap leading-none">
+                <div className="text-[26px] sm:text-[34px] font-black text-brand-700 dark:text-brand-300 tracking-normal tabular-nums flex items-baseline gap-1.5 flex-wrap leading-none">
                   <span>{product.discountPrice.toLocaleString(dateLocale)}</span>
-                  <span className="text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                  <span className="text-xs sm:text-sm font-bold text-brand-700/80 dark:text-brand-300/80">
                     {displayCurrency}
                   </span>
                 </div>
@@ -742,21 +742,21 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     </span>
                   )}
                   {discountPercent > 0 && (
-                    <span className="inline-flex items-center px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm sm:text-base font-black tracking-wider shadow-md shadow-red-600/30 border border-rose-300/40 tabular-nums">
+                    <span className="inline-flex items-center px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl bg-gradient-to-r from-brand-700 to-brand-600 text-white text-sm sm:text-base font-black tracking-wider shadow-md shadow-brand-800/30 border border-brand-300/40 tabular-nums">
                       -{discountPercent}%
                     </span>
                   )}
                 </div>
 
                 {product.originalPrice > product.discountPrice && (
-                  <div className="font-serif text-base sm:text-xl font-bold text-slate-700 dark:text-[#F4F4F6] tracking-wide tabular-nums whitespace-nowrap mt-0.5">
+                  <div className="text-base sm:text-xl font-semibold text-slate-500 dark:text-[#F4F4F6] tracking-wide tabular-nums whitespace-nowrap mt-0.5">
                     <span className="relative inline-block px-0.5">
                       <span>
                         {product.originalPrice.toLocaleString(dateLocale)} {displayCurrency}
                       </span>
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute -left-0.5 -right-0.5 top-1/2 -translate-y-1/2 h-[2px] bg-rose-600 dark:bg-rose-500 rounded-full -rotate-[2deg]"
+                        className="pointer-events-none absolute -left-0.5 -right-0.5 top-1/2 -translate-y-1/2 h-[2px] bg-brand-600 dark:bg-brand-400 rounded-full -rotate-[2deg]"
                       />
                     </span>
                   </div>
@@ -783,9 +783,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const descriptionBlock = (
     <>
           {/* Product Description */}
-          <div className="my-5 bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-2xl p-3.5 sm:p-4">
-            <h2 className="text-xs uppercase font-bold text-amber-600 dark:text-amber-400 tracking-wider mb-2 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+          <div className="my-5 bg-slate-50 dark:bg-[#19191F] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-3.5 sm:p-4">
+            <h2 className="text-xs uppercase font-bold text-brand-700 dark:text-brand-400 tracking-wider mb-2 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400 shrink-0" />
               <span>{t.public.productDetailsHeading}</span>
             </h2>
             <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white mb-1.5 break-words">
@@ -805,7 +805,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               {trustBadgesList.map((badge, idx) => (
                 <div
                   key={idx}
-                  className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#222227]/85 border border-slate-200 dark:border-[#32343d] text-xs sm:text-sm text-slate-700 dark:text-[#E5E7EB]"
+                  className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#19191F]/85 border border-slate-200 dark:border-white/[0.08] text-xs sm:text-sm text-slate-700 dark:text-[#E5E7EB]"
                 >
                   <div className="w-6 h-6 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 flex items-center justify-center shrink-0">
                     <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -822,7 +822,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           {/* ORDER FORM SECTION */}
           <div
             ref={formRef}
-            className="mt-6 scroll-mt-20 rounded-3xl bg-slate-50 dark:bg-[#222227] border-2 border-amber-500/50 dark:border-amber-500/45 p-4 sm:p-6 shadow-md dark:shadow-xl relative"
+            className="mt-6 scroll-mt-20 rounded-3xl bg-slate-50 dark:bg-[#19191F] border-2 border-brand-700/50 dark:border-brand-500/45 p-4 sm:p-6 shadow-md dark:shadow-xl relative"
           >
             <div className="text-center mb-5">
               <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">{isCatalog ? CATALOG_TEXT.quickOrder : t.public.orderFormTitle}</h3>
@@ -853,7 +853,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               {showNameField && (
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide mb-1.5 flex-wrap">
-                    <User className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <User className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400 shrink-0" />
                     <span>{t.public.nameLabel}</span>
                     <span className="text-[11px] font-semibold lowercase tracking-normal text-emerald-600 dark:text-emerald-400">
                       {t.public.requiredBadge}
@@ -865,7 +865,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     value={customerName}
                     onChange={e => setCustomerName(e.target.value)}
                     placeholder={t.public.namePlaceholder}
-                    className="w-full min-h-[44px] bg-white dark:bg-[#18181c] border border-slate-300 dark:border-[#383a44] rounded-xl px-4 py-3 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition"
+                    className="w-full min-h-[44px] bg-white dark:bg-[#18181c] border border-slate-300 dark:border-[#383a44] rounded-xl px-4 py-3 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-400 focus:outline-none focus:border-brand-700 focus:ring-1 focus:ring-brand-700 transition"
                   />
                 </div>
               )}
@@ -878,7 +878,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       htmlFor="order-phone"
                       className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide flex-wrap"
                     >
-                      <Phone className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <Phone className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400 shrink-0" />
                       <span>{t.public.phoneLabel}</span>
                       <span className="text-[11px] font-semibold lowercase tracking-normal text-emerald-600 dark:text-emerald-400">
                         {t.public.requiredBadge}
@@ -906,7 +906,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     className={`w-full min-h-[44px] bg-white dark:bg-[#18181c] border rounded-xl px-4 py-3 text-base sm:text-sm text-slate-900 dark:text-white font-mono tracking-wide placeholder-slate-400 dark:placeholder-zinc-400 focus:outline-none focus:ring-1 transition ${
                       phoneReady
                         ? 'border-emerald-500/70 focus:border-emerald-500 focus:ring-emerald-500/40'
-                        : 'border-slate-300 dark:border-[#383a44] focus:border-amber-500 focus:ring-amber-500'
+                        : 'border-slate-300 dark:border-[#383a44] focus:border-brand-700 focus:ring-brand-700'
                     }`}
                   />
                   <p className="text-sm text-slate-600 dark:text-[#D1D5DB] mt-1.5 leading-snug">
@@ -922,7 +922,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   htmlFor="order-region"
                   className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide mb-1.5 flex-wrap"
                 >
-                  <MapPin className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <MapPin className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400 shrink-0" />
                   <span>{t.public.regionLabel}</span>
                   <span className="text-[11px] font-semibold lowercase tracking-normal text-emerald-600 dark:text-emerald-400">
                     {t.public.optionalBadge}
@@ -934,9 +934,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   onChange={e => {
                     setRegion(e.target.value);
                   }}
-                  className="w-full min-h-[44px] bg-white dark:bg-[#18181c] border border-slate-300 dark:border-[#383a44] rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition cursor-pointer"
+                  className="w-full min-h-[44px] bg-white dark:bg-[#18181c] border border-slate-300 dark:border-[#383a44] rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-brand-700 focus:ring-1 focus:ring-brand-700 transition cursor-pointer"
                 >
-                  <option value="" className="bg-white dark:bg-[#222227] text-slate-400 dark:text-zinc-400">
+                  <option value="" className="bg-white dark:bg-[#19191F] text-slate-400 dark:text-zinc-400">
                     {t.public.regionPlaceholder}
                   </option>
                   {kaaActive
@@ -944,13 +944,13 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                         <option
                           key={district}
                           value={formatKarakalpakstanRegion(district)}
-                          className="bg-white dark:bg-[#222227] text-slate-900 dark:text-white"
+                          className="bg-white dark:bg-[#19191F] text-slate-900 dark:text-white"
                         >
                           {district}
                         </option>
                       ))
                     : UZBEKISTAN_REGIONS.map(reg => (
-                        <option key={reg} value={reg} className="bg-white dark:bg-[#222227] text-slate-900 dark:text-white">
+                        <option key={reg} value={reg} className="bg-white dark:bg-[#19191F] text-slate-900 dark:text-white">
                           {reg}
                         </option>
                       ))}
@@ -969,14 +969,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide">
-                      <Ruler className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <Ruler className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400 shrink-0" />
                       <span>
                         {t.public.sizeLabel}
                         {product.sizeRequired !== false ? ' *' : ''}
                       </span>
                     </label>
                     {selectedSize && (
-                      <span className="text-xs font-bold text-amber-700 dark:text-amber-300">{selectedSize}</span>
+                      <span className="text-xs font-bold text-brand-700 dark:text-brand-300">{selectedSize}</span>
                     )}
                   </div>
 
@@ -996,8 +996,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                           }}
                           className={`min-h-[44px] min-w-[48px] px-4 py-2 rounded-xl text-sm font-bold border transition cursor-pointer select-none ${
                             isSelected
-                              ? 'bg-amber-500 text-black border-amber-500 dark:border-amber-400 shadow-md shadow-amber-500/20'
-                              : 'bg-slate-100 dark:bg-[#2c2e36] text-slate-800 dark:text-[#F4F4F6] border-slate-300 dark:border-[#424550] hover:border-amber-500/60'
+                              ? 'bg-brand-700 text-white border-brand-700 dark:border-brand-400 shadow-md shadow-brand-700/20'
+                              : 'bg-slate-100 dark:bg-[#2c2e36] text-slate-800 dark:text-[#F4F4F6] border-slate-300 dark:border-[#424550] hover:border-brand-700/60'
                           }`}
                         >
                           {size}
@@ -1045,7 +1045,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
                   <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-[#383a44] text-sm">
                     <span className="text-slate-600 dark:text-[#D1D5DB] font-medium">{t.public.totalLabel}</span>
-                    <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    <span className="font-black text-brand-700 dark:text-brand-300 tabular-nums">
                       {totalAmount.toLocaleString(dateLocale)} {displayCurrency}
                     </span>
                   </div>
@@ -1056,7 +1056,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-gradient-to-r from-red-600 via-red-500 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-sm sm:text-base uppercase tracking-wider shadow-xl shadow-red-600/30 border border-red-400/30 active:scale-[0.98] transition flex items-center justify-center gap-2 group cursor-pointer disabled:opacity-50"
+                className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-gradient-to-r from-brand-600 via-brand-700 to-brand-800 hover:from-brand-500 hover:to-brand-700 text-white font-black text-sm sm:text-base uppercase tracking-wider shadow-xl shadow-brand-800/30 border border-brand-500/30 active:scale-[0.98] transition flex items-center justify-center gap-2 group cursor-pointer disabled:opacity-50"
               >
                 {isSubmitting ? (
                   <span className="animate-pulse">{t.public.submitting}</span>
@@ -1075,7 +1075,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               {/* Delivery & Payment Guarantee Lines */}
               <div className="text-center space-y-2 pt-1.5">
                 <div className="flex items-center justify-center px-1">
-                  <div className="inline-flex items-center justify-center gap-2 max-w-full text-[13px] sm:text-base text-amber-700 dark:text-amber-300 font-semibold leading-snug">
+                  <div className="inline-flex items-center justify-center gap-2 max-w-full text-[13px] sm:text-base text-brand-700 dark:text-brand-300 font-semibold leading-snug">
                     <svg
                       viewBox="0 0 24 24"
                       fill="none"
@@ -1084,7 +1084,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       aria-hidden="true"
-                      className="w-[18px] h-[18px] text-amber-600 dark:text-amber-400 shrink-0"
+                      className="w-[18px] h-[18px] text-brand-700 dark:text-brand-400 shrink-0"
                     >
                       <path d="M3 6h11v10H3z" />
                       <path d="M14 9h4l3 3v4h-7V9z" />
@@ -1105,7 +1105,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const footerBlock = (
     <>
           {/* Footer Text (5x rapid tap opens secret admin login modal) */}
-          <footer className="mt-8 text-center text-xs text-slate-500 dark:text-zinc-400 border-t border-slate-200 dark:border-[#32343d] pt-5">
+          <footer className="mt-8 text-center text-xs text-slate-500 dark:text-zinc-400 border-t border-slate-200 dark:border-white/[0.08] pt-5">
             <p
               onClick={handleSecretClick}
               className="select-none py-2 px-3 inline-block cursor-default"
@@ -1123,14 +1123,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   <span aria-hidden="true">•</span>
                   <a
                     href="/partner?apply=1"
-                    className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
+                    className="text-brand-700 dark:text-brand-400 hover:underline font-semibold"
                   >
                     {t.public.becomePartnerLink}
                   </a>
                   <span aria-hidden="true">•</span>
                   <a
                     href="/vendor-apply"
-                    className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
+                    className="text-brand-700 dark:text-brand-400 hover:underline font-semibold"
                   >
                     {t.public.becomeVendorLink}
                   </a>
@@ -1174,11 +1174,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
   if (isCatalog) {
     return (
-      <div className="min-h-screen w-full bg-[#f8fafc] dark:bg-[#121215] text-slate-900 dark:text-[#F4F4F6] flex flex-col overflow-x-clip selection:bg-amber-500 selection:text-black">
+      <div className="min-h-screen w-full bg-[#F8F9FA] dark:bg-[#0F0F12] text-slate-900 dark:text-[#F4F4F6] flex flex-col overflow-x-clip selection:bg-brand-700 selection:text-white">
         <SiteHeader onVendorLogin={onVendorLogin} />
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-24 md:pb-8">
           <nav className="text-xs text-slate-500 dark:text-zinc-400 mb-3 flex items-center gap-1.5 min-w-0">
-            <a href="/" onClick={e => handleSpaLinkClick(e, '/')} className="hover:text-amber-600 shrink-0">
+            <a href="/" onClick={e => handleSpaLinkClick(e, '/')} className="hover:text-brand-700 shrink-0">
               {CATALOG_TEXT.home}
             </a>
             <span aria-hidden="true">/</span>
@@ -1198,7 +1198,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
           {/* Tabs: Recommended products / Description */}
           <section className="mt-8">
-            <div role="tablist" className="flex gap-1 border-b border-slate-200 dark:border-[#2e2f36]">
+            <div role="tablist" className="flex gap-1 border-b border-slate-200 dark:border-white/[0.07]">
               {([
                 ['recommended', CATALOG_TEXT.recommendedTab],
                 ['description', CATALOG_TEXT.descriptionTab],
@@ -1211,7 +1211,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   onClick={() => setCatalogTab(key)}
                   className={`px-4 py-2.5 -mb-px text-sm font-bold border-b-2 transition ${
                     catalogTab === key
-                      ? 'border-amber-500 text-slate-900 dark:text-white'
+                      ? 'border-brand-700 text-slate-900 dark:text-white'
                       : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
                   }`}
                 >
@@ -1235,14 +1235,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         {/* Optional promo extra: sticky mobile order bar (enabled per product in admin) */}
         {product.catalogPromoEnabled && (
           <div
-            className={`md:hidden fixed bottom-0 inset-x-0 z-40 p-3 bg-white/95 dark:bg-[#1c1c20]/95 backdrop-blur border-t border-slate-200 dark:border-[#2e2f36] transition-all duration-300 ${
+            className={`md:hidden fixed bottom-0 inset-x-0 z-40 p-3 bg-white/95 dark:bg-[#141418]/95 backdrop-blur border-t border-slate-200 dark:border-white/[0.07] transition-all duration-300 ${
               isOrderFormVisible ? 'opacity-0 translate-y-full pointer-events-none' : 'opacity-100 translate-y-0'
             }`}
           >
             <button
               type="button"
               onClick={scrollToOrderForm}
-              className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-white font-black text-sm uppercase tracking-wider flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-brand-600 to-brand-800 text-white font-black text-sm uppercase tracking-wider flex items-center justify-center gap-1.5"
             >
               <span className="truncate">{displayOrderBtn}</span>
               <ArrowRight className="w-4 h-4 shrink-0" />
@@ -1260,18 +1260,18 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     <div
       className={`${
         previewMode ? 'min-h-full' : 'min-h-screen'
-      } w-full bg-[#f8fafc] dark:bg-[#121215] text-slate-900 dark:text-[#F4F4F6] flex flex-col items-center justify-start relative overflow-x-clip selection:bg-amber-500 selection:text-black`}
+      } w-full bg-[#F8F9FA] dark:bg-[#0F0F12] text-slate-900 dark:text-[#F4F4F6] flex flex-col items-center justify-start relative overflow-x-clip selection:bg-brand-700 selection:text-white`}
     >
       {/* Soft ambient depth */}
       <div className={`${previewMode ? 'absolute' : 'fixed'} inset-0 pointer-events-none z-0 overflow-hidden`}>
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[500px] sm:w-[700px] h-[480px] sm:h-[650px] bg-amber-500/[0.06] dark:bg-amber-500/[0.04] rounded-full blur-[150px]" />
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[500px] sm:w-[700px] h-[480px] sm:h-[650px] bg-brand-700/[0.06] dark:bg-brand-500/[0.04] rounded-full blur-[150px]" />
         <div className="absolute bottom-1/4 left-1/3 w-[380px] sm:w-[500px] h-[380px] sm:h-[500px] bg-slate-400/[0.08] dark:bg-zinc-400/[0.04] rounded-full blur-[160px]" />
       </div>
 
       {/* 9:16 mobile-first centered container */}
       <main
-        className={`relative z-10 w-full max-w-[480px] bg-white dark:bg-[#1c1c20] ${
-          previewMode ? 'min-h-full pb-4' : 'sm:border-x border-slate-200 dark:border-[#2e2f36] shadow-2xl min-h-screen pb-8 sm:pb-10'
+        className={`relative z-10 w-full max-w-[480px] bg-white dark:bg-[#141418] ${
+          previewMode ? 'min-h-full pb-4' : 'sm:border-x border-slate-200 dark:border-white/[0.07] shadow-2xl min-h-screen pb-8 sm:pb-10'
         } flex flex-col`}
       >
         {headerBlock}

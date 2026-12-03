@@ -19,7 +19,7 @@ export const CATALOG_TEXT = {
   vendorTitle: 'Do‘kon egasi bo‘lish',
   vendorApply: 'Ariza qoldirish',
   vendorLogin: 'Do‘kon kabinetiga kirish',
-  buy: 'Sotib olish',
+  buy: 'Buyurtma berish',
   recommendedTab: 'Tavsiya etilgan',
   descriptionTab: 'Tavsif',
   noRecommended: 'Hozircha tavsiya etilgan mahsulotlar yo‘q.',

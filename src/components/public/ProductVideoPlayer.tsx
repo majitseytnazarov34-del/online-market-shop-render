@@ -664,7 +664,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             )}
 
             <div className="absolute inset-0 bg-black/40 group-hover:bg-black/30 transition-colors flex flex-col items-center justify-center gap-2.5 p-4">
-              <div className="w-16 h-16 rounded-full bg-amber-500 group-hover:bg-amber-400 text-black flex items-center justify-center shadow-2xl shadow-amber-500/40 transition-transform duration-200 group-hover:scale-110">
+              <div className="w-16 h-16 rounded-full bg-brand-700 group-hover:bg-brand-600 text-white flex items-center justify-center shadow-2xl shadow-brand-700/40 transition-transform duration-200 group-hover:scale-110">
                 <Play className="w-7 h-7 fill-black ml-1" />
               </div>
               <span className="px-3 py-1 rounded-full bg-black/75 backdrop-blur-md border border-zinc-700/80 text-[11px] font-bold text-white">
@@ -737,7 +737,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             aria-label={t.video.playAria}
             className="absolute inset-0 bg-black/40 hover:bg-black/30 transition-colors flex flex-col items-center justify-center gap-2.5 cursor-pointer group focus:outline-none"
           >
-            <div className="w-16 h-16 rounded-full bg-amber-500 group-hover:bg-amber-400 text-black flex items-center justify-center shadow-2xl shadow-amber-500/40 transition-transform duration-200 group-hover:scale-110">
+            <div className="w-16 h-16 rounded-full bg-brand-700 group-hover:bg-brand-600 text-white flex items-center justify-center shadow-2xl shadow-brand-700/40 transition-transform duration-200 group-hover:scale-110">
               <Play className="w-7 h-7 fill-black ml-1" />
             </div>
             <span className="px-3 py-1 rounded-full bg-black/75 backdrop-blur-md border border-zinc-700/80 text-[11px] font-bold text-white">
@@ -764,12 +764,12 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     >
       <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-[#32343d] bg-slate-50 dark:bg-[#1c1c20] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <Film className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+          <Film className="w-4 h-4 text-brand-700 dark:text-brand-400 shrink-0" />
           <span className="text-xs font-bold text-slate-900 dark:text-[#F4F4F6] uppercase tracking-wider truncate">
             {t.video.sectionTitle}
           </span>
         </div>
-        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30 shrink-0">
+        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-400 border border-brand-200 dark:border-brand-500/30 shrink-0">
           VIDEO
         </span>
       </div>

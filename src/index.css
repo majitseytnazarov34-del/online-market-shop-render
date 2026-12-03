@@ -1,19 +1,34 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Burgundy brand palette (storefront, catalog and target landings) */
+@theme {
+  --color-brand-50: #FDF2F5;
+  --color-brand-100: #FAE3EA;
+  --color-brand-200: #F3C2D1;
+  --color-brand-300: #E896AF;
+  --color-brand-400: #D96A8E;
+  --color-brand-500: #B03A62;
+  --color-brand-600: #8C2446;
+  --color-brand-700: #6D1A36;
+  --color-brand-800: #4A0E23;
+  --color-brand-900: #3A0A1B;
+  --color-brand-950: #2A121B;
+}
+
 @layer base {
   html,
   body {
     max-width: 100%;
     overflow-x: hidden;
-    background-color: #f8fafc;
+    background-color: #F8F9FA;
     color: #0f172a;
     -webkit-tap-highlight-color: transparent;
   }
 
   html.dark,
   html.dark body {
-    background-color: #121215;
+    background-color: #0F0F12;
     color: #f4f4f6;
   }
 

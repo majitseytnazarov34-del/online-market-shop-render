@@ -60,7 +60,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#1c1c20]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#2e2f36]">
+    <header className="sticky top-0 z-40 bg-white/90 dark:bg-[#0F0F12]/85 backdrop-blur-xl border-b border-slate-200/80 dark:border-white/[0.07]">
       <div className="max-w-6xl mx-auto px-4 py-2.5 flex items-center gap-2 sm:gap-4">
         <a href="/" onClick={e => handleSpaLinkClick(e, '/')} className="shrink-0 min-w-0 max-w-[40%] sm:max-w-none" aria-label={CATALOG_TEXT.home}>
           <BrandLogo />
@@ -88,7 +88,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
               placeholder={CATALOG_TEXT.searchPlaceholder}
               aria-label={CATALOG_TEXT.searchPlaceholder}
               data-testid="catalog-search"
-              className="w-full h-10 pl-9 pr-8 rounded-xl bg-slate-100 dark:bg-[#26262c] border border-transparent focus:border-amber-500 focus:bg-white dark:focus:bg-[#1c1c20] text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none transition [&::-webkit-search-cancel-button]:hidden"
+              className="w-full h-10 pl-9 pr-8 rounded-xl bg-slate-100 dark:bg-[#1A1A20] border border-transparent focus:border-brand-700 focus:bg-white dark:focus:bg-[#141418] text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none transition [&::-webkit-search-cancel-button]:hidden"
             />
             {q && (
               <button
@@ -103,7 +103,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
           </form>
 
           {showDropdown && (
-            <div className="absolute left-0 right-0 mt-1.5 rounded-xl bg-white dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] shadow-xl overflow-hidden z-50 max-h-[60vh] overflow-y-auto">
+            <div className="absolute left-0 right-0 mt-1.5 rounded-xl bg-white dark:bg-[#19191F] border border-slate-200 dark:border-white/[0.08] shadow-xl overflow-hidden z-50 max-h-[60vh] overflow-y-auto">
               {results.length === 0 ? (
                 <div className="px-4 py-3 text-sm text-slate-500 dark:text-zinc-400">{CATALOG_TEXT.searchNoResults}</div>
               ) : (
@@ -144,7 +144,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
             aria-expanded={cabinetOpen}
             aria-haspopup="menu"
             data-testid="cabinet-button"
-            className="h-10 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-slate-900 text-sm font-bold flex items-center gap-1.5 transition"
+            className="h-10 px-3 rounded-xl bg-brand-700 hover:bg-brand-800 dark:hover:bg-brand-600 text-white text-sm font-bold flex items-center gap-1.5 transition"
           >
             <UserCircle2 className="w-4 h-4" />
             <span className="hidden min-[400px]:inline">{CATALOG_TEXT.cabinet}</span>
@@ -153,10 +153,10 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
           {cabinetOpen && (
             <div
               role="menu"
-              className="absolute right-0 mt-1.5 w-60 rounded-xl bg-white dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] shadow-xl p-1.5 z-50"
+              className="absolute right-0 mt-1.5 w-60 rounded-xl bg-white dark:bg-[#19191F] border border-slate-200 dark:border-white/[0.08] shadow-xl p-1.5 z-50"
             >
               <a role="menuitem" href={PARTNER_LOGIN_PATH} className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#2a2a31]">
-                <Handshake className="w-4 h-4 text-amber-600" /> {CATALOG_TEXT.cpaLogin}
+                <Handshake className="w-4 h-4 text-brand-700" /> {CATALOG_TEXT.cpaLogin}
               </a>
               {onVendorLogin && (
                 <button
@@ -168,7 +168,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#2a2a31] text-left"
                 >
-                  <Store className="w-4 h-4 text-amber-600" /> {CATALOG_TEXT.vendorLogin}
+                  <Store className="w-4 h-4 text-brand-700" /> {CATALOG_TEXT.vendorLogin}
                 </button>
               )}
             </div>

@@ -122,18 +122,18 @@ export const VendorApplyPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-[#121215] text-slate-900 dark:text-zinc-100 flex flex-col justify-between p-4 sm:p-6">
+    <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0F0F12] text-slate-900 dark:text-zinc-100 flex flex-col justify-between p-4 sm:p-6">
       {/* Top Header */}
       <header className="flex items-center justify-between gap-3 max-w-3xl w-full mx-auto">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-amber-500 flex items-center justify-center text-black font-black shadow-lg shadow-amber-500/20 shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-brand-700 flex items-center justify-center text-white font-black shadow-lg shadow-brand-700/20 shrink-0">
             <Store className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <span className="text-sm font-black tracking-tight text-slate-900 dark:text-white block leading-none truncate">
               {brandName}
             </span>
-            <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold truncate block mt-0.5">
+            <span className="text-[11px] text-brand-700 dark:text-brand-400 font-semibold truncate block mt-0.5">
               {t.vendors.publicApplySubtitle}
             </span>
           </div>
@@ -142,7 +142,7 @@ export const VendorApplyPage: React.FC = () => {
         <div className="flex items-center gap-1.5 shrink-0">
           <a
             href="/"
-            className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] text-[11px] font-bold text-slate-700 dark:text-zinc-200 hover:border-amber-500/60 inline-flex items-center gap-1 transition"
+            className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] text-[11px] font-bold text-slate-700 dark:text-zinc-200 hover:border-brand-700/60 inline-flex items-center gap-1 transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{t.vendors.publicApplyBackShopBtn}</span>
@@ -161,7 +161,7 @@ export const VendorApplyPage: React.FC = () => {
             </div>
 
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-xs font-bold text-amber-700 dark:text-amber-300">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-brand-50 dark:bg-brand-500/15 border border-brand-200 dark:border-brand-500/30 text-xs font-bold text-brand-700 dark:text-brand-300">
                 <Clock className="w-3.5 h-3.5" />
                 <span>{t.vendors.publicApplySuccessBadge}</span>
               </div>
@@ -180,7 +180,7 @@ export const VendorApplyPage: React.FC = () => {
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500 dark:text-zinc-400">{t.vendors.applyPhoneLabel.replace(' *', '')}:</span>
-                <span className="font-mono text-amber-700 dark:text-amber-300">{submittedVendor.phone}</span>
+                <span className="font-mono text-brand-700 dark:text-brand-300">{submittedVendor.phone}</span>
               </div>
               {submittedVendor.telegram && (
                 <div className="flex justify-between gap-2">
@@ -209,7 +209,7 @@ export const VendorApplyPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-2 max-w-md mx-auto">
               <a
                 href="/"
-                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs inline-flex items-center justify-center gap-1.5"
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-600 text-white font-black text-xs inline-flex items-center justify-center gap-1.5"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>{t.vendors.publicApplyBackShopBtn}</span>
@@ -227,7 +227,7 @@ export const VendorApplyPage: React.FC = () => {
           <>
             <div className="mb-5">
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
-                <Store className="w-6 h-6 text-amber-500 shrink-0" />
+                <Store className="w-6 h-6 text-brand-700 shrink-0" />
                 <span>{t.vendors.publicApplyTitle}</span>
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 mt-1.5 leading-relaxed">
@@ -246,7 +246,7 @@ export const VendorApplyPage: React.FC = () => {
               {/* 1. Ism * */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5 flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <User className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400" />
                   <span>{t.vendors.applyNameLabel}</span>
                 </label>
                 <input
@@ -255,7 +255,7 @@ export const VendorApplyPage: React.FC = () => {
                   value={ownerFullName}
                   onChange={e => setOwnerFullName(e.target.value)}
                   placeholder={t.vendors.applyNamePlaceholder}
-                  className="w-full min-h-[44px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-brand-700"
                 />
               </div>
 
@@ -263,7 +263,7 @@ export const VendorApplyPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5 flex items-center gap-1.5">
-                    <Phone className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <Phone className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400" />
                     <span>{t.vendors.applyPhoneLabel}</span>
                   </label>
                   <input
@@ -272,13 +272,13 @@ export const VendorApplyPage: React.FC = () => {
                     value={phone}
                     onChange={e => setPhone(formatUzbekPhoneInput(e.target.value))}
                     placeholder={t.vendors.phonePlaceholder}
-                    className="w-full min-h-[44px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="w-full min-h-[44px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:border-brand-700"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5 flex items-center gap-1.5">
-                    <Send className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <Send className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400" />
                     <span>{t.vendors.applyTelegramLabel}</span>
                   </label>
                   <input
@@ -287,7 +287,7 @@ export const VendorApplyPage: React.FC = () => {
                     value={telegram}
                     onChange={e => setTelegram(e.target.value)}
                     placeholder={t.vendors.applyTelegramPlaceholder}
-                    className="w-full min-h-[44px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="w-full min-h-[44px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-brand-700"
                   />
                 </div>
               </div>
@@ -295,7 +295,7 @@ export const VendorApplyPage: React.FC = () => {
               {/* 4. Mahsulot nomlari yoki havolalari * */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5 flex items-center gap-1.5">
-                  <Package className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <Package className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400" />
                   <span>{t.vendors.applyProductsLabel}</span>
                 </label>
                 <textarea
@@ -304,14 +304,14 @@ export const VendorApplyPage: React.FC = () => {
                   value={productNotes}
                   onChange={e => setProductNotes(e.target.value)}
                   placeholder={t.vendors.applyProductsPlaceholder}
-                  className="w-full bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  className="w-full bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-brand-700"
                 />
               </div>
 
               {/* 5. Marketplace yoki CPA’da tajribangiz bormi? (ixtiyoriy) */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5 flex items-center gap-1.5">
-                  <Briefcase className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <Briefcase className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400" />
                   <span>{t.vendors.applyExperienceLabel}</span>
                 </label>
                 <input
@@ -319,14 +319,14 @@ export const VendorApplyPage: React.FC = () => {
                   value={marketplaceExperience}
                   onChange={e => setMarketplaceExperience(e.target.value)}
                   placeholder={t.vendors.applyExperiencePlaceholder}
-                  className="w-full min-h-[44px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-brand-700"
                 />
               </div>
 
               {/* 6. Oborotingiz qancha yoki qancha pul bilan boshlamoqchisiz? (ixtiyoriy, UZS) */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5 flex items-center gap-1.5">
-                  <Banknote className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <Banknote className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400" />
                   <span>{t.vendors.applyCapitalLabel}</span>
                 </label>
                 <div className="relative">
@@ -335,9 +335,9 @@ export const VendorApplyPage: React.FC = () => {
                     value={startingCapital}
                     onChange={e => setStartingCapital(e.target.value)}
                     placeholder={t.vendors.applyCapitalPlaceholder}
-                    className="w-full min-h-[44px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl pl-3.5 pr-14 py-2.5 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="w-full min-h-[44px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl pl-3.5 pr-14 py-2.5 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:border-brand-700"
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-black text-amber-700 dark:text-amber-400 bg-amber-500/15 px-2 py-0.5 rounded-md pointer-events-none">
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-black text-brand-700 dark:text-brand-400 bg-brand-700/15 px-2 py-0.5 rounded-md pointer-events-none">
                     {t.vendors.applyCapitalUnit}
                   </span>
                 </div>
@@ -348,14 +348,14 @@ export const VendorApplyPage: React.FC = () => {
               </p>
 
               {/* Terms Checkbox */}
-              <label className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 cursor-pointer select-none">
+              <label className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-brand-50/70 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/30 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={agreedToTerms}
                   onChange={e => setAgreedToTerms(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 accent-amber-500 rounded shrink-0"
+                  className="mt-0.5 w-4 h-4 accent-brand-700 rounded shrink-0"
                 />
-                <span className="text-xs text-slate-700 dark:text-amber-100 leading-snug font-medium">
+                <span className="text-xs text-slate-700 dark:text-brand-100 leading-snug font-medium">
                   {t.vendors.publicApplyTermsLabel}
                 </span>
               </label>
@@ -363,7 +363,7 @@ export const VendorApplyPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full min-h-[48px] rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs sm:text-sm tracking-wide shadow-lg shadow-amber-500/20 transition disabled:opacity-60 cursor-pointer"
+                className="w-full min-h-[48px] rounded-2xl bg-brand-700 hover:bg-brand-600 text-white font-black text-xs sm:text-sm tracking-wide shadow-lg shadow-brand-700/20 transition disabled:opacity-60 cursor-pointer"
               >
                 {isSubmitting ? t.common.saving : t.vendors.publicApplySubmitBtn}
               </button>
@@ -373,7 +373,7 @@ export const VendorApplyPage: React.FC = () => {
               <span>{t.vendors.publicApplyPartnerPrompt} </span>
               <a
                 href="/partner?apply=1"
-                className="font-bold text-amber-600 dark:text-amber-400 hover:underline"
+                className="font-bold text-brand-700 dark:text-brand-400 hover:underline"
               >
                 {t.vendors.publicApplyPartnerCta}
               </a>
