@@ -1,3 +1,4 @@
+import { kaaSourceKey, translateUzToKaa } from './kaaTranslator.ts';
 /**
  * Landing language of a SITE OWNER stream ("Sayt egasi oqimlari").
  * Karakalpak ('kaa') is used ONLY on owner-stream target landings (/promo/:slug opened from an
@@ -39,4 +40,19 @@ export function formatKarakalpakstanRegion(district: string): string {
 
 export function isKarakalpakstanDistrict(value: unknown): boolean {
   return typeof value === 'string' && KARAKALPAKSTAN_DISTRICTS.includes(value);
+}
+
+/**
+ * Karakalpak product texts for an owner-stream landing: the stored (possibly admin-edited) translation
+ * while the Uzbek product text is unchanged, otherwise a fresh automatic translation.
+ */
+export function resolveKaaProductTexts(
+  stream: { kaaTitle?: string | null; kaaDescription?: string | null; kaaSourceKey?: string | null },
+  product: { title?: string | null; description?: string | null }
+): { title: string; description: string } {
+  const key = kaaSourceKey(product.title, product.description);
+  if (stream.kaaSourceKey === key && (stream.kaaTitle || '').trim()) {
+    return { title: stream.kaaTitle!.trim(), description: (stream.kaaDescription || '').trim() };
+  }
+  return { title: translateUzToKaa(product.title), description: translateUzToKaa(product.description) };
 }

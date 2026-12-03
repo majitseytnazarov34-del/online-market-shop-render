@@ -354,6 +354,9 @@ export interface OwnerStream {
   ctaButtonText: string;
   /** Buyer-facing landing language: 'uz' (default) or 'kaa' (Qaraqalpaqsha) */
   landingLanguage?: 'uz' | 'kaa';
+  kaaTitle?: string | null;
+  kaaDescription?: string | null;
+  kaaSourceKey?: string | null;
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;

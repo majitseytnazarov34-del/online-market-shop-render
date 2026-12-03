@@ -909,9 +909,6 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                         : 'border-slate-300 dark:border-[#383a44] focus:border-brand-700 focus:ring-brand-700'
                     }`}
                   />
-                  <p className="text-sm text-slate-600 dark:text-[#D1D5DB] mt-1.5 leading-snug">
-                    {t.public.phoneHint}
-                  </p>
                 </div>
               )}
 
@@ -1010,6 +1007,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
               {/* Quantity Stepper (only when allowQuantitySelection is enabled) */}
               {showQtySelector && (
+                <div>
+                <p data-testid="quantity-prompt" className="text-sm font-semibold text-slate-700 dark:text-[#E5E7EB] mb-1.5 leading-snug">
+                  {t.public.quantityPrompt}
+                </p>
                 <div className="p-3 rounded-2xl bg-white dark:bg-[#282930]/75 border border-slate-200 dark:border-[#383a44] space-y-2.5">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide">
@@ -1049,6 +1050,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       {totalAmount.toLocaleString(dateLocale)} {displayCurrency}
                     </span>
                   </div>
+                </div>
                 </div>
               )}
 

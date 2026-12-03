@@ -28,6 +28,8 @@ import {
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import { normalizeLandingLanguage, type LandingLanguage } from '../../../lib/landingLanguage.ts';
 import { LandingLanguageFlag } from '../../common/LandingLanguageFlag.tsx';
+import { kaaSourceKey, translateUzToKaa } from '../../../lib/kaaTranslator.ts';
+import { kaaLanding } from '../../../i18n/landing/kaa.ts';
 
 const SOCIAL_PRESETS: Array<{
   name: string;
@@ -87,6 +89,10 @@ export const OwnerStreamsView: React.FC = () => {
   const [formSocialUrl, setFormSocialUrl] = useState('');
   const [formCtaText, setFormCtaText] = useState('');
   const [formLandingLanguage, setFormLandingLanguage] = useState<LandingLanguage>('uz');
+  // Karakalpak product texts (auto-translated, editable); "dirty" keeps the admin's edits
+  const [formKaaTitle, setFormKaaTitle] = useState('');
+  const [formKaaDescription, setFormKaaDescription] = useState('');
+  const [kaaTextsDirty, setKaaTextsDirty] = useState(false);
   const [formUtmSource, setFormUtmSource] = useState('');
   const [formUtmMedium, setFormUtmMedium] = useState('');
   const [formUtmCampaign, setFormUtmCampaign] = useState('');
@@ -146,6 +152,9 @@ export const OwnerStreamsView: React.FC = () => {
     setFormSocialUrl('https://t.me/');
     setFormCtaText(getPresetCta(SOCIAL_PRESETS[0], 'uz'));
     setFormLandingLanguage('uz');
+    setFormKaaTitle('');
+    setFormKaaDescription('');
+    setKaaTextsDirty(false);
     setFormUtmSource('');
     setFormUtmMedium('');
     setFormUtmCampaign('');
@@ -162,6 +171,15 @@ export const OwnerStreamsView: React.FC = () => {
     setFormSocialUrl(stream.socialUrl);
     setFormCtaText(stream.ctaButtonText);
     setFormLandingLanguage(normalizeLandingLanguage(stream.landingLanguage));
+    {
+      // Keep the saved (possibly edited) translation while the product text is unchanged
+      const prod = products.find(p => p.id === stream.productId);
+      const stored =
+        prod && (stream.kaaTitle || '').trim() && stream.kaaSourceKey === kaaSourceKey(prod.title, prod.description);
+      setFormKaaTitle(stored ? stream.kaaTitle || '' : '');
+      setFormKaaDescription(stored ? stream.kaaDescription || '' : '');
+      setKaaTextsDirty(Boolean(stored));
+    }
     setFormUtmSource(stream.utmSource || '');
     setFormUtmMedium(stream.utmMedium || '');
     setFormUtmCampaign(stream.utmCampaign || '');
@@ -196,6 +214,7 @@ export const OwnerStreamsView: React.FC = () => {
         socialUrl: safeUrl,
         ctaButtonText: formCtaText.trim(),
         landingLanguage: formLandingLanguage,
+        ...(formLandingLanguage === 'kaa' ? { kaaTitle: formKaaTitle.trim(), kaaDescription: formKaaDescription.trim() } : {}),
         utmSource: formUtmSource.trim() || null,
         utmMedium: formUtmMedium.trim() || null,
         utmCampaign: formUtmCampaign.trim() || null,
@@ -258,6 +277,23 @@ export const OwnerStreamsView: React.FC = () => {
     () => products.find(p => String(p.id) === String(formProductId)) || products[0] || null,
     [products, formProductId]
   );
+
+  // Auto-translate the selected product into Karakalpak until the admin edits the text
+  useEffect(() => {
+    if (!isModalOpen || formLandingLanguage !== 'kaa' || kaaTextsDirty || !selectedPreviewProduct) return;
+    setFormKaaTitle(translateUzToKaa(selectedPreviewProduct.title));
+    setFormKaaDescription(translateUzToKaa(selectedPreviewProduct.description));
+  }, [isModalOpen, formLandingLanguage, kaaTextsDirty, selectedPreviewProduct]);
+
+  const retranslateKaaTexts = () => {
+    if (!selectedPreviewProduct) return;
+    setFormKaaTitle(translateUzToKaa(selectedPreviewProduct.title));
+    setFormKaaDescription(translateUzToKaa(selectedPreviewProduct.description));
+    setKaaTextsDirty(false);
+  };
+
+  // Live confirmation preview follows the landing language of the stream
+  const previewTexts = formLandingLanguage === 'kaa' ? kaaLanding : t;
 
   const liveUrlEvaluation = useMemo(() => evaluateOwnerStreamUrlStatus(formSocialUrl), [formSocialUrl]);
 
@@ -627,7 +663,10 @@ export const OwnerStreamsView: React.FC = () => {
                       <select
                         required
                         value={formProductId}
-                        onChange={e => setFormProductId(e.target.value)}
+                        onChange={e => {
+                          setFormProductId(e.target.value);
+                          setKaaTextsDirty(false);
+                        }}
                         className="w-full min-h-[42px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                       >
                         {products.map(p => (
@@ -689,6 +728,50 @@ export const OwnerStreamsView: React.FC = () => {
                     </div>
                     <p className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">{t.ownerStreams.landingLanguageHint}</p>
                   </div>
+
+                  {formLandingLanguage === 'kaa' && (
+                    <div data-testid="kaa-texts" className="rounded-xl border border-amber-300/70 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/5 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-zinc-200">
+                          <LandingLanguageFlag language="kaa" size={10} />
+                          {t.ownerStreams.kaaTextsTitle}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={retranslateKaaTexts}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white hover:bg-slate-50 dark:bg-[#141417] dark:hover:bg-[#1f1f24] border border-slate-300 dark:border-[#32343d] text-slate-700 dark:text-zinc-300 cursor-pointer"
+                        >
+                          {t.ownerStreams.kaaRetranslateBtn}
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">{t.ownerStreams.kaaTextsHint}</p>
+                      <label className="block">
+                        <span className="block text-[11px] font-bold text-slate-600 dark:text-zinc-400 mb-1">{t.ownerStreams.kaaTitleLabel}</span>
+                        <input
+                          type="text"
+                          value={formKaaTitle}
+                          maxLength={300}
+                          onChange={e => {
+                            setFormKaaTitle(e.target.value);
+                            setKaaTextsDirty(true);
+                          }}
+                          className="w-full min-h-[40px] bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="block text-[11px] font-bold text-slate-600 dark:text-zinc-400 mb-1">{t.ownerStreams.kaaDescriptionLabel}</span>
+                        <textarea
+                          value={formKaaDescription}
+                          rows={7}
+                          onChange={e => {
+                            setFormKaaDescription(e.target.value);
+                            setKaaTextsDirty(true);
+                          }}
+                          className="w-full bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white leading-relaxed focus:outline-none focus:border-amber-500"
+                        />
+                      </label>
+                    </div>
+                  )}
 
                   {/* Social Presets */}
                   <div>
@@ -970,28 +1053,28 @@ export const OwnerStreamsView: React.FC = () => {
                         <CheckCircle2 className="w-5 h-5" />
                       </div>
                       <h4 className="text-sm font-extrabold text-slate-900 dark:text-white leading-tight">
-                        {t.successModal.title}
+                        {previewTexts.successModal.title}
                       </h4>
                       <div className="bg-emerald-50 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-700/50 rounded-xl p-2 text-[11px] text-emerald-800 dark:text-emerald-200 flex items-start gap-1.5 text-left leading-snug">
                         <PhoneCall className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span>{t.successModal.operatorNote}</span>
+                        <span>{previewTexts.successModal.operatorNote}</span>
                       </div>
 
                       {liveSuccessActions.showOwnerStreamCta && liveSuccessActions.safeSocialUrl ? (
                         <>
-                          <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/35 rounded-xl p-2 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-1.5 text-left leading-snug">
-                            <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                          <div className="bg-brand-50 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/35 rounded-xl p-2 text-[11px] text-brand-900 dark:text-brand-200 flex items-start gap-1.5 text-left leading-snug">
+                            <Sparkles className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400 shrink-0 mt-0.5" />
                             <span>
-                              {t.successModal.ownerStreamExtraPrefix}
+                              {previewTexts.successModal.ownerStreamExtraPrefix}
                               <strong>{formSocialName.trim() || '...'}</strong>
-                              {t.successModal.ownerStreamExtraSuffix}
+                              {previewTexts.successModal.ownerStreamExtraSuffix}
                             </span>
                           </div>
                           <a
                             href={liveSuccessActions.safeSocialUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-xs flex items-center justify-center gap-1.5 transition"
+                            className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-brand-600 to-brand-800 hover:from-brand-500 hover:to-brand-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition"
                           >
                             <span className="truncate">{formCtaText.trim() || '...'}</span>
                             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
@@ -1001,8 +1084,8 @@ export const OwnerStreamsView: React.FC = () => {
                           </p>
                         </>
                       ) : (
-                        <div className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-black font-extrabold text-xs opacity-70">
-                          {t.successModal.confirmButton}
+                        <div className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-brand-600 to-brand-800 text-white font-extrabold text-xs opacity-70">
+                          {previewTexts.successModal.confirmButton}
                         </div>
                       )}
                     </div>

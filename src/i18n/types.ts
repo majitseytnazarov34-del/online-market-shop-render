@@ -70,6 +70,7 @@ export interface TranslationDictionary {
     sizeLabel: string;
     errSizeRequired: string;
     quantityLabel: string;
+    quantityPrompt: string;
     unitLabel: string;
     totalLabel: string;
     regionLabel: string;
@@ -1351,6 +1352,11 @@ export interface TranslationDictionary {
     landingLanguageHint: string;
     landingLanguageUz: string;
     landingLanguageKaa: string;
+    kaaTextsTitle: string;
+    kaaTextsHint: string;
+    kaaTitleLabel: string;
+    kaaDescriptionLabel: string;
+    kaaRetranslateBtn: string;
     clicksLabel: string;
     leadsLabel: string;
     copyLinkBtn: string;

@@ -94,7 +94,10 @@ export async function ensureSchemaExtensions(): Promise<void> {
     `);
     await pool.query(`
       ALTER TABLE owner_streams
-        ADD COLUMN IF NOT EXISTS landing_language text NOT NULL DEFAULT 'uz';
+        ADD COLUMN IF NOT EXISTS landing_language text NOT NULL DEFAULT 'uz',
+        ADD COLUMN IF NOT EXISTS kaa_title text,
+        ADD COLUMN IF NOT EXISTS kaa_description text,
+        ADD COLUMN IF NOT EXISTS kaa_source_key text;
     `);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS site_settings (

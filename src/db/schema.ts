@@ -399,6 +399,11 @@ export const ownerStreams = pgTable('owner_streams', {
   ctaButtonText: text('cta_button_text').notNull(),
   /** Target landing language for this owner stream: 'uz' (default) or 'kaa' (Qaraqalpaqsha) */
   landingLanguage: text('landing_language').notNull().default('uz'),
+  /** Karakalpak product title/description for 'kaa' landings (auto-translated, editable by admin) */
+  kaaTitle: text('kaa_title'),
+  kaaDescription: text('kaa_description'),
+  /** Fingerprint of the Uzbek product text the stored translation was made from */
+  kaaSourceKey: text('kaa_source_key'),
   utmSource: text('utm_source'),
   utmMedium: text('utm_medium'),
   utmCampaign: text('utm_campaign'),

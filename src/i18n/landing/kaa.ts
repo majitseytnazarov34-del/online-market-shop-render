@@ -51,6 +51,7 @@ const kaaOverrides: DeepPartial<TranslationDictionary> = {
     sizeLabel: 'Ólshemdi tańlań',
     errSizeRequired: 'Iltimas, ónim ólshemin tańlań.',
     quantityLabel: 'Sanı',
+    quantityPrompt: 'Neshewin almaqshısız, belgileń:',
     unitLabel: 'dana',
     totalLabel: 'Jámi summa:',
     regionLabel: 'Qala / Rayon',

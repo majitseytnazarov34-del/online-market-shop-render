@@ -27,7 +27,9 @@ import {
   KARAKALPAKSTAN_DISTRICTS,
   formatKarakalpakstanRegion,
   normalizeLandingLanguage,
+  resolveKaaProductTexts,
 } from '../../lib/landingLanguage.ts';
+import { kaaSourceKey, translateUzToKaa } from '../../lib/kaaTranslator.ts';
 import { kaaLanding, translateServerErrorToKaa, translateStandardLineToKaa } from '../../i18n/landing/kaa.ts';
 import { eq, desc, and } from 'drizzle-orm';
 import {
@@ -2602,6 +2604,39 @@ async function runTests() {
           translateStandardLineToKaa('Maxsus matn') === 'Maxsus matn' &&
           translateServerErrorToKaa('Mahsulot topilmadi.') === 'Ónim tabılmadı.',
         'Test 71: owner streams store landing_language (default uz); Qaraqalpaqsha texts, 17 districts and "Qoraqalpog‘iston — ..." region format'
+      );
+    }
+
+    // 72. Automatic Uzbek → Karakalpak product text translation for 'kaa' owner-stream landings
+    {
+      const uzDesc =
+        'Farzandingiz qayerda ekanini bilish va u bilan bog‘lanish uchun qulay 4G GPS aqlli soat.\n\nAsosiy afzalliklari:\n• Ikki tomonlama qo‘ng‘iroq va ovozli xabarlar\n\nYetkazib berish O‘zbekiston bo‘ylab. To‘lov mahsulotni qo‘lingizga olgach.';
+      const kaaDesc = translateUzToKaa(uzDesc);
+      const key = kaaSourceKey('Bolalar uchun soat', uzDesc);
+      const stored = resolveKaaProductTexts(
+        { kaaTitle: 'Balalar ushın saat (redakciya)', kaaDescription: 'Qolda dúzetilgen', kaaSourceKey: key },
+        { title: 'Bolalar uchun soat', description: uzDesc }
+      );
+      const stale = resolveKaaProductTexts(
+        { kaaTitle: 'Eski', kaaDescription: 'Eski', kaaSourceKey: key },
+        { title: 'Bolalar uchun yangi soat', description: uzDesc }
+      );
+      assert(
+        kaaDesc.includes('Tiykarǵı abzallıqları:') &&
+          kaaDesc.includes('Perzentińiz qay jerde ekenin biliw') &&
+          kaaDesc.includes('Eki tárepleme qońıraw hám dawıslı xabarlar') &&
+          kaaDesc.includes('Jetkerip beriw Ózbekstan boyınsha. Tólem ónimdi qolıńızǵa alǵannan keyin.') &&
+          kaaDesc.includes('4G GPS') &&
+          kaaDesc.split('\n').length === uzDesc.split('\n').length &&
+          !/(uchun|bilan|mahsulot|yetkazib|afzallik)/i.test(kaaDesc) &&
+          translateUzToKaa('Bolalar uchun GPS Smart Watch 4G') === 'Balalar ushın GPS Smart Watch 4G' &&
+          translateUzToKaa('AirSound Pro Max') === 'AirSound Pro Max' &&
+          stored.title === 'Balalar ushın saat (redakciya)' &&
+          stored.description === 'Qolda dúzetilgen' &&
+          stale.title === 'Balalar ushın jańa saat' &&
+          kaaLanding.public.quantityPrompt === 'Neshewin almaqshısız, belgileń:' &&
+          uz.public.quantityPrompt === 'Nechtasini olmoqchisiz, belgilang:',
+        'Test 72: product title/description auto-translated to Karakalpak; admin edits kept until the Uzbek text changes; quantity prompt texts'
       );
     }
 

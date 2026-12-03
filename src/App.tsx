@@ -214,7 +214,7 @@ export default function App() {
           }
         }
 
-        const product = result.product || null;
+        let product = result.product || null;
         // Admin preview skips the server-side page checks: still open the page that matches the product type
         if (product && preview) finalView = storefrontViewForType(product.productType);
         if (product) {
@@ -236,6 +236,10 @@ export default function App() {
             );
             if (streamRes.product?.id === product.id) {
               slugLanguage = normalizeLandingLanguage(streamRes.landingLanguage);
+              if (slugLanguage === 'kaa') {
+                // Karakalpak landing: translated product name and description from the stream
+                product = { ...product, title: streamRes.product.title, description: streamRes.product.description };
+              }
             }
           } catch {
             slugLanguage = 'uz';

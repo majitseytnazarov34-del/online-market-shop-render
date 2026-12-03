@@ -4,6 +4,7 @@ import { db } from '../../db/index.ts';
 import { affiliateStreams, leads, ownerStreams, products } from '../../db/schema.ts';
 import { desc, eq } from 'drizzle-orm';
 import { normalizeLandingLanguage } from '../../lib/landingLanguage.ts';
+import { kaaSourceKey, translateUzToKaa } from '../../lib/kaaTranslator.ts';
 import { AuthRequest, requireAuth, requirePermission } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import { sanitizeHttpUrl } from '../../lib/leadValidation.ts';
@@ -18,6 +19,20 @@ router.use(requireAuth, (req: AuthRequest, res, next) => {
   }
   next();
 });
+
+/**
+ * Karakalpak product texts stored with a 'kaa' stream: the admin's (edited) text when sent,
+ * otherwise an automatic translation of the product's Uzbek title/description.
+ */
+function buildKaaTexts(body: any, product: { title: string; description: string }) {
+  const sentTitle = typeof body?.kaaTitle === 'string' ? body.kaaTitle.trim().slice(0, 300) : '';
+  const sentDesc = typeof body?.kaaDescription === 'string' ? body.kaaDescription.trim().slice(0, 20000) : '';
+  return {
+    kaaTitle: sentTitle || translateUzToKaa(product.title),
+    kaaDescription: sentDesc || translateUzToKaa(product.description),
+    kaaSourceKey: kaaSourceKey(product.title, product.description),
+  };
+}
 
 async function generateUniqueOwnerStreamCode(): Promise<string> {
   for (let i = 0; i < 8; i++) {
@@ -126,6 +141,8 @@ router.post('/', requirePermission('products.create'), async (req: AuthRequest, 
     }
 
     const streamCode = await generateUniqueOwnerStreamCode();
+    const createLanguage = normalizeLandingLanguage(req.body?.landingLanguage);
+    const kaaTexts = createLanguage === 'kaa' ? buildKaaTexts(req.body, prodRows[0]) : {};
 
     const [created] = await db
       .insert(ownerStreams)
@@ -138,7 +155,8 @@ router.post('/', requirePermission('products.create'), async (req: AuthRequest, 
         socialNetworkName,
         socialUrl: safeSocialUrl,
         ctaButtonText,
-        landingLanguage: normalizeLandingLanguage(req.body?.landingLanguage),
+        landingLanguage: createLanguage,
+        ...kaaTexts,
         utmSource,
         utmMedium,
         utmCampaign,
@@ -228,6 +246,12 @@ router.put('/:id', requirePermission('products.edit'), async (req: AuthRequest, 
       return res.status(404).json({ error: 'Tanlangan mahsulot topilmadi.' });
     }
 
+    const nextLanguage =
+      req.body?.landingLanguage !== undefined
+        ? normalizeLandingLanguage(req.body.landingLanguage)
+        : normalizeLandingLanguage(existingRows[0].landingLanguage);
+    const kaaTexts = nextLanguage === 'kaa' ? buildKaaTexts(req.body, prodRows[0]) : {};
+
     const [updated] = await db
       .update(ownerStreams)
       .set({
@@ -236,10 +260,8 @@ router.put('/:id', requirePermission('products.edit'), async (req: AuthRequest, 
         socialNetworkName,
         socialUrl: safeSocialUrl,
         ctaButtonText,
-        landingLanguage:
-          req.body?.landingLanguage !== undefined
-            ? normalizeLandingLanguage(req.body.landingLanguage)
-            : normalizeLandingLanguage(existingRows[0].landingLanguage),
+        landingLanguage: nextLanguage,
+        ...kaaTexts,
         utmSource,
         utmMedium,
         utmCampaign,
