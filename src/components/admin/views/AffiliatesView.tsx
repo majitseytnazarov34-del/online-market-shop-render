@@ -28,9 +28,11 @@ import {
 import { apiRequest } from '../../../lib/api.ts';
 import { suggestReferralCodeFromApplicant } from '../../../lib/affiliateCommission.ts';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
+import { useBrand } from '../../../brand/BrandContext.tsx';
 
 export const AffiliatesView: React.FC = () => {
   const { t, dateLocale } = useLanguage();
+  const { brandName } = useBrand();
 
   const [activeSubTab, setActiveSubTab] = useState<'partners' | 'applications' | 'payouts'>('partners');
   const [affiliates, setAffiliates] = useState<AffiliatePartner[]>([]);
@@ -416,7 +418,7 @@ export const AffiliatesView: React.FC = () => {
     if (!issuedCredentials) return;
     const portalUrl = `${window.location.origin}/partner`;
     const text = [
-      `Online Market Shop — CPA Hamkor Kabineti`,
+      `${brandName} — CPA Hamkor Kabineti`,
       `Kirish havolasi: ${portalUrl}`,
       `Login: ${issuedCredentials.username}`,
       `Vaqtinchalik parol: ${issuedCredentials.tempPassword}`,

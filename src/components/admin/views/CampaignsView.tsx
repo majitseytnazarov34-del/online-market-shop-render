@@ -21,6 +21,7 @@ import {
 import { AdCampaign, Product } from '../../../types/index.ts';
 import { apiRequest } from '../../../lib/api.ts';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
+import { promoUrl, displayPromoLabel } from '../../../lib/siteLinks.ts';
 
 type PlatformKey = 'facebook' | 'instagram' | 'audience_network' | 'whatsapp' | 'threads';
 type DeviceType = 'ALL' | 'MOBILE' | 'DESKTOP';
@@ -551,7 +552,7 @@ export const CampaignsView: React.FC = () => {
                     </td>
 
                     <td className="py-3 px-4 font-mono text-amber-700 dark:text-amber-300 text-[11px]">
-                      {camp.targetSubdomain}.market.uz
+                      {displayPromoLabel(camp.targetSubdomain)}
                     </td>
 
                     <td className="py-3 px-4">
@@ -668,7 +669,7 @@ export const CampaignsView: React.FC = () => {
                           <img src={p.mainImage} alt={p.title} className="w-12 h-12 rounded-xl object-cover bg-slate-100 dark:bg-[#141417] shrink-0" />
                           <div className="min-w-0">
                             <div className="font-bold text-sm text-slate-900 dark:text-white truncate">{p.title}</div>
-                            <div className="text-xs text-amber-700 dark:text-amber-400 font-mono truncate">{p.slug}.market.uz</div>
+                            <div className="text-xs text-amber-700 dark:text-amber-400 font-mono truncate">{displayPromoLabel(p.slug)}</div>
                           </div>
                         </div>
                         <div className="font-black text-emerald-600 dark:text-emerald-400 shrink-0 tabular-nums">
@@ -735,7 +736,7 @@ export const CampaignsView: React.FC = () => {
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d]">
                     <span className="text-xs text-slate-500 dark:text-zinc-400 block mb-1">{t.campaigns.step5Label}</span>
                     <span className="font-mono text-sm text-amber-700 dark:text-amber-400 font-bold break-all">
-                      https://{targetSubdomain}.market.uz
+                      {promoUrl(targetSubdomain || 'mahsulot')}
                     </span>
                   </div>
                 </div>
@@ -1171,7 +1172,7 @@ export const CampaignsView: React.FC = () => {
                     </div>
                     <div className="flex justify-between gap-3">
                       <span className="text-slate-500 dark:text-zinc-400 shrink-0">{t.campaigns.sumSubdomain}</span>
-                      <span className="font-mono text-amber-700 dark:text-amber-400 text-right break-all min-w-0">{targetSubdomain}.market.uz</span>
+                      <span className="font-mono text-amber-700 dark:text-amber-400 text-right break-all min-w-0">{displayPromoLabel(targetSubdomain)}</span>
                     </div>
                     <div className="flex justify-between gap-3">
                       <span className="text-slate-500 dark:text-zinc-400 shrink-0">{t.campaigns.sumBudget}</span>

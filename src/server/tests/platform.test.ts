@@ -35,7 +35,16 @@ import {
 } from '../auth.ts';
 import { MetaMarketingService, buildConversionsApiPayload } from '../metaService.ts';
 import { formatNewLeadTelegramMessage } from '../telegramService.ts';
-import { getSiteSettings, updateSiteSettings } from '../siteSettings.ts';
+import { getSiteSettings, updateSiteSettings, sanitizeLogoUrl } from '../siteSettings.ts';
+import { formatNewLeadTelegramMessage as formatTgForBrandTest } from '../telegramService.ts';
+import {
+  parseStorefrontPath,
+  catalogProductUrl,
+  promoUrl,
+  promoUrlWithParams,
+  displayPromoLabel,
+} from '../../lib/siteLinks.ts';
+import { searchCatalog } from '../../lib/catalogStore.ts';
 import {
   calculateDiscountPercent,
   parseProductSizes,
@@ -2376,15 +2385,114 @@ async function runTests() {
     // Test 66: Global site setting persists (default true), and existing products default to 'inherit'
     {
       const originalSettings = await getSiteSettings();
-      const disabled = await updateSiteSettings({ orderFormRegionEnabled: false });
-      const enabled = await updateSiteSettings({ orderFormRegionEnabled: true });
+      const disabledRes = await updateSiteSettings({ orderFormRegionEnabled: false });
+      const enabledRes = await updateSiteSettings({ orderFormRegionEnabled: true });
       await updateSiteSettings({ orderFormRegionEnabled: originalSettings.orderFormRegionEnabled });
+      const disabled = 'settings' in disabledRes ? disabledRes.settings : { orderFormRegionEnabled: null };
+      const enabled = 'settings' in enabledRes ? enabledRes.settings : { orderFormRegionEnabled: null };
       const anyProduct = (await db.select().from(products).limit(1))[0];
       assert(
         disabled.orderFormRegionEnabled === false &&
           enabled.orderFormRegionEnabled === true &&
           (!anyProduct || ['inherit', 'show', 'hide'].includes(anyProduct.regionFieldMode)),
         'Test 66: site_settings order_form_region_enabled persists and products.region_field_mode has a safe default'
+      );
+    }
+
+    // Test 67: Storefront routes + origin-based links (no hardcoded domains)
+    {
+      const home = parseStorefrontPath('/');
+      const cat = parseStorefrontPath('/shop/product/smart-soat');
+      const promo = parseStorefrontPath('/promo/smart-soat/');
+      const legacy = parseStorefrontPath('/p/smart-soat');
+      const unknown = parseStorefrontPath('/something');
+      const origin = 'https://my-shop.example';
+      assert(
+        home.view === 'home' && home.slug === null &&
+          cat.view === 'catalog' && cat.slug === 'smart-soat' &&
+          promo.view === 'promo' && promo.slug === 'smart-soat' &&
+          legacy.view === 'promo' && legacy.slug === 'smart-soat' &&
+          unknown.view === null &&
+          catalogProductUrl('smart-soat', origin) === 'https://my-shop.example/shop/product/smart-soat' &&
+          promoUrl('smart-soat', origin) === 'https://my-shop.example/promo/smart-soat' &&
+          promoUrlWithParams('a b', { stream: 'STR1', ref: '' }, origin) === 'https://my-shop.example/promo/a%20b?stream=STR1' &&
+          displayPromoLabel('x', origin) === 'my-shop.example/promo/x',
+        'Test 67: /, /shop/product/:slug, /promo/:slug and legacy /p/:slug parse correctly; links are built from the current origin'
+      );
+    }
+
+    // Test 68: Brand settings validate, persist and fall back to defaults
+    {
+      const original = await getSiteSettings();
+      const tooShort = await updateSiteSettings({ brandName: 'A' });
+      const badLogo = await updateSiteSettings({ logoUrl: 'javascript:alert(1)' });
+      const saved = await updateSiteSettings({
+        brandName: '  Mening Do‘konim  ',
+        logoUrl: '/uploads/logo.png',
+        siteTitle: 'Arzon narxlar',
+        siteDescription: 'Tavsif\nikkinchi qator',
+      });
+      const savedSettings = 'settings' in saved ? saved.settings : null;
+      await updateSiteSettings({
+        brandName: original.brandName,
+        logoUrl: original.logoUrl,
+        siteTitle: original.siteTitle,
+        siteDescription: original.siteDescription,
+      });
+      assert(
+        'error' in tooShort &&
+          'error' in badLogo &&
+          sanitizeLogoUrl('') === '' &&
+          sanitizeLogoUrl('https://cdn.example/logo.png') === 'https://cdn.example/logo.png' &&
+          sanitizeLogoUrl('data:image/png;base64,AAA') === null &&
+          savedSettings?.brandName === 'Mening Do‘konim' &&
+          savedSettings?.logoUrl === '/uploads/logo.png' &&
+          savedSettings?.siteTitle === 'Arzon narxlar' &&
+          savedSettings?.siteDescription === 'Tavsif ikkinchi qator' &&
+          (await getSiteSettings()).brandName === original.brandName,
+        'Test 68: brand name/logo/title settings validate input, persist in site_settings and restore cleanly'
+      );
+    }
+
+    // Test 69: Catalog/promo flags have safe defaults; catalog search and Telegram link use no hardcoded domain
+    {
+      const anyProduct = (await db.select().from(products).limit(1))[0];
+      const tg = formatTgForBrandTest({
+        leadUuid: 'u-1',
+        customerName: 'Ali',
+        phoneNumber: '+998901234567',
+        productTitle: 'Soat',
+        discountPrice: 1000,
+        currency: "so'm",
+        subdomain: 'smart-soat',
+        productUrl: 'https://my-shop.example/promo/smart-soat',
+      });
+      const tgNoUrl = formatTgForBrandTest({
+        leadUuid: 'u-2',
+        customerName: 'Ali',
+        phoneNumber: '+998901234567',
+        productTitle: 'Soat',
+        discountPrice: 1000,
+        currency: "so'm",
+        subdomain: 'smart-soat',
+      });
+      const items = [
+        { id: 1, slug: 'a', title: 'Smart soat Ultra', mainImage: null, originalPrice: 2, discountPrice: 1, discountPercent: 50, currency: "so'm" },
+        { id: 2, slug: 'b', title: 'Simsiz quloqchin', mainImage: null, originalPrice: 2, discountPrice: 1, discountPercent: 50, currency: "so'm" },
+      ];
+      assert(
+        (!anyProduct ||
+          (anyProduct.showInCatalog === true &&
+            anyProduct.promoEnabled === true &&
+            anyProduct.catalogTimerEnabled === false &&
+            anyProduct.catalogPromoEnabled === false)) &&
+          tg.includes('https://my-shop.example/promo/smart-soat') &&
+          !tg.includes('market.uz') &&
+          !tgNoUrl.includes('market.uz') &&
+          searchCatalog(items, 'SOAT').length === 1 &&
+          searchCatalog(items, 'smart ultra')[0]?.slug === 'a' &&
+          searchCatalog(items, '').length === 0,
+        'Test 69: products default to catalog+promo visible with catalog timer/promo extras off; search and Telegram links are domain-agnostic'
       );
     }
 

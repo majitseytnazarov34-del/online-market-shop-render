@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { db } from '../../db/index.ts';
 import { affiliates, affiliateStreams, leads, leadNotes, ownerStreams, products, trackingEvents } from '../../db/schema.ts';
 import { eq, desc, and, gte } from 'drizzle-orm';
@@ -62,6 +62,14 @@ function checkSubmissionRateLimit(ip: string): { allowed: boolean; reason?: 'coo
 }
 
 // POST /api/leads/submit (PUBLIC order form)
+/** Absolute promo URL on the domain the order came from (no hardcoded domains). */
+function buildProductUrlFromRequest(req: Request, slug: string): string | null {
+  const host = (req.get('host') || '').trim();
+  if (!host || !/^[a-z0-9.\-:\[\]]+$/i.test(host)) return null;
+  const proto = req.protocol === 'http' ? 'http' : 'https';
+  return `${proto}://${host}/promo/${encodeURIComponent(slug)}`;
+}
+
 router.post('/submit', async (req, res) => {
   try {
     const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0] || req.socket.remoteAddress || '127.0.0.1';
@@ -361,7 +369,7 @@ router.post('/submit', async (req, res) => {
       ? matchedOwnerStream.name
       : null;
     const effectiveLandingPage =
-      cleanOpt(landingPage) || `https://${productRow.slug}.onlinemarket.uz`;
+      cleanOpt(landingPage) || buildProductUrlFromRequest(req, productRow.slug) || `/promo/${productRow.slug}`;
 
     const cookieFbp = typeof req.cookies?._fbp === 'string' ? req.cookies._fbp : undefined;
     const cookieFbc = typeof req.cookies?._fbc === 'string' ? req.cookies._fbc : undefined;
@@ -477,6 +485,7 @@ router.post('/submit', async (req, res) => {
       region: finalRegion,
       currency: productRow.currency,
       subdomain: productRow.slug,
+      productUrl: buildProductUrlFromRequest(req, productRow.slug),
       sourceType,
       affiliateCode: matchedAffiliate ? matchedAffiliate.referralCode : null,
       affiliateName: matchedAffiliate ? matchedAffiliate.fullName : null,

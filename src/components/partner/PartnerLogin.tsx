@@ -19,6 +19,7 @@ import { partnerApiRequest } from '../../lib/partnerApi.ts';
 import { formatUzbekPhoneInput } from '../../lib/leadValidation.ts';
 import { validateAffiliateApplicationInput } from '../../lib/affiliateCommission.ts';
 import { useLanguage } from '../../i18n/LanguageContext.tsx';
+import { useBrand } from '../../brand/BrandContext.tsx';
 import { LanguageSwitcher } from '../common/LanguageSwitcher.tsx';
 import { ThemeSwitcher } from '../common/ThemeSwitcher.tsx';
 
@@ -39,6 +40,7 @@ function getInitialPortalAuthMode(): 'login' | 'apply' {
 
 export const PartnerLogin: React.FC<PartnerLoginProps> = ({ onLoginSuccess }) => {
   const { t } = useLanguage();
+  const { brandName } = useBrand();
   const [mode, setMode] = useState<'login' | 'apply'>(getInitialPortalAuthMode);
 
   // Sign-in state
@@ -507,7 +509,7 @@ export const PartnerLogin: React.FC<PartnerLoginProps> = ({ onLoginSuccess }) =>
           </a>
         </div>
         <div className="text-[11px] text-slate-500 dark:text-zinc-500">
-          Online Market Shop © 2026
+          {brandName} © {new Date().getFullYear()}
         </div>
       </div>
     </div>

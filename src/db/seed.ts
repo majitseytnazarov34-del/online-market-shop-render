@@ -85,7 +85,11 @@ export async function ensureSchemaExtensions(): Promise<void> {
   try {
     await pool.query(`
       ALTER TABLE products
-        ADD COLUMN IF NOT EXISTS region_field_mode text NOT NULL DEFAULT 'inherit';
+        ADD COLUMN IF NOT EXISTS region_field_mode text NOT NULL DEFAULT 'inherit',
+        ADD COLUMN IF NOT EXISTS show_in_catalog boolean NOT NULL DEFAULT true,
+        ADD COLUMN IF NOT EXISTS promo_enabled boolean NOT NULL DEFAULT true,
+        ADD COLUMN IF NOT EXISTS catalog_timer_enabled boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS catalog_promo_enabled boolean NOT NULL DEFAULT false;
     `);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS site_settings (
@@ -95,7 +99,7 @@ export async function ensureSchemaExtensions(): Promise<void> {
       );
     `);
   } catch (err) {
-    console.error('[Schema Check] Failed to add region_field_mode / site_settings:', (err as Error)?.message);
+    console.error('[Schema Check] Failed to add product storefront columns / site_settings:', (err as Error)?.message);
   }
 
   const checkRes = await pool.query(`

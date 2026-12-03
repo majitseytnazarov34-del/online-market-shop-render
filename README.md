@@ -63,7 +63,7 @@ Loyiha to'liq **hostname-based routing** asosida ishlaydi:
        }
    }
    ```
-3. **Sinov / Fallback rejimi**: Agar tashqi Wildcard DNS sozlanmagan bo'lsa, platforma avtomatik ravishda `/?p={slug}` yoki `/p/{slug}` URL parametrlarini ham to'liq qabul qiladi.
+3. **Sinov / Fallback rejimi**: Agar tashqi Wildcard DNS sozlanmagan bo'lsa, platforma avtomatik ravishda `/promo/{slug}` (target landing) va `/shop/product/{slug}` (katalog) manzillarini ishlatadi; eski `/?p={slug}` va `/p/{slug}` havolalari ham ishlaydi.
 
 ---
 

@@ -35,6 +35,7 @@ import {
   buildPreviewProductFromEditorState,
   normalizeProductVariants,
 } from '../../../lib/productCatalog.ts';
+import { promoUrl, catalogProductUrl } from '../../../lib/siteLinks.ts';
 
 interface ProductEditorModalProps {
   product: Product | null; // null for new product
@@ -116,6 +117,12 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [phoneFieldRequired, setPhoneFieldRequired] = useState(true);
   // Order form "Viloyat / Hudud" select for this product: inherit global setting / show / hide
   const [regionFieldMode, setRegionFieldMode] = useState<'inherit' | 'show' | 'hide'>('inherit');
+  // Storefront visibility: catalog page (/shop/product/:slug) and target ad landing (/promo/:slug)
+  const [showInCatalog, setShowInCatalog] = useState(true);
+  const [promoEnabled, setPromoEnabled] = useState(true);
+  const [catalogTimerEnabled, setCatalogTimerEnabled] = useState(false);
+  const [catalogPromoEnabled, setCatalogPromoEnabled] = useState(false);
+  const [copiedStorefrontLink, setCopiedStorefrontLink] = useState<'catalog' | 'promo' | null>(null);
   const [globalRegionFieldEnabled, setGlobalRegionFieldEnabled] = useState(true);
   const [orderButtonText, setOrderButtonText] = useState('🛒 BUYURTMA BERISH');
   const [subButtonText, setSubButtonText] = useState('💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz');
@@ -212,6 +219,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setNameFieldRequired(product.nameFieldRequired ?? true);
       setPhoneFieldRequired(product.phoneFieldRequired ?? true);
       setRegionFieldMode(normalizeRegionFieldMode(product.regionFieldMode));
+      setShowInCatalog(product.showInCatalog !== false);
+      setPromoEnabled(product.promoEnabled !== false);
+      setCatalogTimerEnabled(product.catalogTimerEnabled === true);
+      setCatalogPromoEnabled(product.catalogPromoEnabled === true);
       setOrderButtonText(product.orderButtonText || '🛒 BUYURTMA BERISH');
       setSubButtonText(product.subButtonText ?? '💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz');
       setConsentCheckbox(product.consentCheckbox ?? true);
@@ -264,6 +275,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setNameFieldRequired(true);
       setPhoneFieldRequired(true);
       setRegionFieldMode('inherit');
+      setShowInCatalog(true);
+      setPromoEnabled(true);
+      setCatalogTimerEnabled(false);
+      setCatalogPromoEnabled(false);
       setOrderButtonText('🛒 BUYURTMA BERISH');
       setSubButtonText('💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz');
       setConsentCheckbox(true);
@@ -290,7 +305,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const currentSlug = slug || 'mahsulot';
-    const sampleUrl = `${window.location.origin}/?p=${currentSlug}`;
+    const sampleUrl = promoUrl(currentSlug);
     QRCode.toDataURL(sampleUrl, { width: 200, margin: 2 })
       .then(url => setQrCodeUrl(url))
       .catch(() => {});
@@ -693,7 +708,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   };
 
   const handleCopyLink = () => {
-    const sampleUrl = `${window.location.origin}/?p=${slug || 'mahsulot'}`;
+    const sampleUrl = promoUrl(slug || 'mahsulot');
     navigator.clipboard.writeText(sampleUrl);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
@@ -825,6 +840,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         nameFieldRequired,
         phoneFieldRequired,
         regionFieldMode,
+        showInCatalog,
+        promoEnabled,
+        catalogTimerEnabled,
+        catalogPromoEnabled,
         consentCheckbox,
         allowQuantitySelection,
         maxQuantity: parsedMaxQty,
@@ -1009,11 +1028,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                           setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'));
                         }}
                         placeholder={t.productEditor.slugPlaceholder}
-                        className="w-full bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-l-xl px-3.5 py-2.5 text-sm font-mono text-amber-700 dark:text-amber-300 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+                        className="w-full bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm font-mono text-amber-700 dark:text-amber-300 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500"
                       />
-                      <span className="bg-slate-100 dark:bg-[#2b2c33] border border-l-0 border-slate-300 dark:border-[#32343d] px-3 py-2.5 rounded-r-xl text-xs font-mono text-slate-600 dark:text-zinc-300 shrink-0">
-                        .market.uz
-                      </span>
                     </div>
                   </div>
                 </div>
@@ -1930,6 +1946,65 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                     {t.productEditor.regionFieldModeHint}
                   </p>
                 </div>
+
+                {/* Storefront pages: catalog (/shop/product/:slug) & target ad landing (/promo/:slug) */}
+                <div className="mt-5 p-4 rounded-2xl bg-slate-50 dark:bg-[#1a1a1e] border border-slate-200 dark:border-[#32343d] space-y-3" data-testid="storefront-settings">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-200">
+                    {t.productEditor.storefrontHeading}
+                  </h4>
+                  {([
+                    { id: 'showInCatalog', checked: showInCatalog, set: setShowInCatalog, label: t.productEditor.showInCatalogLabel, hint: t.productEditor.showInCatalogHint, disabled: false },
+                    { id: 'catalogTimerEnabled', checked: catalogTimerEnabled, set: setCatalogTimerEnabled, label: t.productEditor.catalogTimerLabel, hint: t.productEditor.catalogTimerHint, disabled: !showInCatalog },
+                    { id: 'catalogPromoEnabled', checked: catalogPromoEnabled, set: setCatalogPromoEnabled, label: t.productEditor.catalogPromoLabel, hint: t.productEditor.catalogPromoHint, disabled: !showInCatalog },
+                    { id: 'promoEnabled', checked: promoEnabled, set: setPromoEnabled, label: t.productEditor.promoEnabledLabel, hint: t.productEditor.promoEnabledHint, disabled: false },
+                  ] as const).map(opt => (
+                    <label
+                      key={opt.id}
+                      htmlFor={`storefront-${opt.id}`}
+                      className={`flex items-start gap-2.5 ${opt.disabled ? 'opacity-50' : 'cursor-pointer'} ${
+                        opt.id === 'catalogTimerEnabled' || opt.id === 'catalogPromoEnabled' ? 'pl-6' : ''
+                      }`}
+                    >
+                      <input
+                        id={`storefront-${opt.id}`}
+                        type="checkbox"
+                        checked={opt.checked}
+                        disabled={opt.disabled}
+                        onChange={e => opt.set(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 dark:border-[#3a3c46] accent-amber-500"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold text-slate-800 dark:text-zinc-200">{opt.label}</span>
+                        <span className="block text-[11px] text-slate-500 dark:text-zinc-400">{opt.hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                  {!showInCatalog && !promoEnabled && (
+                    <p className="text-[11px] font-semibold text-red-600 dark:text-red-400">{t.productEditor.storefrontBothOffWarning}</p>
+                  )}
+                  <div className="pt-2 border-t border-slate-200 dark:border-[#32343d] space-y-1.5">
+                    {([
+                      ['catalog', t.productEditor.catalogLinkLabel, catalogProductUrl(slug || 'mahsulot'), showInCatalog],
+                      ['promo', t.productEditor.promoLinkLabel, promoUrl(slug || 'mahsulot'), promoEnabled],
+                    ] as const).map(([key, label, url, enabled]) => (
+                      <div key={key} className={`flex items-center gap-2 text-[11px] ${enabled ? '' : 'opacity-50'}`}>
+                        <span className="shrink-0 font-semibold text-slate-600 dark:text-zinc-300 w-28">{label}</span>
+                        <code className="flex-1 min-w-0 truncate font-mono text-amber-700 dark:text-amber-300">{url}</code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(url).catch(() => {});
+                            setCopiedStorefrontLink(key);
+                            setTimeout(() => setCopiedStorefrontLink(null), 1800);
+                          }}
+                          className="shrink-0 px-2 py-1 rounded-lg border border-slate-300 dark:border-[#3a3c46] text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-[#26262c] font-semibold"
+                        >
+                          {copiedStorefrontLink === key ? t.productEditor.linkCopied : t.productEditor.linkCopy}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               {/* Section 5: SEO & Footer */}
@@ -2230,7 +2305,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                 </p>
                 <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] text-[11px] font-mono text-slate-600 dark:text-zinc-300">
                   <span className="truncate max-w-[220px] sm:max-w-[300px]">
-                    https://{livePreviewProduct.slug}.onlinemarketshop.uz
+                    {promoUrl(livePreviewProduct.slug || 'mahsulot')}
                   </span>
                   <span
                     className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-bold ${

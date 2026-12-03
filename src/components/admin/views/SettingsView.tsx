@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../../lib/api.ts';
 import { ResetDataModal } from './ResetDataModal.tsx';
+import { BrandSettingsCard } from './BrandSettingsCard.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 
 interface TelegramStatusInfo {
@@ -265,6 +266,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <span>{resetSuccessMsg}</span>
         </div>
       )}
+
+      {/* Brand: site name, logo, browser title (site_settings) */}
+      <BrandSettingsCard />
 
       {/* Order Form Settings: global region (viloyat) select toggle */}
       <div className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl p-4 sm:p-6 space-y-3 shadow-xs dark:shadow-xl">
@@ -657,19 +661,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-xl p-4 text-xs space-y-3 font-mono overflow-x-auto">
           <div className="text-amber-600 dark:text-amber-400 font-bold font-sans">{t.settings.infraReservedTitle}</div>
           <div className="text-slate-600 dark:text-zinc-400 text-[11px] leading-relaxed">
-            <code>admin.market.uz</code><br />
-            <code>api.market.uz</code><br />
-            <code>www.market.uz</code><br />
-            <code>app.market.uz</code>, <code>mail.market.uz</code>, <code>auth.market.uz</code>
+            <code>admin.domen.uz</code><br />
+            <code>api.domen.uz</code><br />
+            <code>www.domen.uz</code><br />
+            <code>app.domen.uz</code>, <code>mail.domen.uz</code>, <code>auth.domen.uz</code>
           </div>
 
           <div className="text-amber-600 dark:text-amber-400 font-bold font-sans pt-2 border-t border-slate-200 dark:border-[#32343d]">
             {t.settings.infraProductExTitle}
           </div>
           <div className="text-slate-700 dark:text-zinc-300 text-[11px] leading-relaxed">
-            <code>smart-soat.market.uz</code> → Smart Watch Ultra 9 Pro<br />
-            <code>simsiz-quloqchin.market.uz</code> → AirSound Pro Max<br />
-            <code>mebel.market.uz</code> → Loft Desk
+            <code>smart-soat.domen.uz</code> → Smart Watch Ultra 9 Pro<br />
+            <code>simsiz-quloqchin.domen.uz</code> → AirSound Pro Max<br />
+            <code>mebel.domen.uz</code> → Loft Desk
           </div>
         </div>
 

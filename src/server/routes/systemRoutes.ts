@@ -263,6 +263,13 @@ router.post('/reset-data', requireAuth, requireSuperAdmin, async (req: AuthReque
   }
 });
 
+// GET /api/system/public-settings (PUBLIC: brand name, logo, titles, order form flags — no secrets)
+router.get('/public-settings', async (_req, res) => {
+  const settings = await getSiteSettings();
+  res.setHeader('Cache-Control', 'public, max-age=30');
+  res.json({ settings });
+});
+
 // GET /api/system/site-settings (any authenticated admin: used by Settings view and product editor preview)
 router.get('/site-settings', requireAuth, async (_req: AuthRequest, res) => {
   try {
@@ -274,23 +281,26 @@ router.get('/site-settings', requireAuth, async (_req: AuthRequest, res) => {
 });
 
 // PUT /api/system/site-settings (settings.edit permission; SUPER_ADMIN always allowed)
+// Body may contain any of: orderFormRegionEnabled, brandName, logoUrl, siteTitle, siteDescription
 router.put('/site-settings', requireAuth, requirePermission('settings.edit'), async (req: AuthRequest, res) => {
   try {
-    const { orderFormRegionEnabled } = req.body || {};
-    if (typeof orderFormRegionEnabled !== 'boolean') {
-      return res.status(400).json({ error: 'Noto‘g‘ri qiymat yuborildi.' });
+    const body = (req.body || {}) as Record<string, unknown>;
+    const allowed = ['orderFormRegionEnabled', 'brandName', 'logoUrl', 'siteTitle', 'siteDescription'] as const;
+    const patch: Record<string, unknown> = {};
+    for (const key of allowed) {
+      if (body[key] !== undefined) patch[key] = body[key];
     }
-    const settings = await updateSiteSettings({ orderFormRegionEnabled });
-    await logAudit(
-      req.user!.fullName,
-      req.user!.id,
-      'UPDATE_SITE_SETTINGS',
-      'SYSTEM',
-      'ORDER_FORM',
-      `Buyurtma shaklida viloyat tanlash: ${orderFormRegionEnabled ? 'yoqildi' : 'o‘chirildi'}`,
-      req
-    );
-    res.json({ success: true, settings });
+    const result = await updateSiteSettings(patch);
+    if ('error' in result) {
+      return res.status(400).json({ error: result.error });
+    }
+    const changed = Object.keys(patch);
+    const details =
+      changed.length === 1 && changed[0] === 'orderFormRegionEnabled'
+        ? `Buyurtma shaklida viloyat tanlash: ${patch.orderFormRegionEnabled ? 'yoqildi' : 'o‘chirildi'}`
+        : `Sayt sozlamalari yangilandi: ${changed.join(', ')}`;
+    await logAudit(req.user!.fullName, req.user!.id, 'UPDATE_SITE_SETTINGS', 'SYSTEM', 'SITE_SETTINGS', details, req);
+    res.json({ success: true, settings: result.settings });
   } catch (error) {
     console.error('Site settings update error:', error);
     res.status(500).json({ error: 'Sozlamalarni saqlashda xatolik.' });

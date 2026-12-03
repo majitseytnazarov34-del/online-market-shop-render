@@ -36,6 +36,7 @@ import { MetaIntegrationView } from './views/MetaIntegrationView.tsx';
 import { SettingsView } from './views/SettingsView.tsx';
 import { AuditLogsView } from './views/AuditLogsView.tsx';
 import { useLanguage } from '../../i18n/LanguageContext.tsx';
+import { useBrand } from '../../brand/BrandContext.tsx';
 import { LanguageSwitcher } from '../common/LanguageSwitcher.tsx';
 import { ThemeSwitcher } from '../common/ThemeSwitcher.tsx';
 
@@ -56,6 +57,7 @@ interface AdminLayoutProps {
 
 export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpenStore }) => {
   const { t } = useLanguage();
+  const { brandName } = useBrand();
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [telegramStatus, setTelegramStatus] = useState<TelegramStatus | null>(null);
@@ -115,7 +117,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
             <ShieldCheck className="w-4 h-4 text-black" />
           </div>
           <span className="font-black text-[11px] sm:text-sm text-slate-900 dark:text-white truncate">
-            {t.nav.adminHeaderShort}
+            {brandName} · Admin
           </span>
         </div>
 
@@ -174,7 +176,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
               </div>
               <div className="min-w-0">
                 <h1 className="text-sm font-black tracking-tight text-slate-900 dark:text-white uppercase truncate">
-                  ONLINE MARKET
+                  {brandName}
                 </h1>
                 <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold tracking-wider uppercase block truncate">
                   {t.nav.adminPanelSubtitle}

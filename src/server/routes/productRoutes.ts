@@ -4,7 +4,7 @@ import path from 'path';
 import express, { Router } from 'express';
 import { db } from '../../db/index.ts';
 import { products, productCreatives, sessions, vendors, leads, affiliateStreams, ownerStreams } from '../../db/schema.ts';
-import { eq, desc, and, gt } from 'drizzle-orm';
+import { eq, desc, and, gt, sql } from 'drizzle-orm';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import {
@@ -233,6 +233,62 @@ router.get('/', async (req: AuthRequest, res) => {
   }
 });
 
+// GET /api/products/catalog (PUBLIC storefront: light product cards for the catalog home)
+router.get('/catalog', async (_req, res) => {
+  try {
+    const rows = await db
+      .select({
+        id: products.id,
+        slug: products.slug,
+        title: products.title,
+        mainImage: products.mainImage,
+        originalPrice: products.originalPrice,
+        discountPrice: products.discountPrice,
+        discountPercent: products.discountPercent,
+        currency: products.currency,
+        salesCount: products.salesCount,
+        isTop: products.isTop,
+        createdAt: products.createdAt,
+      })
+      .from(products)
+      .where(and(eq(products.isPublished, true), eq(products.showInCatalog, true)))
+      .orderBy(desc(products.createdAt));
+
+    // Popularity = real orders count (all time) + manual sales counter; "TOP" products first
+    const leadCounts = await db
+      .select({ productId: leads.productId, total: sql<number>`count(*)::int` })
+      .from(leads)
+      .groupBy(leads.productId);
+    const countMap = new Map(leadCounts.map((r) => [r.productId, Number(r.total) || 0]));
+
+    const cards = rows.map((r) => ({
+      id: r.id,
+      slug: r.slug,
+      title: r.title,
+      mainImage: r.mainImage,
+      originalPrice: r.originalPrice,
+      discountPrice: r.discountPrice,
+      discountPercent:
+        r.originalPrice > r.discountPrice ? calculateDiscountPercent(r.originalPrice, r.discountPrice) : 0,
+      currency: r.currency,
+    }));
+    const popularity = new Map(
+      rows.map((r) => [r.id, (r.isTop ? 1_000_000 : 0) + (countMap.get(r.id) || 0) + (r.salesCount || 0)])
+    );
+
+    const newest = cards.slice(0, 12);
+    const popular = [...cards]
+      .sort((a, b) => (popularity.get(b.id) || 0) - (popularity.get(a.id) || 0))
+      .slice(0, 12);
+
+    res.setHeader('Cache-Control', 'public, max-age=30');
+    res.json({ newest, popular, all: cards });
+  } catch (error) {
+    console.error('Catalog fetch error:', error);
+    res.status(500).json({ error: 'Katalogni yuklashda xatolik yuz berdi.' });
+  }
+});
+
 // GET /api/products/by-slug/:slug (Public product landing page)
 router.get('/by-slug/:slug', async (req: AuthRequest, res) => {
   const slug = sanitizeSlug(req.params.slug);
@@ -248,6 +304,23 @@ router.get('/by-slug/:slug', async (req: AuthRequest, res) => {
 
     if (!product.isPublished && !isPreview) {
       return res.status(404).json({ error: 'Ushbu mahsulot hozirda e\'lon qilinmagan.' });
+    }
+
+    // Storefront view: 'catalog' (/shop/product/:slug) or 'promo' (/promo/:slug, legacy /?p= and /p/)
+    const view = req.query.view === 'catalog' ? 'catalog' : req.query.view === 'promo' ? 'promo' : null;
+    if (view && !isPreview) {
+      if (view === 'catalog' && product.showInCatalog === false) {
+        return res.status(404).json({
+          error: 'Ushbu mahsulot katalogda mavjud emas.',
+          promoAvailable: product.promoEnabled !== false,
+        });
+      }
+      if (view === 'promo' && product.promoEnabled === false) {
+        return res.status(404).json({
+          error: 'Ushbu reklama sahifasi o‘chirilgan.',
+          catalogAvailable: product.showInCatalog !== false,
+        });
+      }
     }
 
     if (isAdmin) {
@@ -559,6 +632,10 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       subButtonText: body.subButtonText !== undefined ? body.subButtonText : '💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz',
       nameFieldRequired: body.nameFieldRequired !== false,
       regionFieldMode: normalizeRegionFieldMode(body.regionFieldMode),
+      showInCatalog: body.showInCatalog !== false,
+      promoEnabled: body.promoEnabled !== false,
+      catalogTimerEnabled: body.catalogTimerEnabled === true,
+      catalogPromoEnabled: body.catalogPromoEnabled === true,
       phoneFieldRequired: body.phoneFieldRequired !== false,
       consentCheckbox: body.consentCheckbox !== undefined ? Boolean(body.consentCheckbox) : true,
       allowQuantitySelection,
@@ -797,6 +874,12 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
         body.regionFieldMode !== undefined
           ? normalizeRegionFieldMode(body.regionFieldMode)
           : normalizeRegionFieldMode(existingRows[0].regionFieldMode),
+      showInCatalog: body.showInCatalog !== undefined ? Boolean(body.showInCatalog) : existingRows[0].showInCatalog,
+      promoEnabled: body.promoEnabled !== undefined ? Boolean(body.promoEnabled) : existingRows[0].promoEnabled,
+      catalogTimerEnabled:
+        body.catalogTimerEnabled !== undefined ? Boolean(body.catalogTimerEnabled) : existingRows[0].catalogTimerEnabled,
+      catalogPromoEnabled:
+        body.catalogPromoEnabled !== undefined ? Boolean(body.catalogPromoEnabled) : existingRows[0].catalogPromoEnabled,
       phoneFieldRequired: body.phoneFieldRequired !== undefined ? Boolean(body.phoneFieldRequired) : existingRows[0].phoneFieldRequired,
       consentCheckbox: body.consentCheckbox !== undefined ? Boolean(body.consentCheckbox) : existingRows[0].consentCheckbox,
       allowQuantitySelection: nextAllowQty,

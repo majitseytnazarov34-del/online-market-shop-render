@@ -1,7 +1,7 @@
 /**
- * ONLINE MARKET SHOP
- * Multi-product sales & Meta advertising management platform
- * Complete Technical Implementation with PostgreSQL & RBAC
+ * Storefront + admin SPA.
+ * Routes: /  (catalog home) · /shop/product/:slug (catalog product page) · /promo/:slug (target ad landing)
+ * Legacy ad links (/p/:slug, /?p=slug, product subdomains, /?stream=CODE) open the promo landing.
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -17,6 +17,11 @@ import { VendorApplyPage } from './components/public/VendorApplyPage.tsx';
 import { initMetaPixel } from './lib/metaPixel.ts';
 import { uz } from './i18n/translations/uz.ts';
 import { useTheme } from './theme/ThemeContext.tsx';
+import { CatalogHome } from './components/catalog/CatalogHome.tsx';
+import { useBrand } from './brand/BrandContext.tsx';
+import { catalogProductPath, parseStorefrontPath, promoPath, type StorefrontView } from './lib/siteLinks.ts';
+
+type PublicView = 'home' | StorefrontView;
 
 interface RouteState {
   isAdminMode: boolean;
@@ -24,6 +29,34 @@ interface RouteState {
   isVendorApplyMode: boolean;
   slug: string | null;
   streamCode: string | null;
+  view: PublicView;
+}
+
+interface BySlugResult {
+  product?: Product;
+  error?: string;
+  promoAvailable?: boolean;
+  catalogAvailable?: boolean;
+}
+
+async function fetchProductBySlug(slug: string, view: StorefrontView, preview: boolean): Promise<BySlugResult> {
+  const params = new URLSearchParams({ view });
+  if (preview) params.set('preview', 'true');
+  const token = localStorage.getItem('admin_token');
+  const res = await fetch(`/api/products/by-slug/${encodeURIComponent(slug)}?${params.toString()}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return { error: data?.error || 'not_found', ...data, product: undefined };
+  return { product: data?.product };
+}
+
+/** Rewrites the address bar (keeps utm / stream / fbclid query params) without reloading. */
+function replacePathKeepingQuery(pathname: string, dropParams: string[] = []) {
+  const url = new URL(window.location.href);
+  url.pathname = pathname;
+  dropParams.forEach(k => url.searchParams.delete(k));
+  window.history.replaceState({}, '', url.toString());
 }
 
 function isPlatformHostingDomain(hostname: string): boolean {
@@ -57,6 +90,7 @@ function parseRouteFromLocation(): RouteState {
   let detectedIsPartner = pathname === '/partner' || pathname.startsWith('/partner/');
   const detectedIsVendorApply = pathname === '/vendor-apply' || pathname.startsWith('/vendor-apply/');
   let detectedSlug: string | null = null;
+  let detectedView: PublicView = 'home';
 
   // Extract subdomain only on real custom wildcard domains (not Cloud Run / localhost / Replit hostnames)
   if (!isPlatformHostingDomain(hostname) && hostParts.length > 2) {
@@ -67,23 +101,27 @@ function parseRouteFromLocation(): RouteState {
       detectedIsPartner = true;
     } else if (!['www', 'api', 'app', 'mail', 'auth', 'cdn'].includes(sub)) {
       detectedSlug = sub;
+      detectedView = 'promo';
     }
   }
 
-  // Check /p/:slug path routing
-  if (pathname.startsWith('/p/')) {
-    const pathSlug = pathname.slice(3).split('/')[0]?.trim();
-    if (pathSlug) {
-      detectedSlug = pathSlug;
-    }
+  // /shop/product/:slug (catalog), /promo/:slug and legacy /p/:slug (target landing)
+  const storefront = parseStorefrontPath(pathname);
+  if (storefront.slug && (storefront.view === 'catalog' || storefront.view === 'promo')) {
+    detectedSlug = storefront.slug;
+    detectedView = storefront.view;
   }
 
-  // Query param ?p=slug overrides default
+  // Legacy query param ?p=slug (old ad links) opens the target landing
   if (paramSlug) {
-    detectedSlug = paramSlug;
+    detectedSlug = paramSlug.trim();
+    detectedView = 'promo';
   }
 
   const detectedStreamCode = (urlParams.get('stream') || '').trim() || null;
+  if (!detectedSlug && detectedStreamCode) {
+    detectedView = 'promo';
+  }
 
   return {
     isAdminMode: detectedIsAdmin,
@@ -91,11 +129,14 @@ function parseRouteFromLocation(): RouteState {
     isVendorApplyMode: detectedIsVendorApply,
     slug: detectedSlug,
     streamCode: detectedStreamCode,
+    view: detectedSlug || detectedStreamCode ? detectedView : 'home',
   };
 }
 
 export default function App() {
   const [currentProduct, setCurrentProduct] = useState<Product | null>(null);
+  const [publicView, setPublicView] = useState<PublicView>('home');
+  const { brandName } = useBrand();
   const [isAdminMode, setIsAdminMode] = useState<boolean>(false);
   const [isPartnerMode, setIsPartnerMode] = useState<boolean>(false);
   const [isVendorApplyMode, setIsVendorApplyMode] = useState<boolean>(false);
@@ -103,7 +144,6 @@ export default function App() {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [partnerUser, setPartnerUser] = useState<AffiliatePartner | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [lastSlug, setLastSlug] = useState<string>('');
   const { setFollowSystemTheme } = useTheme();
 
   useEffect(() => {
@@ -151,12 +191,37 @@ export default function App() {
 
     try {
       if (route.slug) {
-        setLastSlug(route.slug);
-        const previewQuery = authenticatedUser ? '?preview=true' : '';
-        const res = await apiRequest<{ product: Product }>(
-          `/api/products/by-slug/${encodeURIComponent(route.slug)}${previewQuery}`
-        );
-        setCurrentProduct(res.product || null);
+        const wanted: StorefrontView = route.view === 'catalog' ? 'catalog' : 'promo';
+        const preview = Boolean(authenticatedUser);
+        let result = await fetchProductBySlug(route.slug, wanted, preview);
+        let finalView: StorefrontView = wanted;
+
+        // Page type disabled for this product in admin → open the other page type if it is enabled
+        if (!result.product) {
+          const alt: StorefrontView | null =
+            wanted === 'catalog' && result.promoAvailable ? 'promo' : wanted === 'promo' && result.catalogAvailable ? 'catalog' : null;
+          if (alt) {
+            const altResult = await fetchProductBySlug(route.slug, alt, preview);
+            if (altResult.product) {
+              result = altResult;
+              finalView = alt;
+            }
+          }
+        }
+
+        const product = result.product || null;
+        if (product) {
+          // Canonical address: /shop/product/:slug or /promo/:slug (query params such as utm/stream are kept)
+          const isSubdomainRoute = !parseStorefrontPath(window.location.pathname).slug && !new URLSearchParams(window.location.search).get('p');
+          if (!isSubdomainRoute) {
+            const canonical = finalView === 'catalog' ? catalogProductPath(product.slug) : promoPath(product.slug);
+            if (window.location.pathname !== canonical || new URLSearchParams(window.location.search).has('p')) {
+              replacePathKeepingQuery(canonical, ['p']);
+            }
+          }
+        }
+        setPublicView(finalView);
+        setCurrentProduct(product);
       } else if (route.streamCode) {
         let streamProduct: Product | null = null;
         try {
@@ -168,23 +233,16 @@ export default function App() {
           streamProduct = null;
         }
         if (streamProduct) {
-          setLastSlug(streamProduct.slug);
+          setPublicView('promo');
           setCurrentProduct(streamProduct);
         } else {
-          const prodRes = await apiRequest<{ products: Product[] }>('/api/products?published=true');
-          const publishedProds = prodRes.products || [];
-          const defaultProd = publishedProds.find(p => p.slug === 'smart-soat') || publishedProds[0] || null;
-          if (defaultProd) setLastSlug(defaultProd.slug);
-          setCurrentProduct(defaultProd);
+          // Unknown / paused stream: show the catalog instead of an empty page
+          setPublicView('home');
+          setCurrentProduct(null);
         }
       } else {
-        const prodRes = await apiRequest<{ products: Product[] }>('/api/products?published=true');
-        const publishedProds = prodRes.products || [];
-        const defaultProd = publishedProds.find(p => p.slug === 'smart-soat') || publishedProds[0] || null;
-        if (defaultProd) {
-          setLastSlug(defaultProd.slug);
-        }
-        setCurrentProduct(defaultProd);
+        setPublicView('home');
+        setCurrentProduct(null);
       }
     } catch {
       setCurrentProduct(null);
@@ -292,20 +350,23 @@ export default function App() {
   }, [adminUser, loadRouteContent]);
 
   const handleBackToStore = async (slug?: string) => {
-    const targetSlug = slug || lastSlug || '';
+    // From the admin panel "open store" goes to the product's target landing (or the catalog home)
+    const targetSlug = slug || '';
     const url = new URL(window.location.href);
-    url.pathname = '/';
-    if (targetSlug) {
-      url.searchParams.set('p', targetSlug);
-    } else {
-      url.searchParams.delete('p');
-    }
-    url.searchParams.delete('admin');
+    url.pathname = targetSlug ? promoPath(targetSlug) : '/';
+    url.search = '';
     window.history.pushState({}, '', url.toString());
 
     setIsLoading(true);
     await loadRouteContent(
-      { isAdminMode: false, isPartnerMode: false, isVendorApplyMode: false, slug: targetSlug || null, streamCode: null },
+      {
+        isAdminMode: false,
+        isPartnerMode: false,
+        isVendorApplyMode: false,
+        slug: targetSlug || null,
+        streamCode: null,
+        view: targetSlug ? 'promo' : 'home',
+      },
       adminUser
     );
     setIsLoading(false);
@@ -325,17 +386,12 @@ export default function App() {
     // Immediately redirect to clean public home URL
     const url = new URL(window.location.href);
     url.pathname = '/';
-    url.searchParams.delete('admin');
-    if (lastSlug) {
-      url.searchParams.set('p', lastSlug);
-    } else {
-      url.searchParams.delete('p');
-    }
+    url.search = '';
     window.history.replaceState({}, '', url.toString());
 
     setIsLoading(true);
     await loadRouteContent(
-      { isAdminMode: false, isPartnerMode: false, isVendorApplyMode: false, slug: lastSlug || null, streamCode: null },
+      { isAdminMode: false, isPartnerMode: false, isVendorApplyMode: false, slug: null, streamCode: null, view: 'home' },
       null
     );
     setIsLoading(false);
@@ -407,8 +463,16 @@ export default function App() {
   // 2. PUBLIC PRODUCT LANDING PAGE (no public admin links/buttons; secret triggers open modal login)
   return (
     <div className="min-h-screen bg-[#f8fafc] dark:bg-[#121215] flex flex-col">
-      {currentProduct ? (
-        <ProductLandingPage product={currentProduct} onSecretAdminOpen={openAdminSecretly} />
+      {publicView === 'home' ? (
+        <CatalogHome onSecretAdminOpen={openAdminSecretly} onVendorLogin={openAdminSecretly} />
+      ) : currentProduct ? (
+        <ProductLandingPage
+          key={`${publicView}:${currentProduct.id}`}
+          product={currentProduct}
+          variant={publicView === 'catalog' ? 'catalog' : 'promo'}
+          onSecretAdminOpen={openAdminSecretly}
+          onVendorLogin={openAdminSecretly}
+        />
       ) : (
         <div className="flex-1 flex items-center justify-center p-6 text-slate-500 dark:text-zinc-400 text-center relative">
           <div className="max-w-sm">
@@ -420,8 +484,11 @@ export default function App() {
               onClick={handleEmptySecretClick}
               className="mt-8 py-2 px-3 inline-block text-[11px] text-slate-400 dark:text-zinc-600 select-none"
             >
-              Online Market Shop © 2026
+              {brandName} © {new Date().getFullYear()}
             </p>
+            <a href="/" className="block mt-2 text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline">
+              {uz.public.notFoundBackToCatalog}
+            </a>
           </div>
         </div>
       )}

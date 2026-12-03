@@ -16,6 +16,7 @@ import { apiRequest } from '../../lib/api.ts';
 import { formatUzbekPhoneInput } from '../../lib/leadValidation.ts';
 import { validateVendorFormInput } from '../../lib/productCatalog.ts';
 import { useLanguage } from '../../i18n/LanguageContext.tsx';
+import { useBrand } from '../../brand/BrandContext.tsx';
 import { LanguageSwitcher } from '../common/LanguageSwitcher.tsx';
 import { ThemeSwitcher } from '../common/ThemeSwitcher.tsx';
 
@@ -32,6 +33,7 @@ interface AppliedVendorSummary {
 
 export const VendorApplyPage: React.FC = () => {
   const { t } = useLanguage();
+  const { brandName } = useBrand();
 
   const [ownerFullName, setOwnerFullName] = useState('');
   const [phone, setPhone] = useState('+998 ');
@@ -129,7 +131,7 @@ export const VendorApplyPage: React.FC = () => {
           </div>
           <div className="min-w-0">
             <span className="text-sm font-black tracking-tight text-slate-900 dark:text-white block leading-none truncate">
-              {t.vendors.publicApplyBrand}
+              {brandName}
             </span>
             <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold truncate block mt-0.5">
               {t.vendors.publicApplySubtitle}
@@ -381,7 +383,7 @@ export const VendorApplyPage: React.FC = () => {
       </main>
 
       <footer className="text-center text-[11px] text-slate-500 dark:text-zinc-500">
-        Online Market Shop © 2026
+        {brandName} © {new Date().getFullYear()}
       </footer>
     </div>
   );

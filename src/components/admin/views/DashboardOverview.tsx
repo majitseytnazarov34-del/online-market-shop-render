@@ -18,6 +18,7 @@ import { Lead } from '../../../types/index.ts';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import { useTheme } from '../../../theme/ThemeContext.tsx';
 import { analyzeLeadQuality } from '../../../lib/leadValidation.ts';
+import { displayPromoLabel } from '../../../lib/siteLinks.ts';
 
 interface DashboardOverviewProps {
   onNavigate: (tab: string) => void;
@@ -217,7 +218,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({ onNavigate
                   <div key={idx} className="bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-xl p-3 flex items-center justify-between gap-2.5 min-w-0">
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{p.title}</div>
-                      <div className="text-[10px] text-amber-600 dark:text-amber-400/90 font-mono truncate">{p.slug}.market.uz</div>
+                      <div className="text-[10px] text-amber-600 dark:text-amber-400/90 font-mono truncate">{displayPromoLabel(p.slug)}</div>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-xs font-black text-slate-900 dark:text-white tabular-nums">{p.count} {t.common.countSuffix}</div>

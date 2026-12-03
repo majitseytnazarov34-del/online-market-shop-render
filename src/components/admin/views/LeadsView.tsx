@@ -29,6 +29,7 @@ import { apiRequest } from '../../../lib/api.ts';
 import { ResetDataModal } from './ResetDataModal.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import { analyzeLeadQuality } from '../../../lib/leadValidation.ts';
+import { displayPromoLabel } from '../../../lib/siteLinks.ts';
 
 const LEADS_RESET_SCOPES = ['leads', 'tracking'];
 export const LEADS_VIEW_MODE_STORAGE_KEY = 'oms_admin_leads_view_mode';
@@ -866,7 +867,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                               {lead.region}
                             </span>
                           )}
-                          <span className="text-[10px] font-mono text-amber-700 dark:text-amber-400/90">{lead.productSubdomain}.market.uz</span>
+                          <span className="text-[10px] font-mono text-amber-700 dark:text-amber-400/90">{displayPromoLabel(lead.productSubdomain)}</span>
                         </div>
                       </div>
 
@@ -961,7 +962,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                                 {lead.productTitleSnapshot}
                               </div>
                               <div className="text-[10px] text-amber-700 dark:text-amber-400/90 font-mono">
-                                {lead.productSubdomain}.market.uz
+                                {displayPromoLabel(lead.productSubdomain)}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums">
                                 {lead.selectedSize && (
@@ -1090,7 +1091,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate">{lead.productTitleSnapshot}</span>
                           <span className="font-mono text-[10px] text-amber-700 dark:text-amber-400/90 shrink-0">
-                            {lead.productSubdomain}.market.uz
+                            {displayPromoLabel(lead.productSubdomain)}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
@@ -1195,7 +1196,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                           {lead.productTitleSnapshot}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono text-amber-700 dark:text-amber-300/90">{lead.productSubdomain}.market.uz</span>
+                        <span className="font-mono text-amber-700 dark:text-amber-300/90">{displayPromoLabel(lead.productSubdomain)}</span>
                         <span aria-hidden="true">·</span>
                         <span>
                           {t.leads.qtyShortPrefix} {Math.max(1, lead.quantity || 1)} {t.leads.unitShort}
@@ -1653,7 +1654,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-slate-500 dark:text-zinc-400 shrink-0">{t.leads.drawerSubdomain}</span>
-                  <span className="font-mono text-amber-700 dark:text-amber-300 text-right break-all">{selectedLead.productSubdomain}.market.uz</span>
+                  <span className="font-mono text-amber-700 dark:text-amber-300 text-right break-all">{displayPromoLabel(selectedLead.productSubdomain)}</span>
                 </div>
 
                 {selectedLead.region && (

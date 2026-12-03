@@ -51,6 +51,29 @@ import {
   resolveProductTrustBadges,
   shouldUseGallerySlideTimer,
 } from '../../lib/productCatalog.ts';
+import { useBrand, useDocumentTitle } from '../../brand/BrandContext.tsx';
+import { BrandLogo } from '../catalog/BrandLogo.tsx';
+import { SiteHeader } from '../catalog/SiteHeader.tsx';
+import { SiteFooter } from '../catalog/SiteFooter.tsx';
+import { ProductGrid } from '../catalog/ProductCard.tsx';
+import { CATALOG_TEXT } from '../catalog/catalogText.ts';
+import { useCatalog } from '../../lib/catalogStore.ts';
+import { handleSpaLinkClick } from '../../lib/siteLinks.ts';
+
+/** "Tavsiya etilgan" tab on the catalog product page (other catalog products). */
+const CatalogRecommendations: React.FC<{ excludeSlug: string }> = ({ excludeSlug }) => {
+  const { data, loading } = useCatalog();
+  const items = React.useMemo(() => {
+    const others = data.popular.filter(p => p.slug !== excludeSlug);
+    const rest = data.all.filter(p => p.slug !== excludeSlug && !others.some(o => o.id === p.id));
+    return [...others, ...rest].slice(0, 10);
+  }, [data, excludeSlug]);
+  if (loading) return <div className="h-40 rounded-2xl bg-slate-100 dark:bg-[#1c1c20] animate-pulse" />;
+  if (items.length === 0) {
+    return <p className="py-6 text-sm text-slate-500 dark:text-zinc-400">{CATALOG_TEXT.noRecommended}</p>;
+  }
+  return <ProductGrid products={items} />;
+};
 
 
 /**
@@ -62,7 +85,11 @@ const SHOW_PUBLIC_RECRUITMENT_LINKS = false;
 
 interface ProductLandingPageProps {
   product: Product;
+  /** 'promo' = target ad landing (/promo/:slug, all ad features); 'catalog' = storefront page (/shop/product/:slug) */
+  variant?: 'promo' | 'catalog';
   onSecretAdminOpen?: () => void;
+  /** Opens the shop-owner login (catalog header "Kabinet" menu) */
+  onVendorLogin?: () => void;
   previewMode?: boolean;
   initialGalleryIndex?: number;
   onGalleryIndexChange?: (index: number) => void;
@@ -70,7 +97,9 @@ interface ProductLandingPageProps {
 
 export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   product,
+  variant = 'promo',
   onSecretAdminOpen,
+  onVendorLogin,
   previewMode = false,
   initialGalleryIndex = 0,
   onGalleryIndexChange,
@@ -78,6 +107,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const { t: contextT, dateLocale: contextDateLocale } = useLanguage();
   const t = previewMode ? contextT : uz;
   const dateLocale = previewMode ? contextDateLocale : 'uz-UZ';
+  const isCatalog = variant === 'catalog' && !previewMode;
+  const { brandName } = useBrand();
+  const [catalogTab, setCatalogTab] = useState<'recommended' | 'description'>('recommended');
+  useDocumentTitle(product.title || null, !previewMode);
 
   const affAttribution = React.useMemo(
     () => (previewMode ? {} : extractAffiliateParams()),
@@ -208,10 +241,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     rawSubBtn === "Buyurtmani topshirishda to'lov qilasiz"
       ? t.public.defaultSubButton
       : rawSubBtn;
+  // Default footer note uses the brand name from admin settings
   const displayFooterText =
     !product.footerText ||
     product.footerText === 'Online Market Shop © 2026. Barcha huquqlar himoyalangan.'
-      ? t.public.footerDefaultNote
+      ? t.public.footerDefaultNote.replace('Online Market Shop', brandName)
       : product.footerText;
 
   // Discount percentage calculation (use saved discountPercent or compute live)
@@ -497,39 +531,13 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     }
   };
 
-  return (
-    <div
-      className={`${
-        previewMode ? 'min-h-full' : 'min-h-screen'
-      } w-full bg-[#f8fafc] dark:bg-[#121215] text-slate-900 dark:text-[#F4F4F6] flex flex-col items-center justify-start relative overflow-x-clip selection:bg-amber-500 selection:text-black`}
-    >
-      {/* Soft ambient depth */}
-      <div className={`${previewMode ? 'absolute' : 'fixed'} inset-0 pointer-events-none z-0 overflow-hidden`}>
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[500px] sm:w-[700px] h-[480px] sm:h-[650px] bg-amber-500/[0.06] dark:bg-amber-500/[0.04] rounded-full blur-[150px]" />
-        <div className="absolute bottom-1/4 left-1/3 w-[380px] sm:w-[500px] h-[380px] sm:h-[500px] bg-slate-400/[0.08] dark:bg-zinc-400/[0.04] rounded-full blur-[160px]" />
-      </div>
-
-      {/* 9:16 mobile-first centered container */}
-      <main
-        className={`relative z-10 w-full max-w-[480px] bg-white dark:bg-[#1c1c20] ${
-          previewMode ? 'min-h-full pb-4' : 'sm:border-x border-slate-200 dark:border-[#2e2f36] shadow-2xl min-h-screen pb-8 sm:pb-10'
-        } flex flex-col`}
-      >
+  const headerBlock = (
+    <>
         {/* Sticky Brand Header + Smart Quick Checkout Bar */}
         <header className="sticky top-0 z-40 select-none w-full">
           <div className="relative z-30 bg-white/95 dark:bg-[#222227]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#32343d] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
-              <span className="w-6 h-6 rounded-lg bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-black shadow-sm shadow-amber-500/20 shrink-0">
-                <ShoppingBag className="w-3.5 h-3.5 text-black" />
-              </span>
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[11px] min-[375px]:text-xs sm:text-sm font-black tracking-wide text-slate-900 dark:text-white uppercase truncate">
-                  ONLINE MARKET
-                </span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 font-bold border border-amber-300 dark:border-amber-500/35 shrink-0">
-                  SHOP
-                </span>
-              </div>
+              <BrandLogo size="sm" />
             </div>
 
             {previewMode && (
@@ -560,11 +568,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             </button>
           </div>
         </header>
-
-        {/* Product Visual Presentation (top spacing reserves clean room for the sticky top CTA bar on load) */}
-        <div className="px-3.5 sm:px-5 pb-3.5 sm:pb-5 pt-[72px] sm:pt-[74px]">
-          <h1 className="sr-only">{product.title || t.productEditor.namePlaceholder}</h1>
-
+    </>
+  );
+  const galleryBlock = (
+    <>
           {/* Unified Auto-Rotating Gallery (Main Frame + Strip) */}
           <div
             onMouseEnter={() => setIsGalleryPaused(true)}
@@ -667,7 +674,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               </div>
             )}
           </div>
-
+    </>
+  );
+  const priceBlock = (
+    <>
           {/* Price Area */}
           <div className="mt-4 p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] shadow-sm dark:shadow-lg">
             <div className="flex items-start justify-between gap-3">
@@ -715,17 +725,23 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               </div>
             </div>
           </div>
-
+    </>
+  );
+  const timerBlock = (
+    <>
           {/* Countdown Timer (Real Date or Optional 24h Evergreen Cyclic Mode) */}
           <CountdownTimer
             expiryDate={product.countdownExpiry}
-            enabled={product.timerEnabled}
+            enabled={Boolean(product.timerEnabled) && (isCatalog ? Boolean(product.catalogTimerEnabled) : true)}
             evergreenEnabled={Boolean(product.evergreenTimerEnabled)}
             expiredMessage={product.expiredMessage}
             productKey={product.slug || product.id}
             useContextLanguage={Boolean(previewMode)}
           />
-
+    </>
+  );
+  const descriptionBlock = (
+    <>
           {/* Product Description */}
           <div className="my-5 bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-2xl p-3.5 sm:p-4">
             <h2 className="text-xs uppercase font-bold text-amber-600 dark:text-amber-400 tracking-wider mb-2 flex items-center gap-1.5">
@@ -739,7 +755,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               {(product.description || '').trim() || t.productEditor.previewDescFallback}
             </p>
           </div>
-
+    </>
+  );
+  const trustBlock = (
+    <>
           {/* Trust Badges (hidden completely if empty/unconfigured) */}
           {trustBadgesList.length > 0 && (
             <div className="space-y-2 mb-6">
@@ -756,14 +775,17 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               ))}
             </div>
           )}
-
+    </>
+  );
+  const orderFormBlock = (
+    <>
           {/* ORDER FORM SECTION */}
           <div
             ref={formRef}
             className="mt-6 scroll-mt-20 rounded-3xl bg-slate-50 dark:bg-[#222227] border-2 border-amber-500/50 dark:border-amber-500/45 p-4 sm:p-6 shadow-md dark:shadow-xl relative"
           >
             <div className="text-center mb-5">
-              <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">{t.public.orderFormTitle}</h3>
+              <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">{isCatalog ? CATALOG_TEXT.quickOrder : t.public.orderFormTitle}</h3>
               <p className="text-sm sm:text-base text-slate-600 dark:text-[#D1D5DB] mt-1.5 leading-snug">
                 {t.public.orderFormSubtitle}
               </p>
@@ -1028,7 +1050,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               </div>
             </form>
           </div>
-
+    </>
+  );
+  const footerBlock = (
+    <>
           {/* Footer Text (5x rapid tap opens secret admin login modal) */}
           <footer className="mt-8 text-center text-xs text-slate-500 dark:text-zinc-400 border-t border-slate-200 dark:border-[#32343d] pt-5">
             <p
@@ -1063,9 +1088,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               )}
             </div>
           </footer>
-        </div>
-      </main>
-
+    </>
+  );
+  const successBlock = (
+    <>
       {/* Success Modal */}
       {successData && (
         <OrderModalSuccess
@@ -1079,10 +1105,132 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           quantity={successData.quantity}
           region={successData.region}
           sourceType={successData.sourceType}
-          ownerStreamCta={successData.ownerStreamCta}
+          ownerStreamCta={isCatalog && !product.catalogPromoEnabled ? null : successData.ownerStreamCta}
           onClose={() => setSuccessData(null)}
         />
       )}
+    </>
+  );
+
+  if (isCatalog) {
+    return (
+      <div className="min-h-screen w-full bg-[#f8fafc] dark:bg-[#121215] text-slate-900 dark:text-[#F4F4F6] flex flex-col overflow-x-clip selection:bg-amber-500 selection:text-black">
+        <SiteHeader onVendorLogin={onVendorLogin} />
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-24 md:pb-8">
+          <nav className="text-xs text-slate-500 dark:text-zinc-400 mb-3 flex items-center gap-1.5 min-w-0">
+            <a href="/" onClick={e => handleSpaLinkClick(e, '/')} className="hover:text-amber-600 shrink-0">
+              {CATALOG_TEXT.home}
+            </a>
+            <span aria-hidden="true">/</span>
+            <span className="truncate">{product.title}</span>
+          </nav>
+          <div className="grid gap-5 md:gap-8 md:grid-cols-2 items-start">
+            <div className="md:sticky md:top-20 min-w-0">{galleryBlock}</div>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-black leading-snug text-slate-900 dark:text-white break-words">
+                {(product.title || '').trim() || t.productEditor.namePlaceholder}
+              </h1>
+              {priceBlock}
+              {timerBlock}
+              {orderFormBlock}
+            </div>
+          </div>
+
+          {/* Tabs: Recommended products / Description */}
+          <section className="mt-8">
+            <div role="tablist" className="flex gap-1 border-b border-slate-200 dark:border-[#2e2f36]">
+              {([
+                ['recommended', CATALOG_TEXT.recommendedTab],
+                ['description', CATALOG_TEXT.descriptionTab],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={catalogTab === key}
+                  onClick={() => setCatalogTab(key)}
+                  className={`px-4 py-2.5 -mb-px text-sm font-bold border-b-2 transition ${
+                    catalogTab === key
+                      ? 'border-amber-500 text-slate-900 dark:text-white'
+                      : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="pt-5">
+              {catalogTab === 'recommended' ? (
+                <CatalogRecommendations excludeSlug={product.slug} />
+              ) : (
+                <div className="max-w-3xl">
+                  {descriptionBlock}
+                  {trustBlock}
+                </div>
+              )}
+            </div>
+          </section>
+        </main>
+
+        {/* Optional promo extra: sticky mobile order bar (enabled per product in admin) */}
+        {product.catalogPromoEnabled && (
+          <div
+            className={`md:hidden fixed bottom-0 inset-x-0 z-40 p-3 bg-white/95 dark:bg-[#1c1c20]/95 backdrop-blur border-t border-slate-200 dark:border-[#2e2f36] transition-all duration-300 ${
+              isOrderFormVisible ? 'opacity-0 translate-y-full pointer-events-none' : 'opacity-100 translate-y-0'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={scrollToOrderForm}
+              className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-white font-black text-sm uppercase tracking-wider flex items-center justify-center gap-1.5"
+            >
+              <span className="truncate">{displayOrderBtn}</span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </button>
+          </div>
+        )}
+
+        <SiteFooter onSecretAdminOpen={onSecretAdminOpen} onVendorLogin={onVendorLogin} />
+        {successBlock}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${
+        previewMode ? 'min-h-full' : 'min-h-screen'
+      } w-full bg-[#f8fafc] dark:bg-[#121215] text-slate-900 dark:text-[#F4F4F6] flex flex-col items-center justify-start relative overflow-x-clip selection:bg-amber-500 selection:text-black`}
+    >
+      {/* Soft ambient depth */}
+      <div className={`${previewMode ? 'absolute' : 'fixed'} inset-0 pointer-events-none z-0 overflow-hidden`}>
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[500px] sm:w-[700px] h-[480px] sm:h-[650px] bg-amber-500/[0.06] dark:bg-amber-500/[0.04] rounded-full blur-[150px]" />
+        <div className="absolute bottom-1/4 left-1/3 w-[380px] sm:w-[500px] h-[380px] sm:h-[500px] bg-slate-400/[0.08] dark:bg-zinc-400/[0.04] rounded-full blur-[160px]" />
+      </div>
+
+      {/* 9:16 mobile-first centered container */}
+      <main
+        className={`relative z-10 w-full max-w-[480px] bg-white dark:bg-[#1c1c20] ${
+          previewMode ? 'min-h-full pb-4' : 'sm:border-x border-slate-200 dark:border-[#2e2f36] shadow-2xl min-h-screen pb-8 sm:pb-10'
+        } flex flex-col`}
+      >
+        {headerBlock}
+
+        {/* Product Visual Presentation (top spacing reserves clean room for the sticky top CTA bar on load) */}
+        <div className="px-3.5 sm:px-5 pb-3.5 sm:pb-5 pt-[72px] sm:pt-[74px]">
+          <h1 className="sr-only">{product.title || t.productEditor.namePlaceholder}</h1>
+
+          {galleryBlock}
+          {priceBlock}
+          {timerBlock}
+          {descriptionBlock}
+          {trustBlock}
+          {orderFormBlock}
+          {footerBlock}
+        </div>
+      </main>
+
+      {successBlock}
     </div>
   );
 };

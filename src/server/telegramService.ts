@@ -16,6 +16,8 @@ export interface NotificationPayload {
   region?: string | null;
   currency: string;
   subdomain: string;
+  /** Absolute product page URL on the site's current domain (optional) */
+  productUrl?: string | null;
   sourceType?: 'direct' | 'affiliate';
   affiliateCode?: string | null;
   affiliateName?: string | null;
@@ -104,7 +106,9 @@ export function formatNewLeadTelegramMessage(payload: NotificationPayload): stri
     regionLine +
     streamLine +
     `🌐 <b>Kelgan manbasi (UTM / Reklama):</b> ${escapeHtml(sourceLabel)}\n` +
-    `🔗 <b>Subdomen:</b> ${escapeHtml(payload.subdomain)}.market.uz\n` +
+    (payload.productUrl
+      ? `🔗 <b>Mahsulot sahifasi:</b> ${escapeHtml(payload.productUrl)}\n`
+      : `🔗 <b>Mahsulot (slug):</b> ${escapeHtml(payload.subdomain)}\n`) +
     `🆔 <b>Buyurtma:</b> <code>${escapeHtml(payload.leadUuid)}</code>`
   );
 }
@@ -201,7 +205,7 @@ export class NotificationService {
 
     try {
       const text =
-        `✅ <b>ONLINE MARKET SHOP — Sinov Xabari</b>\n\n` +
+        `✅ <b>Sinov xabari</b>\n\n` +
         `Telegram bot integratsiyasi muvaffaqiyatli ishlamoqda.\n` +
         `👤 <b>Tekshirgan admin:</b> ${escapeHtml(requestedBy)}\n` +
         `🕒 <b>Vaqt:</b> ${escapeHtml(new Date().toLocaleString('uz-UZ'))}`;

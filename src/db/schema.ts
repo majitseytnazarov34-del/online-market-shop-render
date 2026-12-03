@@ -139,6 +139,12 @@ export const products = pgTable('products', {
   variantsJson: text('variants_json').notNull().default('[]'),
   // Order form "Viloyat / Hudud" select: 'inherit' (global site setting) | 'show' | 'hide'
   regionFieldMode: text('region_field_mode').notNull().default('inherit'),
+  // Storefront visibility: catalog (/shop/product/:slug) and target ad landing (/promo/:slug)
+  showInCatalog: boolean('show_in_catalog').notNull().default(true),
+  promoEnabled: boolean('promo_enabled').notNull().default(true),
+  // Catalog product page extras (off by default; promo landing always uses its own settings)
+  catalogTimerEnabled: boolean('catalog_timer_enabled').notNull().default(false),
+  catalogPromoEnabled: boolean('catalog_promo_enabled').notNull().default(false),
   deactivatedAt: timestamp('deactivated_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

@@ -37,6 +37,7 @@ import { filterAndSortCatalogItems } from '../../../lib/productCatalog.ts';
 import { ProductEditorModal } from './ProductEditorModal.tsx';
 import { ResetDataModal } from './ResetDataModal.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
+import { promoUrl, displayPromoLabel } from '../../../lib/siteLinks.ts';
 
 const PRODUCT_RESET_SCOPES = ['products', 'campaigns'];
 export const PRODUCTS_VIEW_MODE_STORAGE_KEY = 'oms_admin_products_view_mode';
@@ -239,13 +240,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   };
 
   const handleShowQr = async (p: Product) => {
-    const url = `${window.location.origin}/?p=${p.slug}`;
+    const url = promoUrl(p.slug);
     const qr = await QRCode.toDataURL(url, { width: 280, margin: 2 });
     setQrModalProduct({ product: p, qrUrl: qr });
   };
 
   const handleCopyLink = (p: Product) => {
-    const url = `${window.location.origin}/?p=${p.slug}`;
+    const url = promoUrl(p.slug);
     navigator.clipboard.writeText(url);
     setCopiedId(p.id);
     setTimeout(() => setCopiedId(null), 2000);
@@ -656,7 +657,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           <td className="py-3 px-4 whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
                               <span className="font-mono text-amber-700 dark:text-amber-300 font-semibold bg-amber-50 dark:bg-amber-500/10 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-500/20">
-                                {p.slug}.market.uz
+                                {displayPromoLabel(p.slug)}
                               </span>
                               <button
                                 type="button"
@@ -734,7 +735,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-[11px] text-amber-700 dark:text-amber-300 truncate">
-                            {p.slug}.market.uz
+                            {displayPromoLabel(p.slug)}
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
@@ -812,7 +813,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
-                          <span className="font-mono text-amber-700 dark:text-amber-300">{p.slug}.market.uz</span>
+                          <span className="font-mono text-amber-700 dark:text-amber-300">{displayPromoLabel(p.slug)}</span>
                           {p.description && (
                             <>
                               <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">·</span>
@@ -960,7 +961,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                     )}
                                   </div>
                                   <div className="font-mono text-[11px] text-amber-700 dark:text-amber-300 truncate mt-0.5">
-                                    {p.slug}.market.uz
+                                    {displayPromoLabel(p.slug)}
                                   </div>
                                   <div className="flex items-center gap-2 mt-1 tabular-nums">
                                     <span className="font-black text-emerald-600 dark:text-emerald-400 text-xs">
@@ -1068,7 +1069,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                             {p.discountPrice.toLocaleString(dateLocale)} {displayCurrency}
                           </span>
                           <span className="font-mono text-[10px] text-amber-300/90 truncate max-w-[120px]">
-                            {p.slug}.market.uz
+                            {displayPromoLabel(p.slug)}
                           </span>
                         </div>
                       </div>
@@ -1127,7 +1128,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             <div className="p-5 space-y-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2 mb-1">
-                  <span className="font-mono text-xs text-amber-700 dark:text-amber-300">{galleryPreviewProduct.slug}.market.uz</span>
+                  <span className="font-mono text-xs text-amber-700 dark:text-amber-300">{displayPromoLabel(galleryPreviewProduct.slug)}</span>
                   {galleryPreviewProduct.videoUrl && (
                     <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-zinc-400">
                       <span aria-hidden="true">·</span>
@@ -1190,7 +1191,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               <div className="min-w-0 flex-1 text-xs">
                 <div className="font-bold text-slate-900 dark:text-white truncate">{productToDelete.title}</div>
                 <div className="text-[11px] font-mono text-amber-700 dark:text-amber-400 truncate">
-                  {t.products.deleteModalSubdomain} {productToDelete.slug}.market.uz
+                  {t.products.deleteModalSubdomain} {displayPromoLabel(productToDelete.slug)}
                 </div>
                 <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                   {t.products.deleteModalPrice}{' '}
@@ -1242,7 +1243,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm">
           <div className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl">
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">{qrModalProduct.product.title}</h3>
-            <p className="text-xs text-amber-700 dark:text-amber-400 font-mono mb-4">{qrModalProduct.product.slug}.market.uz</p>
+            <p className="text-xs text-amber-700 dark:text-amber-400 font-mono mb-4">{displayPromoLabel(qrModalProduct.product.slug)}</p>
 
             <div className="bg-white p-4 rounded-2xl inline-block shadow-inner border border-slate-200 dark:border-transparent mb-4">
               <img src={qrModalProduct.qrUrl} alt="QR Code" className="w-56 h-56 mx-auto" />

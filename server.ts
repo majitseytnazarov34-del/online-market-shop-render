@@ -18,6 +18,8 @@ import vendorRoutes from './src/server/routes/vendorRoutes.ts';
 import ownerStreamRoutes from './src/server/routes/ownerStreamRoutes.ts';
 import { syncSuperAdminFromEnv } from './src/server/auth.ts';
 import { ensureCatalogPermissions, ensureSchemaExtensions } from './src/db/seed.ts';
+import { getSiteSettings } from './src/server/siteSettings.ts';
+import fs from 'fs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -117,13 +119,32 @@ async function startServer() {
     // Production static serving
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath, { index: false, maxAge: '1h' }));
-    app.get('*', (req, res) => {
-      res.sendFile(path.resolve(distPath, 'index.html'));
+    const indexPath = path.resolve(distPath, 'index.html');
+    let indexTemplate: string | null = null;
+    const escapeAttr = (v: string) =>
+      v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    app.get('*', async (req, res) => {
+      try {
+        if (indexTemplate === null) indexTemplate = fs.readFileSync(indexPath, 'utf8');
+        // Brand name / title / description come from the admin-editable site_settings table
+        const s = await getSiteSettings();
+        const title = escapeAttr(s.siteTitle || s.brandName);
+        const desc = escapeAttr(s.siteDescription || s.brandName);
+        const html = indexTemplate
+          .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
+          .replace(/(<meta name="description" content=")[^"]*(")/, `$1${desc}$2`)
+          .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${title}$2`)
+          .replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${desc}$2`);
+        res.setHeader('Cache-Control', 'no-cache');
+        res.type('html').send(html);
+      } catch {
+        res.sendFile(indexPath);
+      }
     });
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ONLINE MARKET SHOP running at http://0.0.0.0:${PORT}`);
+    console.log(`Store server running at http://0.0.0.0:${PORT}`);
   });
 }
 

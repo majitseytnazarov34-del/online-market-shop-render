@@ -80,7 +80,8 @@ npm run db:seed
 
 - `https://<sayt>/api/health` manzili `{"status":"ok"}` qaytarishi kerak.
 - Bosh sahifada **Ctrl + Shift + A** ni bosing (yoki footerni 5 marta bosing). Login oynasi ochiladi: unga `SUPER_ADMIN_USERNAME` va `SUPER_ADMIN_PASSWORD` ni kiriting.
-- Admin paneldan mahsulot yarating, rasm yuklang va **e'lon qiling**. Mahsulot sahifasi `https://<sayt>/p/<slug>` manzilida ochiladi.
+- Admin paneldan mahsulot yarating, rasm yuklang va **e'lon qiling**. Bosh sahifa (`https://<sayt>/`) katalog bo'lib ochiladi. Mahsulotning katalog sahifasi `https://<sayt>/shop/product/<slug>`, target reklama landingi esa `https://<sayt>/promo/<slug>` manzilida. Eski `/p/<slug>` va `/?p=<slug>` havolalari avtomatik `/promo/<slug>` ga o'tadi.
+- Sayt nomi, logotip va brauzer sarlavhasi: **Admin → Sozlamalar → Sayt nomi va brend**. Barcha havolalar sayt ochilgan domendan avtomatik yasaladi.
 
 ---
 
@@ -89,5 +90,5 @@ npm run db:seed
 - **Render'ning bepul serveri** 15 daqiqa so'rov kelmasa uxlab qoladi. Undan keyin birinchi ochilish 30–60 soniya oladi. Buning oldini olish uchun https://uptimerobot.com saytida har 10 daqiqada `/api/health` manzilini tekshiradigan bepul monitor qo'yish mumkin.
 - **Supabase'ning bepul loyihasi** 7 kun umuman ishlatilmasa pauza qilinadi. Supabase panelidan uni qayta yoqish mumkin.
 - **Admin paneldagi Telegram sozlamalari** `.env` fayliga yoziladi va Render qayta ishga tushganda o'chib ketadi. Telegram token va chat ID'ni Render'ning **Environment** bo'limiga kiriting.
-- **Subdomenlar** (`smart-soat.domen.uz`) faqat o'z domeningiz bo'lsa ishlaydi. Buning uchun Cloudflare'da `*` CNAME yozuvini `<servis>.onrender.com` ga yo'naltirasiz va Render'da Custom Domain sifatida `*.domen.uz` ni qo'shasiz. Bepul domenda `/p/<slug>` ko'rinishidagi manzillar ishlaydi.
+- **Subdomenlar** (`smart-soat.domen.uz`) faqat o'z domeningiz bo'lsa ishlaydi. Buning uchun Cloudflare'da `*` CNAME yozuvini `<servis>.onrender.com` ga yo'naltirasiz va Render'da Custom Domain sifatida `*.domen.uz` ni qo'shasiz. Bepul domenda `/promo/<slug>` ko'rinishidagi manzillar ishlaydi.
 - Demo operator (`operator1`) hisobi production rejimida yaratilmaydi, chunki uning paroli ochiq. Uni ataylab yaratish kerak bo'lsa, `SEED_DEMO_OPERATOR=true` qiymatini qo'ying.

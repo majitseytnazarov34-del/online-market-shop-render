@@ -53,6 +53,14 @@ export interface Product {
   regionFieldMode?: 'inherit' | 'show' | 'hide';
   /** Resolved by the server (product override or global setting) */
   showRegionField?: boolean;
+  /** Listed in the catalog home and reachable at /shop/product/:slug */
+  showInCatalog?: boolean;
+  /** Target ad landing reachable at /promo/:slug (and legacy /?p=, /p/, ?stream=) */
+  promoEnabled?: boolean;
+  /** Catalog product page: show countdown timer (default off) */
+  catalogTimerEnabled?: boolean;
+  /** Catalog product page: show promo extras (badge, trust badges, sticky CTA) (default off) */
+  catalogPromoEnabled?: boolean;
   creatives?: ProductCreative[];
   deactivatedAt?: string | null;
   createdAt: string;
