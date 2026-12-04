@@ -7,7 +7,7 @@ import { normalizeLandingLanguage } from '../../lib/landingLanguage.ts';
 import { kaaSourceKey, translateUzToKaa } from '../../lib/kaaTranslator.ts';
 import { AuthRequest, requireAuth, requirePermission } from '../auth.ts';
 import { logAudit } from '../audit.ts';
-import { sanitizeHttpUrl } from '../../lib/leadValidation.ts';
+import { normalizeAutoRedirectSeconds, sanitizeHttpUrl } from '../../lib/leadValidation.ts';
 
 const router = Router();
 
@@ -157,6 +157,8 @@ router.post('/', requirePermission('products.create'), async (req: AuthRequest, 
         ctaButtonText,
         landingLanguage: createLanguage,
         ...kaaTexts,
+        autoRedirectEnabled: req.body?.autoRedirectEnabled === true,
+        autoRedirectSeconds: normalizeAutoRedirectSeconds(req.body?.autoRedirectSeconds),
         utmSource,
         utmMedium,
         utmCampaign,
@@ -262,6 +264,14 @@ router.put('/:id', requirePermission('products.edit'), async (req: AuthRequest, 
         ctaButtonText,
         landingLanguage: nextLanguage,
         ...kaaTexts,
+        autoRedirectEnabled:
+          typeof req.body?.autoRedirectEnabled === 'boolean'
+            ? req.body.autoRedirectEnabled
+            : existingRows[0].autoRedirectEnabled,
+        autoRedirectSeconds:
+          req.body?.autoRedirectSeconds !== undefined
+            ? normalizeAutoRedirectSeconds(req.body.autoRedirectSeconds)
+            : normalizeAutoRedirectSeconds(existingRows[0].autoRedirectSeconds),
         utmSource,
         utmMedium,
         utmCampaign,

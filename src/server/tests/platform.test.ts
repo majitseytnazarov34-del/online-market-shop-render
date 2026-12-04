@@ -67,6 +67,8 @@ import {
   isValidCustomerName,
   isValidUzbekPhone,
   normalizeOptionalOrderRegion,
+  normalizeAutoRedirectSeconds,
+  resolveAutoRedirectSeconds,
   normalizeRegionFieldMode,
   resolveRegionFieldVisibility,
   sanitizeHttpUrl,
@@ -2637,6 +2639,41 @@ async function runTests() {
           kaaLanding.public.quantityPrompt === 'Neshewin almaqshısız, belgileń:' &&
           uz.public.quantityPrompt === 'Nechtasini olmoqchisiz, belgilang:',
         'Test 72: product title/description auto-translated to Karakalpak; admin edits kept until the Uzbek text changes; quantity prompt texts'
+      );
+    }
+
+    // 73. Owner-stream auto redirect to the social link after an order
+    {
+      const [plain] = await db
+        .insert(ownerStreams)
+        .values({
+          uuid: `own-${crypto.randomUUID()}`,
+          streamCode: `own-ar-${Date.now().toString(36).slice(-5)}`,
+          productId: smartWatch!.id,
+          createdByAdminId: adminRows[0]?.id ?? null,
+          name: 'Redirect test',
+          socialNetworkName: 'Telegram',
+          socialUrl: 'https://t.me/redirect_test',
+          ctaButtonText: 'Telegram kanalga o‘tish',
+        })
+        .returning();
+      await db.delete(ownerStreams).where(eq(ownerStreams.id, plain.id));
+      assert(
+        plain.autoRedirectEnabled === false &&
+          plain.autoRedirectSeconds === 7 &&
+          resolveAutoRedirectSeconds(plain) === null &&
+          resolveAutoRedirectSeconds({ autoRedirectEnabled: true, autoRedirectSeconds: 10 }) === 10 &&
+          resolveAutoRedirectSeconds({ autoRedirectEnabled: true, autoRedirectSeconds: 1 }) === 3 &&
+          resolveAutoRedirectSeconds({ autoRedirectEnabled: true, autoRedirectSeconds: 99 }) === 30 &&
+          resolveAutoRedirectSeconds(null) === null &&
+          normalizeAutoRedirectSeconds('abc') === 7 &&
+          normalizeAutoRedirectSeconds('12') === 12 &&
+          uz.successModal.autoRedirectCountdown.replace('{N}', '7').replace('{network}', 'Telegram') ===
+            '7s dan so‘ng Telegramga yo‘naltirilasiz...' &&
+          kaaLanding.successModal.autoRedirectCountdown.replace('{N}', '7').replace('{network}', 'Telegram') ===
+            '7s dan keyin Telegramǵa baǵdarlanasız...' &&
+          !resolveSuccessModalActions('affiliate', { socialNetworkName: 'Telegram', socialUrl: 'https://t.me/x', ctaButtonText: 'x' }).showOwnerStreamCta,
+        'Test 73: owner-stream auto redirect is off by default (7s), seconds clamp to 3-30, uz/kaa countdown texts; never for CPA partner leads'
       );
     }
 

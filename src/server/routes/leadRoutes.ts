@@ -8,7 +8,7 @@ import { logAudit } from '../audit.ts';
 import { MetaMarketingService } from '../metaService.ts';
 import { NotificationService } from '../telegramService.ts';
 import { getSiteSettings } from '../siteSettings.ts';
-import {
+import { resolveAutoRedirectSeconds,
   isSuspiciousCustomerName,
   normalizeOptionalOrderRegion,
   resolveRegionFieldVisibility,
@@ -172,7 +172,7 @@ router.post('/submit', async (req, res) => {
 
     if (existingRecentLead.length > 0) {
       const dupLead = existingRecentLead[0];
-      let dupOwnerStreamCta: { socialNetworkName: string; socialUrl: string; ctaButtonText: string } | null = null;
+      let dupOwnerStreamCta: { socialNetworkName: string; socialUrl: string; ctaButtonText: string; autoRedirectSeconds: number | null } | null = null;
       if (dupLead.sourceType !== 'affiliate' && dupLead.ownerStreamId) {
         const ownRows = await db
           .select()
@@ -186,6 +186,7 @@ router.post('/submit', async (req, res) => {
               socialNetworkName: ownRows[0].socialNetworkName,
               socialUrl: safeUrl,
               ctaButtonText: ownRows[0].ctaButtonText,
+              autoRedirectSeconds: resolveAutoRedirectSeconds(ownRows[0]),
             };
           }
         }
@@ -509,6 +510,7 @@ router.post('/submit', async (req, res) => {
             socialNetworkName: matchedOwnerStream.socialNetworkName,
             socialUrl: safeOwnerUrl,
             ctaButtonText: matchedOwnerStream.ctaButtonText,
+            autoRedirectSeconds: resolveAutoRedirectSeconds(matchedOwnerStream),
           }
         : null;
 

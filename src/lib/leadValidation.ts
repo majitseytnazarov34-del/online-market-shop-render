@@ -376,3 +376,18 @@ export function evaluateOwnerStreamUrlStatus(rawUrl: string | null | undefined):
   return { status: 'valid', safeUrl };
 }
 
+
+/** Owner-stream auto redirect after an order: 3–30 seconds, default 7. */
+export const AUTO_REDIRECT_MIN_SECONDS = 3;
+export const AUTO_REDIRECT_MAX_SECONDS = 30;
+export const AUTO_REDIRECT_DEFAULT_SECONDS = 7;
+export function normalizeAutoRedirectSeconds(value: unknown, fallback = AUTO_REDIRECT_DEFAULT_SECONDS): number {
+  const n = typeof value === 'number' ? value : parseInt(String(value ?? ''), 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(AUTO_REDIRECT_MAX_SECONDS, Math.max(AUTO_REDIRECT_MIN_SECONDS, Math.round(n)));
+}
+/** Seconds to show in the success modal, or null when the stream has auto redirect turned off. */
+export function resolveAutoRedirectSeconds(stream: { autoRedirectEnabled?: boolean | null; autoRedirectSeconds?: number | null } | null | undefined): number | null {
+  if (!stream || !stream.autoRedirectEnabled) return null;
+  return normalizeAutoRedirectSeconds(stream.autoRedirectSeconds);
+}

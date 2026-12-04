@@ -404,6 +404,9 @@ export const ownerStreams = pgTable('owner_streams', {
   kaaDescription: text('kaa_description'),
   /** Fingerprint of the Uzbek product text the stored translation was made from */
   kaaSourceKey: text('kaa_source_key'),
+  /** Auto-redirect to socialUrl N seconds after the order (site-owner streams only) */
+  autoRedirectEnabled: boolean('auto_redirect_enabled').notNull().default(false),
+  autoRedirectSeconds: integer('auto_redirect_seconds').notNull().default(7),
   utmSource: text('utm_source'),
   utmMedium: text('utm_medium'),
   utmCampaign: text('utm_campaign'),

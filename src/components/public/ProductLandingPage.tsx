@@ -1160,6 +1160,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           ownerStreamCta={
             isCatalog && !product.catalogPromoEnabled
               ? null
+              : isCatalog && successData.ownerStreamCta
+                ? // Catalog orders never auto-redirect
+                  { ...successData.ownerStreamCta, autoRedirectSeconds: null }
               : kaaActive && successData.ownerStreamCta
                 ? {
                     ...successData.ownerStreamCta,

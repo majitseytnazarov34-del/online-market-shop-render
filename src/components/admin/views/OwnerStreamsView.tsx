@@ -30,6 +30,13 @@ import { normalizeLandingLanguage, type LandingLanguage } from '../../../lib/lan
 import { LandingLanguageFlag } from '../../common/LandingLanguageFlag.tsx';
 import { kaaSourceKey, translateUzToKaa } from '../../../lib/kaaTranslator.ts';
 import { kaaLanding } from '../../../i18n/landing/kaa.ts';
+import { AutoRedirectBar } from '../../public/AutoRedirectBar.tsx';
+import {
+  AUTO_REDIRECT_DEFAULT_SECONDS,
+  AUTO_REDIRECT_MAX_SECONDS,
+  AUTO_REDIRECT_MIN_SECONDS,
+  normalizeAutoRedirectSeconds,
+} from '../../../lib/leadValidation.ts';
 
 const SOCIAL_PRESETS: Array<{
   name: string;
@@ -93,6 +100,9 @@ export const OwnerStreamsView: React.FC = () => {
   const [formKaaTitle, setFormKaaTitle] = useState('');
   const [formKaaDescription, setFormKaaDescription] = useState('');
   const [kaaTextsDirty, setKaaTextsDirty] = useState(false);
+  // Auto redirect to the social link after the order
+  const [formAutoRedirect, setFormAutoRedirect] = useState(false);
+  const [formRedirectSeconds, setFormRedirectSeconds] = useState(String(AUTO_REDIRECT_DEFAULT_SECONDS));
   const [formUtmSource, setFormUtmSource] = useState('');
   const [formUtmMedium, setFormUtmMedium] = useState('');
   const [formUtmCampaign, setFormUtmCampaign] = useState('');
@@ -156,6 +166,8 @@ export const OwnerStreamsView: React.FC = () => {
     setFormKaaDescription('');
     setKaaTextsDirty(false);
     setFormUtmSource('');
+    setFormAutoRedirect(false);
+    setFormRedirectSeconds(String(AUTO_REDIRECT_DEFAULT_SECONDS));
     setFormUtmMedium('');
     setFormUtmCampaign('');
     setFormError(null);
@@ -181,6 +193,8 @@ export const OwnerStreamsView: React.FC = () => {
       setKaaTextsDirty(Boolean(stored));
     }
     setFormUtmSource(stream.utmSource || '');
+    setFormAutoRedirect(Boolean(stream.autoRedirectEnabled));
+    setFormRedirectSeconds(String(normalizeAutoRedirectSeconds(stream.autoRedirectSeconds)));
     setFormUtmMedium(stream.utmMedium || '');
     setFormUtmCampaign(stream.utmCampaign || '');
     setFormError(null);
@@ -218,6 +232,8 @@ export const OwnerStreamsView: React.FC = () => {
         utmSource: formUtmSource.trim() || null,
         utmMedium: formUtmMedium.trim() || null,
         utmCampaign: formUtmCampaign.trim() || null,
+        autoRedirectEnabled: formAutoRedirect,
+        autoRedirectSeconds: normalizeAutoRedirectSeconds(formRedirectSeconds),
       };
 
       if (editingStream) {
@@ -294,6 +310,24 @@ export const OwnerStreamsView: React.FC = () => {
 
   // Live confirmation preview follows the landing language of the stream
   const previewTexts = formLandingLanguage === 'kaa' ? kaaLanding : t;
+
+  // Looping countdown for the live preview of the auto-redirect bar
+  const previewRedirectSeconds = normalizeAutoRedirectSeconds(formRedirectSeconds);
+  const [previewRemainingMs, setPreviewRemainingMs] = useState(previewRedirectSeconds * 1000);
+  useEffect(() => {
+    if (!isModalOpen || !formAutoRedirect) return;
+    let deadline = Date.now() + previewRedirectSeconds * 1000;
+    setPreviewRemainingMs(previewRedirectSeconds * 1000);
+    const timer = window.setInterval(() => {
+      let left = deadline - Date.now();
+      if (left <= -800) {
+        deadline = Date.now() + previewRedirectSeconds * 1000;
+        left = previewRedirectSeconds * 1000;
+      }
+      setPreviewRemainingMs(Math.max(0, left));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [isModalOpen, formAutoRedirect, previewRedirectSeconds]);
 
   const liveUrlEvaluation = useMemo(() => evaluateOwnerStreamUrlStatus(formSocialUrl), [formSocialUrl]);
 
@@ -507,6 +541,14 @@ export const OwnerStreamsView: React.FC = () => {
                             </span>
                           );
                         })()}
+                        {stream.autoRedirectEnabled && (
+                          <span
+                            title={t.ownerStreams.autoRedirectLabel}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:border-sky-500/30"
+                          >
+                            ⏱ {normalizeAutoRedirectSeconds(stream.autoRedirectSeconds)}s
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-slate-600 dark:text-zinc-400 truncate mt-0.5">
                         {stream.productTitle} •{' '}
@@ -843,6 +885,50 @@ export const OwnerStreamsView: React.FC = () => {
                     </div>
                   </div>
 
+                  {/* Auto redirect to the social link after the order (site-owner streams only) */}
+                  <div data-testid="auto-redirect-settings" className="rounded-xl border border-slate-200 dark:border-[#2e2f36] bg-slate-50/70 dark:bg-[#141417] p-3 space-y-2.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-800 dark:text-zinc-200">{t.ownerStreams.autoRedirectLabel}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">{t.ownerStreams.autoRedirectHint}</p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={formAutoRedirect}
+                        aria-label={t.ownerStreams.autoRedirectLabel}
+                        data-testid="auto-redirect-toggle"
+                        onClick={() => setFormAutoRedirect(v => !v)}
+                        className={`relative shrink-0 w-11 h-6 rounded-full transition cursor-pointer ${
+                          formAutoRedirect ? 'bg-amber-500' : 'bg-slate-300 dark:bg-[#3a3c45]'
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                            formAutoRedirect ? 'translate-x-5' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    {formAutoRedirect && (
+                      <label className="flex items-center justify-between gap-3">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-zinc-400">{t.ownerStreams.autoRedirectSecondsLabel}</span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={AUTO_REDIRECT_MIN_SECONDS}
+                          max={AUTO_REDIRECT_MAX_SECONDS}
+                          step={1}
+                          data-testid="auto-redirect-seconds-input"
+                          value={formRedirectSeconds}
+                          onChange={e => setFormRedirectSeconds(e.target.value)}
+                          onBlur={() => setFormRedirectSeconds(String(normalizeAutoRedirectSeconds(formRedirectSeconds)))}
+                          className="w-20 min-h-[38px] bg-white dark:bg-[#1b1b20] border border-slate-300 dark:border-[#32343d] rounded-xl px-3 py-1.5 text-sm text-center tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                        />
+                      </label>
+                    )}
+                  </div>
+
                   {/* Optional UTM tags */}
                   <div className="pt-2 border-t border-slate-200 dark:border-[#2e2f36]">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-2">
@@ -1049,6 +1135,16 @@ export const OwnerStreamsView: React.FC = () => {
                     )}
 
                     <div className="bg-white dark:bg-[#222227] border border-emerald-300 dark:border-emerald-500/40 rounded-2xl p-3.5 text-center space-y-2.5">
+                      {formAutoRedirect && liveSuccessActions.showOwnerStreamCta && (
+                        <AutoRedirectBar
+                          compact
+                          totalSeconds={previewRedirectSeconds}
+                          remainingMs={previewRemainingMs}
+                          sentLabel={previewTexts.successModal.autoRedirectSent}
+                          countdownTemplate={previewTexts.successModal.autoRedirectCountdown}
+                          networkName={formSocialName.trim() || 'Telegram'}
+                        />
+                      )}
                       <div className="w-9 h-9 rounded-full bg-emerald-50 dark:bg-emerald-500/20 border border-emerald-500 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
                         <CheckCircle2 className="w-5 h-5" />
                       </div>

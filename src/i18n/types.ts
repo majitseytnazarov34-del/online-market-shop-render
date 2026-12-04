@@ -117,6 +117,8 @@ export interface TranslationDictionary {
     confirmButton: string;
     ownerStreamExtraPrefix: string;
     ownerStreamExtraSuffix: string;
+    autoRedirectSent: string;
+    autoRedirectCountdown: string;
   };
   auth: {
     modalTitle: string;
@@ -1357,6 +1359,10 @@ export interface TranslationDictionary {
     kaaTitleLabel: string;
     kaaDescriptionLabel: string;
     kaaRetranslateBtn: string;
+    autoRedirectLabel: string;
+    autoRedirectHint: string;
+    autoRedirectSecondsLabel: string;
+    autoRedirectBadge: string;
     clicksLabel: string;
     leadsLabel: string;
     copyLinkBtn: string;

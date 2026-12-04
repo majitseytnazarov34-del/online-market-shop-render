@@ -97,6 +97,8 @@ const kaaOverrides: DeepPartial<TranslationDictionary> = {
     confirmButton: 'TÚSINDIM, RAXMET',
     ownerStreamExtraPrefix: 'Basqa ónimlerimizdi de kóriw ushın tómendegi ',
     ownerStreamExtraSuffix: ' kanalımızǵa aǵza bolıń!',
+    autoRedirectSent: 'Jiberildi',
+    autoRedirectCountdown: '{N}s dan keyin {network}ǵa baǵdarlanasız...',
   },
 };
 

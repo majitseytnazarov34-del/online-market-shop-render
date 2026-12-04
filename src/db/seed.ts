@@ -97,7 +97,9 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS landing_language text NOT NULL DEFAULT 'uz',
         ADD COLUMN IF NOT EXISTS kaa_title text,
         ADD COLUMN IF NOT EXISTS kaa_description text,
-        ADD COLUMN IF NOT EXISTS kaa_source_key text;
+        ADD COLUMN IF NOT EXISTS kaa_source_key text,
+        ADD COLUMN IF NOT EXISTS auto_redirect_enabled boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS auto_redirect_seconds integer NOT NULL DEFAULT 7;
     `);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS site_settings (

@@ -1,10 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { CheckCircle2, ExternalLink, PhoneCall, Sparkles, X } from 'lucide-react';
 import { uz } from '../../i18n/translations/uz.ts';
 import { OwnerStreamCta } from '../../types/index.ts';
 import type { TranslationDictionary } from '../../i18n/types';
-import { resolveSuccessModalActions } from '../../lib/leadValidation.ts';
+import { normalizeAutoRedirectSeconds, resolveSuccessModalActions } from '../../lib/leadValidation.ts';
+import { AutoRedirectBar } from './AutoRedirectBar.tsx';
 
 interface OrderModalSuccessProps {
   leadUuid?: string;
@@ -35,6 +36,50 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
     ownerStreamCta
   );
 
+  // Site-owner stream auto redirect (only when the stream has it enabled and the link is safe)
+  const redirectSeconds =
+    showOwnerStreamCta && safeSocialUrl && ownerStreamCta?.autoRedirectSeconds
+      ? normalizeAutoRedirectSeconds(ownerStreamCta.autoRedirectSeconds)
+      : null;
+  const [remainingMs, setRemainingMs] = useState(redirectSeconds ? redirectSeconds * 1000 : 0);
+  const [redirectCancelled, setRedirectCancelled] = useState(false);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    if (!redirectSeconds || !safeSocialUrl) return;
+    const deadline = Date.now() + redirectSeconds * 1000;
+    const cancel = () => {
+      cancelledRef.current = true;
+      setRedirectCancelled(true);
+    };
+    // Leaving the page (tab hidden, app switch, back navigation) stops the timer
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') cancel();
+    };
+    window.addEventListener('pagehide', cancel);
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = window.setInterval(() => {
+      if (cancelledRef.current) {
+        window.clearInterval(timer);
+        return;
+      }
+      const left = deadline - Date.now();
+      setRemainingMs(Math.max(0, left));
+      if (left <= 0) {
+        window.clearInterval(timer);
+        cancelledRef.current = true;
+        // Same-tab navigation: works in iOS Safari and in-app browsers (no popup blocking)
+        window.location.assign(safeSocialUrl);
+      }
+    }, 100);
+    return () => {
+      cancelledRef.current = true;
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', cancel);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [redirectSeconds, safeSocialUrl]);
+
   useEffect(() => {
     confetti({
       particleCount: 100,
@@ -55,6 +100,18 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
         >
           <X className="w-5 h-5" />
         </button>
+
+        {redirectSeconds && !redirectCancelled && ownerStreamCta && (
+          <div className="pr-11">
+            <AutoRedirectBar
+              totalSeconds={redirectSeconds}
+              remainingMs={remainingMs}
+              sentLabel={t.successModal.autoRedirectSent}
+              countdownTemplate={t.successModal.autoRedirectCountdown}
+              networkName={ownerStreamCta.socialNetworkName}
+            />
+          </div>
+        )}
 
         <div className="w-16 h-16 sm:w-18 sm:h-18 bg-emerald-50 dark:bg-emerald-500/20 border-2 border-emerald-500 text-emerald-600 dark:text-emerald-400 rounded-full flex items-center justify-center mx-auto mb-4">
           <CheckCircle2 className="w-9 h-9 sm:w-10 sm:h-10" />
@@ -90,7 +147,16 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
               href={safeSocialUrl}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => setTimeout(onClose, 120)}
+              onClick={e => {
+                cancelledRef.current = true;
+                if (redirectSeconds) {
+                  // Auto-redirect streams: go right away in the same tab (reliable in in-app browsers)
+                  e.preventDefault();
+                  window.location.assign(safeSocialUrl);
+                  return;
+                }
+                setTimeout(onClose, 120);
+              }}
               className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-800 hover:from-brand-500 hover:to-brand-700 text-white font-extrabold text-base tracking-wide shadow-lg shadow-brand-700/20 active:scale-[0.98] transition flex items-center justify-center gap-2"
             >
               <span>{ownerStreamCta.ctaButtonText}</span>

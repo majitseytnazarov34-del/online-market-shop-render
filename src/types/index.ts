@@ -340,6 +340,8 @@ export interface OwnerStreamCta {
   socialNetworkName: string;
   socialUrl: string;
   ctaButtonText: string;
+  /** Seconds before the success modal redirects to socialUrl (null/undefined = no auto redirect) */
+  autoRedirectSeconds?: number | null;
 }
 
 export interface OwnerStream {
@@ -357,6 +359,8 @@ export interface OwnerStream {
   kaaTitle?: string | null;
   kaaDescription?: string | null;
   kaaSourceKey?: string | null;
+  autoRedirectEnabled?: boolean;
+  autoRedirectSeconds?: number;
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
