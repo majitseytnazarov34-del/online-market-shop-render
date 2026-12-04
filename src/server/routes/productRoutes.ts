@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { normalizeOtpChannel } from '../../lib/phoneSecurity.ts';
 import fs from 'fs/promises';
 import path from 'path';
 import express, { Router } from 'express';
@@ -656,6 +657,8 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       promoEnabled: productType === 'cpa',
       catalogTimerEnabled: body.catalogTimerEnabled === true,
       catalogPromoEnabled: body.catalogPromoEnabled === true,
+      requirePhoneOtp: body.requirePhoneOtp === true,
+      otpChannel: normalizeOtpChannel(body.otpChannel),
       phoneFieldRequired: body.phoneFieldRequired !== false,
       consentCheckbox: body.consentCheckbox !== undefined ? Boolean(body.consentCheckbox) : true,
       allowQuantitySelection,
@@ -907,6 +910,9 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
         body.catalogTimerEnabled !== undefined ? Boolean(body.catalogTimerEnabled) : existingRows[0].catalogTimerEnabled,
       catalogPromoEnabled:
         body.catalogPromoEnabled !== undefined ? Boolean(body.catalogPromoEnabled) : existingRows[0].catalogPromoEnabled,
+      requirePhoneOtp:
+        body.requirePhoneOtp !== undefined ? body.requirePhoneOtp === true : existingRows[0].requirePhoneOtp,
+      otpChannel: normalizeOtpChannel(body.otpChannel !== undefined ? body.otpChannel : existingRows[0].otpChannel),
       phoneFieldRequired: body.phoneFieldRequired !== undefined ? Boolean(body.phoneFieldRequired) : existingRows[0].phoneFieldRequired,
       consentCheckbox: body.consentCheckbox !== undefined ? Boolean(body.consentCheckbox) : existingRows[0].consentCheckbox,
       allowQuantitySelection: nextAllowQty,

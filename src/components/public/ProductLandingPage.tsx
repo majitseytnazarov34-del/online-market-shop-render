@@ -16,6 +16,8 @@ import {
 import { OwnerStreamCta, Product } from '../../types/index.ts';
 import { CountdownTimer } from './CountdownTimer.tsx';
 import { OrderModalSuccess } from './OrderModalSuccess.tsx';
+import { OrderOtpModal } from './OrderOtpModal.tsx';
+import { checkCustomerPhone, productRequiresOtp } from '../../lib/phoneSecurity.ts';
 import {
   ProductVideoPlayer,
   parseProductVideoUrl,
@@ -174,6 +176,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const [honeypot, setHoneypot] = useState(''); // Anti-spam honeypot
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Optional 18+ / phone confirmation (only products with requirePhoneOtp + a delivery channel)
+  const requiresOtp = productRequiresOtp(product);
+  const [otpModalOpen, setOtpModalOpen] = useState(false);
   const [successData, setSuccessData] = useState<{
     leadUuid: string;
     customerName: string;
@@ -370,11 +375,15 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     });
   }, [previewMode, product.id, product.title, product.slug, product.discountPrice]);
 
-  const phoneReady = isValidUzbekPhone(phoneNumber) && !isDummyUzbekPhone(phoneNumber);
+  const phoneReady = isValidUzbekPhone(phoneNumber) && !isDummyUzbekPhone(phoneNumber) && checkCustomerPhone(phoneNumber) === null;
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setPhoneNumber(formatUzbekPhoneInput(e.target.value));
-    if (errorMessage === t.public.errPhoneInvalid) {
+    if (
+      errorMessage === t.public.errPhoneInvalid ||
+      errorMessage === t.public.errPhoneOperator ||
+      errorMessage === t.public.errPhonePattern
+    ) {
       setErrorMessage(null);
     }
   };
@@ -467,6 +476,18 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       return;
     }
 
+    if (showPhoneField) {
+      const phoneIssue = checkCustomerPhone(phoneNumber);
+      if (phoneIssue === 'operator') {
+        setErrorMessage(t.public.errPhoneOperator);
+        return;
+      }
+      if (phoneIssue === 'pattern') {
+        setErrorMessage(t.public.errPhonePattern);
+        return;
+      }
+    }
+
     if (showSizeSelector && product.sizeRequired !== false && !selectedSize) {
       setSizeError(true);
       setErrorMessage(t.public.errSizeRequired);
@@ -490,6 +511,17 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       return;
     }
 
+    if (requiresOtp) {
+      setOtpModalOpen(true);
+      return;
+    }
+
+    await submitLead(null);
+  };
+
+  const submitLead = async (otpToken: string | null) => {
+    const normalizedRegion = showRegionField ? normalizeOptionalOrderRegion(region) : null;
+    setErrorMessage(null);
     setIsSubmitting(true);
 
     try {
@@ -521,6 +553,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           region: normalizedRegion,
           fbp,
           fbc,
+          ...(otpToken ? { otpToken } : {}),
           ...utm,
           ...affParams,
         }),
@@ -832,7 +865,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             </div>
 
             {errorMessage && (
-              <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-200 dark:border-red-500/50 text-red-700 dark:text-red-200 text-xs sm:text-sm text-center font-medium">
+              <div role="alert" data-testid="order-error" className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-200 dark:border-red-500/50 text-red-700 dark:text-red-200 text-xs sm:text-sm text-center font-medium">
                 {errorMessage}
               </div>
             )}
@@ -1074,6 +1107,15 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 {t.public.consentMicroText}
               </p>
 
+              {requiresOtp && (
+                <p
+                  data-testid="otp-age-notice"
+                  className="text-[11px] sm:text-xs text-center font-semibold text-brand-700 dark:text-brand-300 leading-snug px-2"
+                >
+                  {t.public.otpAgeNotice}
+                </p>
+              )}
+
               {/* Delivery & Payment Guarantee Lines */}
               <div className="text-center space-y-2 pt-1.5">
                 <div className="flex items-center justify-center px-1">
@@ -1145,6 +1187,22 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const successBlock = (
     <>
       {/* Success Modal */}
+      {otpModalOpen && !previewMode && (
+        <OrderOtpModal
+          productId={product.id}
+          productSlug={product.slug}
+          otpChannel={product.otpChannel}
+          phoneNumber={phoneNumber}
+          texts={t.public}
+          translateServerMessage={kaaActive ? translateServerErrorToKaa : undefined}
+          onClose={() => setOtpModalOpen(false)}
+          onVerified={token => {
+            setOtpModalOpen(false);
+            void submitLead(token);
+          }}
+        />
+      )}
+
       {successData && (
         <OrderModalSuccess
           leadUuid={successData.leadUuid}

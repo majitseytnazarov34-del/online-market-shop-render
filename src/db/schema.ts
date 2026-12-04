@@ -148,6 +148,10 @@ export const products = pgTable('products', {
   /** 'catalog' = organic storefront product (home + /shop/product/:slug, never a CPA offer);
    *  'cpa' = CPA offer (partner streams + /promo/:slug target landing, never in the catalog) */
   productType: text('product_type').notNull().default('cpa'),
+  /** Optional 18+ / phone confirmation: order requires a 4-digit code sent to the customer. */
+  requirePhoneOtp: boolean('require_phone_otp').notNull().default(false),
+  /** 'none' | 'sms' | 'telegram' | 'hybrid' (only used when requirePhoneOtp is true). */
+  otpChannel: text('otp_channel').notNull().default('sms'),
   deactivatedAt: timestamp('deactivated_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

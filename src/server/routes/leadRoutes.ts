@@ -8,6 +8,14 @@ import { logAudit } from '../audit.ts';
 import { MetaMarketingService } from '../metaService.ts';
 import { NotificationService } from '../telegramService.ts';
 import { getSiteSettings } from '../siteSettings.ts';
+import { consumeOtpToken, requestOtp, verifyOtp } from '../otpService.ts';
+import {
+  checkCustomerPhone,
+  isOtpCodeFormat,
+  normalizeOtpChannel,
+  normalizeUzbekPhone,
+  productRequiresOtp,
+} from '../../lib/phoneSecurity.ts';
 import { resolveAutoRedirectSeconds,
   isSuspiciousCustomerName,
   normalizeOptionalOrderRegion,
@@ -69,6 +77,95 @@ function buildProductUrlFromRequest(req: Request, slug: string): string | null {
   const proto = req.protocol === 'http' ? 'http' : 'https';
   return `${proto}://${host}/promo/${encodeURIComponent(slug)}`;
 }
+
+export const PHONE_OPERATOR_ERROR =
+  'Mobil operator kodi noto‘g‘ri. +998 dan keyin 90, 91, 93, 94, 95, 97, 98, 99, 33, 88 yoki 77 bo‘lishi kerak.';
+export const PHONE_PATTERN_ERROR =
+  'Iltimos, haqiqiy telefon raqamingizni kiriting (bir xil yoki ketma-ket raqamlar qabul qilinmaydi).';
+export const PHONE_FORMAT_ERROR = 'Telefon raqami +998 va 9 ta raqamdan iborat bo‘lishi kerak. Masalan: +998 90 123 45 67';
+export const OTP_REQUIRED_ERROR = 'Buyurtmani yuborish uchun telefon raqamingizni tasdiqlash kodi bilan tasdiqlang.';
+
+function phoneErrorFor(raw: string): { error: string; code: string } | null {
+  const reason = checkCustomerPhone(raw);
+  if (reason === 'format') return { error: PHONE_FORMAT_ERROR, code: 'PHONE_FORMAT' };
+  if (reason === 'operator') return { error: PHONE_OPERATOR_ERROR, code: 'PHONE_OPERATOR' };
+  if (reason === 'pattern') return { error: PHONE_PATTERN_ERROR, code: 'PHONE_PATTERN' };
+  return null;
+}
+
+function clientIpOf(req: Request): string {
+  return (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '127.0.0.1';
+}
+
+async function findOrderProduct(productId: unknown, productSubdomain: unknown) {
+  if (productId !== undefined && productId !== null && productId !== '' && Number.isFinite(Number(productId))) {
+    const p = await db.select().from(products).where(eq(products.id, Number(productId))).limit(1);
+    if (p.length > 0) return p[0];
+  } else if (typeof productSubdomain === 'string' && productSubdomain) {
+    const p = await db.select().from(products).where(eq(products.slug, productSubdomain)).limit(1);
+    if (p.length > 0) return p[0];
+  }
+  return null;
+}
+
+// POST /api/leads/otp/request (PUBLIC) — send a 4-digit order confirmation code (OTP products only)
+router.post('/otp/request', async (req, res) => {
+  try {
+    if (req.body?.website_url || req.body?.fax_number) {
+      return res.json({ success: true, required: true, channel: 'sms', expiresIn: 300, resendIn: 60, testMode: false });
+    }
+    const phoneError = phoneErrorFor(String(req.body?.phoneNumber || ''));
+    if (phoneError) return res.status(400).json(phoneError);
+    const phone = normalizeUzbekPhone(String(req.body.phoneNumber))!;
+
+    const productRow = await findOrderProduct(req.body?.productId, req.body?.productSubdomain);
+    if (!productRow) return res.status(400).json({ error: 'Mahsulot topilmadi.', code: 'PRODUCT_NOT_FOUND' });
+    if (!productRequiresOtp(productRow)) return res.json({ success: true, required: false });
+
+    const result = await requestOtp({
+      productId: productRow.id,
+      phone,
+      ip: clientIpOf(req),
+      channel: normalizeOtpChannel(productRow.otpChannel),
+    });
+    if (!result.ok) {
+      return res.status(429).json({ error: 'Juda ko‘p urinish. Iltimos, biroz kutib qayta urinib ko‘ring.', code: result.code, retryAfter: result.retryAfter });
+    }
+    const { ok: _ok, ...payload } = result;
+    return res.json({ success: true, required: true, ...payload });
+  } catch (error) {
+    console.error('OTP request error:', error);
+    return res.status(500).json({ error: 'Serverda xatolik yuz berdi.' });
+  }
+});
+
+// POST /api/leads/otp/verify (PUBLIC) — check the code, return a single-use order token
+router.post('/otp/verify', async (req, res) => {
+  try {
+    const phone = normalizeUzbekPhone(String(req.body?.phoneNumber || ''));
+    if (!phone) return res.status(400).json({ error: PHONE_FORMAT_ERROR, code: 'PHONE_FORMAT' });
+    if (!isOtpCodeFormat(req.body?.code)) {
+      return res.status(400).json({ error: 'Kod noto‘g‘ri.', code: 'OTP_INVALID' });
+    }
+    const productRow = await findOrderProduct(req.body?.productId, req.body?.productSubdomain);
+    if (!productRow) return res.status(400).json({ error: 'Mahsulot topilmadi.', code: 'PRODUCT_NOT_FOUND' });
+
+    const result = verifyOtp({ productId: productRow.id, phone, code: req.body.code });
+    if (!result.ok) {
+      const message =
+        result.code === 'OTP_EXPIRED'
+          ? 'Kod muddati tugagan. Yangi kod so‘rang.'
+          : result.code === 'OTP_TOO_MANY_ATTEMPTS'
+          ? 'Urinishlar soni tugadi. Yangi kod so‘rang.'
+          : 'Kod noto‘g‘ri.';
+      return res.status(400).json({ error: message, code: result.code, attemptsLeft: result.attemptsLeft });
+    }
+    return res.json({ success: true, otpToken: result.token });
+  } catch (error) {
+    console.error('OTP verify error:', error);
+    return res.status(500).json({ error: 'Serverda xatolik yuz berdi.' });
+  }
+});
 
 router.post('/submit', async (req, res) => {
   try {
@@ -140,6 +237,12 @@ router.post('/submit', async (req, res) => {
       return res.status(400).json({ error: 'Telefon raqami +998 va 9 ta raqamdan iborat bo‘lishi kerak. Masalan: +998 90 123 45 67' });
     }
 
+    // Mobile operator code + repeated/sequential digits (all products)
+    const phoneSpamError = phoneErrorFor(cleanPhone);
+    if (phoneSpamError) {
+      return res.status(400).json(phoneSpamError);
+    }
+
     const normalizedPhone = cleanPhone.startsWith('+')
       ? cleanPhone
       : cleanPhone.startsWith('998')
@@ -158,6 +261,14 @@ router.post('/submit', async (req, res) => {
 
     if (!productRow) {
       return res.status(400).json({ error: 'Mahsulot topilmadi.' });
+    }
+
+    // 4b. Optional 18+ / phone confirmation (only products with requirePhoneOtp + a delivery channel)
+    if (productRequiresOtp(productRow)) {
+      const tokenOk = consumeOtpToken({ productId: productRow.id, phone: normalizedPhone, token: req.body.otpToken });
+      if (!tokenOk) {
+        return res.status(400).json({ error: OTP_REQUIRED_ERROR, code: 'OTP_REQUIRED' });
+      }
     }
 
     // 5. Duplicate Submission Prevention (5 min window for same phone + same product)

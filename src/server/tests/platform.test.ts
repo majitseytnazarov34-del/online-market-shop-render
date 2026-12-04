@@ -106,6 +106,20 @@ import {
 } from '../../lib/affiliateCommission.ts';
 import { createPartnerSession, invalidateAllPartnerSessions } from '../partnerAuth.ts';
 import {
+  checkCustomerPhone,
+  hasValidUzbekOperatorCode,
+  isSequentialOrRepeatedPhone,
+  normalizeOtpChannel,
+  productRequiresOtp,
+} from '../../lib/phoneSecurity.ts';
+import {
+  OTP_MAX_ATTEMPTS,
+  consumeOtpToken,
+  requestOtp,
+  resetOtpStoreForTests,
+  verifyOtp,
+} from '../otpService.ts';
+import {
   filterAndSortCatalogItems,
   buildPartnerSafeOffer,
   normalizeVendorBusinessType,
@@ -2674,6 +2688,119 @@ async function runTests() {
             '7s dan keyin Telegramǵa baǵdarlanasız...' &&
           !resolveSuccessModalActions('affiliate', { socialNetworkName: 'Telegram', socialUrl: 'https://t.me/x', ctaButtonText: 'x' }).showOwnerStreamCta,
         'Test 73: owner-stream auto redirect is off by default (7s), seconds clamp to 3-30, uz/kaa countdown texts; never for CPA partner leads'
+      );
+    }
+
+    // 74. Phone anti-spam rules for every order: operator code + repeated/sequential digits
+    {
+      const okCodes = ['90', '91', '93', '94', '95', '97', '98', '99', '33', '88', '77'];
+      assert(
+        okCodes.every(c => hasValidUzbekOperatorCode(`+998 ${c} 214 53 86`)) &&
+          !hasValidUzbekOperatorCode('+998 87 214 53 86') &&
+          !hasValidUzbekOperatorCode('+998 11 214 53 86') &&
+          hasValidUzbekOperatorCode('901234567') === true &&
+          checkCustomerPhone('+998 90 214 53 86') === null &&
+          checkCustomerPhone('+998 90 123 45 67') === 'pattern' &&
+          checkCustomerPhone('+998 92 214 53 86') === 'operator' &&
+          checkCustomerPhone('+998 90 111 11 11') === 'pattern' &&
+          checkCustomerPhone('+998 90 123 45 6') === 'format' &&
+          isSequentialOrRepeatedPhone('+998 93 765 43 21') &&
+          isSequentialOrRepeatedPhone('+998 99 999 99 99') &&
+          !isSequentialOrRepeatedPhone('+998 90 998 87 76') &&
+          uz.public.errPhoneOperator.includes('90, 91, 93') &&
+          kaaLanding.public.errPhoneOperator !== uz.public.errPhoneOperator &&
+          translateServerErrorToKaa(
+            'Mobil operator kodi noto‘g‘ri. +998 dan keyin 90, 91, 93, 94, 95, 97, 98, 99, 33, 88 yoki 77 bo‘lishi kerak.'
+          ) === kaaLanding.public.errPhoneOperator &&
+          translateServerErrorToKaa(
+            'Iltimos, haqiqiy telefon raqamingizni kiriting (bir xil yoki ketma-ket raqamlar qabul qilinmaydi).'
+          ) === kaaLanding.public.errPhonePattern,
+        'Test 74: order phones need a mobile operator code (90/91/93/94/95/97/98/99/33/88/77) and no repeated/sequential digits; uz + kaa errors'
+      );
+    }
+
+    // 75. Product OTP settings: DB defaults off/'sms', saved + reloaded, only active with a channel
+    {
+      const [otpProd] = await db
+        .insert(products)
+        .values({
+          uuid: `prod-otp-${crypto.randomUUID()}`,
+          title: 'OTP test',
+          slug: `otp-test-${crypto.randomBytes(3).toString('hex')}`,
+          description: 'x',
+          mainImage: '',
+          originalPrice: 200000,
+          discountPrice: 100000,
+        } as any)
+        .returning();
+      const defaultsOk = otpProd.requirePhoneOtp === false && otpProd.otpChannel === 'sms';
+      await db.update(products).set({ requirePhoneOtp: true, otpChannel: 'hybrid' }).where(eq(products.id, otpProd.id));
+      const [reloaded] = await db.select().from(products).where(eq(products.id, otpProd.id)).limit(1);
+      await db.delete(products).where(eq(products.id, otpProd.id));
+      assert(
+        defaultsOk &&
+          reloaded.requirePhoneOtp === true &&
+          reloaded.otpChannel === 'hybrid' &&
+          productRequiresOtp(reloaded) &&
+          !productRequiresOtp({ requirePhoneOtp: true, otpChannel: 'none' }) &&
+          !productRequiresOtp({ requirePhoneOtp: false, otpChannel: 'sms' }) &&
+          !productRequiresOtp({}) &&
+          normalizeOtpChannel('TELEGRAM') === 'telegram' &&
+          normalizeOtpChannel('fax') === 'sms' &&
+          [uz, ru, en].every(d => d.productEditor.otpToggleLabel && d.productEditor.otpChannelLabel) &&
+          uz.productEditor.otpToggleLabel === '18+ / Telefon raqamini tasdiqlash (ixtiyoriy)',
+        'Test 75: require_phone_otp (default false) + otp_channel (default sms) save and reload; OTP only when enabled with a channel other than none'
+      );
+    }
+
+    // 76. OTP service: 4-digit code (test mode returns it), cooldown, wrong-code attempts, single-use token
+    {
+      resetOtpStoreForTests();
+      const t0 = 1_900_000_000_000;
+      const phone = '+998902145386';
+      const first = await requestOtp({ productId: 42, phone, ip: '10.0.0.1', channel: 'sms', now: t0 });
+      const cooldown = await requestOtp({ productId: 42, phone, ip: '10.0.0.1', channel: 'sms', now: t0 + 5_000 });
+      const testCode = first.ok ? first.testCode || '' : '';
+      const wrong = verifyOtp({ productId: 42, phone, code: testCode === '0000' ? '1111' : '0000', now: t0 + 6_000 });
+      const otherProduct = verifyOtp({ productId: 43, phone, code: testCode, now: t0 + 6_500 });
+      const good = verifyOtp({ productId: 42, phone, code: testCode, now: t0 + 7_000 });
+      const reuse = verifyOtp({ productId: 42, phone, code: testCode, now: t0 + 7_500 });
+      const token = good.ok ? good.token : '';
+      const wrongPhoneToken = consumeOtpToken({ productId: 42, phone: '+998912145386', token, now: t0 + 8_000 });
+      // token was consumed by the failed attempt above (single use) → request a fresh one for the happy path
+      const second = await requestOtp({ productId: 42, phone, ip: '10.0.0.1', channel: 'hybrid', now: t0 + 70_000 });
+      const good2 = verifyOtp({ productId: 42, phone, code: second.ok ? second.testCode || '' : '', now: t0 + 71_000 });
+      const token2 = good2.ok ? good2.token : '';
+      const consumed = consumeOtpToken({ productId: 42, phone, token: token2, now: t0 + 72_000 });
+      const consumedAgain = consumeOtpToken({ productId: 42, phone, token: token2, now: t0 + 73_000 });
+
+      // Too many wrong attempts lock the code
+      const third = await requestOtp({ productId: 7, phone, ip: '10.0.0.2', channel: 'telegram', now: t0 });
+      const code3 = third.ok ? third.testCode || '' : '';
+      const bad = code3 === '9999' ? '8888' : '9999';
+      let lastWrong: ReturnType<typeof verifyOtp> = { ok: false, code: 'OTP_INVALID' };
+      for (let i = 0; i < OTP_MAX_ATTEMPTS; i++) lastWrong = verifyOtp({ productId: 7, phone, code: bad, now: t0 + 1000 + i });
+      const afterLock = verifyOtp({ productId: 7, phone, code: code3, now: t0 + 2000 });
+      const expired = await requestOtp({ productId: 8, phone, ip: '10.0.0.3', channel: 'sms', now: t0 });
+      const expiredCode = expired.ok ? expired.testCode || '' : '';
+      const late = verifyOtp({ productId: 8, phone, code: expiredCode, now: t0 + 6 * 60_000 });
+      resetOtpStoreForTests();
+
+      assert(
+        first.ok && first.testMode && /^\d{4}$/.test(testCode) && first.resendIn === 60 && first.expiresIn === 300 &&
+          !cooldown.ok && cooldown.code === 'OTP_COOLDOWN' &&
+          !wrong.ok && wrong.code === 'OTP_INVALID' && wrong.attemptsLeft === OTP_MAX_ATTEMPTS - 1 &&
+          !otherProduct.ok &&
+          good.ok && !reuse.ok &&
+          wrongPhoneToken === false &&
+          second.ok && second.channel === 'hybrid' &&
+          consumed === true && consumedAgain === false &&
+          !lastWrong.ok && lastWrong.code === 'OTP_TOO_MANY_ATTEMPTS' &&
+          !afterLock.ok && afterLock.code === 'OTP_TOO_MANY_ATTEMPTS' &&
+          !late.ok && late.code === 'OTP_EXPIRED' &&
+          kaaLanding.public.otpTitle !== uz.public.otpTitle &&
+          kaaLanding.public.otpConfirm !== uz.public.otpConfirm,
+        'Test 76: OTP 4-digit code (test mode returns it), 60s resend cooldown, 5 attempts, 5 min expiry, single-use token bound to product + phone; uz/kaa texts'
       );
     }
 

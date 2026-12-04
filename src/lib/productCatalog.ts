@@ -857,6 +857,8 @@ export interface ProductEditorPreviewInput {
   isPublished: boolean;
   variants?: ProductVariant[];
   regionFieldMode?: string;
+  requirePhoneOtp?: boolean;
+  otpChannel?: string;
   /** Global "show region on order form" site setting (for 'inherit' mode preview) */
   globalRegionFieldEnabled?: boolean;
 }
@@ -910,6 +912,8 @@ export function buildPreviewProductFromEditorState(input: ProductEditorPreviewIn
     phoneFieldRequired: Boolean(input.phoneFieldRequired),
     consentCheckbox: Boolean(input.consentCheckbox),
     allowQuantitySelection: Boolean(input.allowQuantitySelection),
+    requirePhoneOtp: input.requirePhoneOtp === true,
+    otpChannel: input.otpChannel || 'sms',
     maxQuantity: parsedMaxQty,
     defaultQuantity: parsedDefQty,
     allowSizeSelection: Boolean(input.allowSizeSelection),

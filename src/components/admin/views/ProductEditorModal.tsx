@@ -20,7 +20,9 @@ import {
   Layers,
   Plus,
   ExternalLink,
+  ShieldCheck,
 } from 'lucide-react';
+import { normalizeOtpChannel, OTP_CHANNELS, type OtpChannel } from '../../../lib/phoneSecurity.ts';
 import { Product, ProductCreative, ProductVariant, VendorOption } from '../../../types/index.ts';
 import { apiRequest } from '../../../lib/api.ts';
 import { ErrorBoundary } from '../../common/ErrorBoundary.tsx';
@@ -125,6 +127,9 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   // Catalog products: optional countdown timer / promo extras on /shop/product/:slug (off by default)
   const [catalogTimerEnabled, setCatalogTimerEnabled] = useState(false);
   const [catalogPromoEnabled, setCatalogPromoEnabled] = useState(false);
+  // Optional 18+ / phone confirmation (OTP) for this product (catalog and CPA)
+  const [requirePhoneOtp, setRequirePhoneOtp] = useState(false);
+  const [otpChannel, setOtpChannel] = useState<OtpChannel>('sms');
   const [copiedStorefrontLink, setCopiedStorefrontLink] = useState(false);
   const [globalRegionFieldEnabled, setGlobalRegionFieldEnabled] = useState(true);
   const [orderButtonText, setOrderButtonText] = useState('🛒 BUYURTMA BERISH');
@@ -227,6 +232,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setRegionFieldMode(normalizeRegionFieldMode(product.regionFieldMode));
       setCatalogTimerEnabled(product.catalogTimerEnabled === true);
       setCatalogPromoEnabled(product.catalogPromoEnabled === true);
+      setRequirePhoneOtp(product.requirePhoneOtp === true);
+      setOtpChannel(normalizeOtpChannel(product.otpChannel));
       setOrderButtonText(product.orderButtonText || '🛒 BUYURTMA BERISH');
       setSubButtonText(product.subButtonText ?? '💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz');
       setConsentCheckbox(product.consentCheckbox ?? true);
@@ -351,6 +358,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         phoneFieldRequired,
         regionFieldMode,
         globalRegionFieldEnabled,
+        requirePhoneOtp,
+        otpChannel,
         consentCheckbox,
         allowQuantitySelection,
         maxQuantity,
@@ -389,6 +398,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       phoneFieldRequired,
       regionFieldMode,
       globalRegionFieldEnabled,
+      requirePhoneOtp,
+      otpChannel,
       consentCheckbox,
       allowQuantitySelection,
       maxQuantity,
@@ -845,6 +856,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         productType: effectiveProductType,
         catalogTimerEnabled,
         catalogPromoEnabled,
+        requirePhoneOtp,
+        otpChannel,
         consentCheckbox,
         allowQuantitySelection,
         maxQuantity: parsedMaxQty,
@@ -1616,6 +1629,71 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                           className="w-full bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                         />
                       </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Optional 18+ / phone confirmation (OTP) */}
+                <div
+                  data-testid="otp-settings"
+                  className="p-3.5 rounded-xl bg-white dark:bg-[#18181c] border border-slate-200 dark:border-[#32343d] space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span>{t.productEditor.otpToggleLabel}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                        {t.productEditor.otpToggleDesc}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={requirePhoneOtp}
+                      aria-label={t.productEditor.otpToggleLabel}
+                      data-testid="otp-toggle"
+                      onClick={() => setRequirePhoneOtp(prev => !prev)}
+                      className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${
+                        requirePhoneOtp ? 'bg-amber-500' : 'bg-slate-300 dark:bg-[#3a3c46]'
+                      }`}
+                    >
+                      <span
+                        className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                          requirePhoneOtp ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {requirePhoneOtp && (
+                    <div className="pt-3 border-t border-slate-200 dark:border-[#32343d] space-y-2">
+                      <label htmlFor="otp-channel" className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                        {t.productEditor.otpChannelLabel}
+                      </label>
+                      <select
+                        id="otp-channel"
+                        data-testid="otp-channel"
+                        value={otpChannel}
+                        onChange={e => setOtpChannel(normalizeOtpChannel(e.target.value))}
+                        className="w-full bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                      >
+                        {OTP_CHANNELS.map(ch => (
+                          <option key={ch} value={ch}>
+                            {ch === 'none'
+                              ? t.productEditor.otpChannelNone
+                              : ch === 'sms'
+                              ? t.productEditor.otpChannelSms
+                              : ch === 'telegram'
+                              ? t.productEditor.otpChannelTelegram
+                              : t.productEditor.otpChannelHybrid}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                        {otpChannel === 'none' ? t.productEditor.otpChannelNoneHint : t.productEditor.otpTestModeHint}
+                      </p>
                     </div>
                   )}
                 </div>

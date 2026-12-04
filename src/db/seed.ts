@@ -90,7 +90,9 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS promo_enabled boolean NOT NULL DEFAULT true,
         ADD COLUMN IF NOT EXISTS catalog_timer_enabled boolean NOT NULL DEFAULT false,
         ADD COLUMN IF NOT EXISTS catalog_promo_enabled boolean NOT NULL DEFAULT false,
-        ADD COLUMN IF NOT EXISTS product_type text NOT NULL DEFAULT 'cpa';
+        ADD COLUMN IF NOT EXISTS product_type text NOT NULL DEFAULT 'cpa',
+        ADD COLUMN IF NOT EXISTS require_phone_otp boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS otp_channel text NOT NULL DEFAULT 'sms';
     `);
     await pool.query(`
       ALTER TABLE owner_streams

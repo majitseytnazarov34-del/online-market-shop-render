@@ -63,6 +63,8 @@ export interface Product {
   catalogTimerEnabled?: boolean;
   /** Catalog product page: show promo extras (badge, trust badges, sticky CTA) (default off) */
   catalogPromoEnabled?: boolean;
+  requirePhoneOtp?: boolean;
+  otpChannel?: 'none' | 'sms' | 'telegram' | 'hybrid' | string;
   /** 'catalog' (storefront only) or 'cpa' (partner offers + target landing only). Missing = 'cpa' */
   productType?: ProductType;
   creatives?: ProductCreative[];
