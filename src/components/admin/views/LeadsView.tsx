@@ -832,6 +832,16 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                                 {t.leads.invalidPhoneBadge}
                               </span>
                             )}
+                            {lead.phoneVerified && (
+                              <span
+                                title={t.leads.phoneVerifiedHint}
+                                data-testid="lead-phone-verified"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-500/40 dark:text-emerald-300 text-[10px] font-bold font-sans"
+                              >
+                                <ShieldCheck className="w-3 h-3 shrink-0" />
+                                {t.leads.phoneVerifiedBadge}
+                              </span>
+                            )}
                           </div>
                           <h3 className="font-bold text-slate-900 dark:text-white text-sm truncate">{lead.customerName}</h3>
                           <a
@@ -954,6 +964,16 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                                     {t.leads.invalidPhoneBadge}
                                   </span>
                                 )}
+                                {lead.phoneVerified && (
+                                  <span
+                                    title={t.leads.phoneVerifiedHint}
+                                    data-testid="lead-phone-verified"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-500/40 dark:text-emerald-300 text-[10px] font-bold font-sans"
+                                  >
+                                    <ShieldCheck className="w-3 h-3 shrink-0" />
+                                    {t.leads.phoneVerifiedBadge}
+                                  </span>
+                                )}
                               </div>
                             </td>
 
@@ -1059,6 +1079,16 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-700 dark:bg-red-500/15 dark:border-red-500/40 dark:text-red-300 text-[10px] font-bold">
                                 <AlertCircle className="w-3 h-3 shrink-0" />
                                 {t.leads.invalidPhoneBadge}
+                              </span>
+                            )}
+                            {lead.phoneVerified && (
+                              <span
+                                title={t.leads.phoneVerifiedHint}
+                                data-testid="lead-phone-verified"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-500/40 dark:text-emerald-300 text-[10px] font-bold font-sans"
+                              >
+                                <ShieldCheck className="w-3 h-3 shrink-0" />
+                                {t.leads.phoneVerifiedBadge}
                               </span>
                             )}
                           </div>
@@ -1187,6 +1217,16 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-700 dark:bg-red-500/15 dark:border-red-500/40 dark:text-red-300 text-[10px] font-bold">
                             <AlertCircle className="w-3 h-3 shrink-0" />
                             {t.leads.invalidPhoneBadge}
+                          </span>
+                        )}
+                        {lead.phoneVerified && (
+                          <span
+                            title={t.leads.phoneVerifiedHint}
+                            data-testid="lead-phone-verified"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-500/40 dark:text-emerald-300 text-[10px] font-bold font-sans"
+                          >
+                            <ShieldCheck className="w-3 h-3 shrink-0" />
+                            {t.leads.phoneVerifiedBadge}
                           </span>
                         )}
                       </div>
@@ -1369,6 +1409,16 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30 text-[9px] font-bold">
                                           <AlertCircle className="w-2.5 h-2.5 shrink-0" />
                                           {t.leads.invalidPhoneBadge}
+                                        </span>
+                                      )}
+                                      {lead.phoneVerified && (
+                                        <span
+                                          title={t.leads.phoneVerifiedHint}
+                                          data-testid="lead-phone-verified"
+                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-500/40 dark:text-emerald-300 text-[10px] font-bold font-sans"
+                                        >
+                                          <ShieldCheck className="w-3 h-3 shrink-0" />
+                                          {t.leads.phoneVerifiedBadge}
                                         </span>
                                       )}
                                     </div>
@@ -1646,6 +1696,16 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                     {selectedLead.phoneNumber}
                   </a>
                 </div>
+                {selectedLead.phoneVerified && (
+                  <p
+                    data-testid="lead-detail-phone-verified"
+                    className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.leads.phoneVerifiedBadge}</span>
+                    <span className="font-normal text-slate-500 dark:text-zinc-400">· {t.leads.phoneVerifiedHint}</span>
+                  </p>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-[#32343d]">
                   <span className="text-slate-500 dark:text-zinc-400 shrink-0">{t.leads.drawerProduct}</span>

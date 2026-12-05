@@ -4,8 +4,42 @@
  */
 import { cleanPhoneString, isDummyUzbekPhone } from './leadValidation.ts';
 
-/** Mobile operator codes accepted after +998. */
-export const UZ_MOBILE_OPERATOR_CODES = ['90', '91', '93', '94', '95', '97', '98', '99', '33', '88', '77'] as const;
+/**
+ * Central list of mobile operator codes accepted after +998 (Uzmobile, Beeline, Ucell, Mobiuz,
+ * Humans, Perfectum and others). Client form, server order route and OTP endpoints all use it.
+ */
+export const UZ_MOBILE_OPERATOR_CODES = [
+  '90', '91', '92', '93', '94', '95', '97', '98', '99',
+  '33', '50', '77', '80', '87', '88', '20', '70',
+] as const;
+
+/** "90, 91, 92, …" for error texts (dictionaries use a {codes} placeholder). */
+export const UZ_OPERATOR_CODES_TEXT = UZ_MOBILE_OPERATOR_CODES.join(', ');
+
+export function fillOperatorCodes(template: string): string {
+  return template.split('{codes}').join(UZ_OPERATOR_CODES_TEXT);
+}
+
+/** Anti-bot: an order sent sooner than this after the form opened is rejected. */
+export const MIN_FORM_FILL_MS = 2000;
+
+/** True only when the client reported a fill time and it is below the minimum (older clients send none). */
+export function isTooFastFormSubmit(formFillMs: unknown): boolean {
+  if (formFillMs === undefined || formFillMs === null || formFillMs === '') return false;
+  const ms = Number(formFillMs);
+  return !Number.isFinite(ms) || ms < MIN_FORM_FILL_MS;
+}
+
+/** Backend order limit: at most this many new orders per phone number and per IP within the window. */
+export const ORDER_LIMIT_MAX = 3;
+export const ORDER_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+
+/** True when the phone has 2 operator digits typed and they are not a known mobile code. */
+export function hasInvalidOperatorPrefix(raw: string): boolean {
+  const digits = cleanPhoneString(raw || '').replace(/^\+?998/, '').replace(/\D/g, '');
+  if (digits.length < 2) return false;
+  return !(UZ_MOBILE_OPERATOR_CODES as readonly string[]).includes(digits.slice(0, 2));
+}
 
 export type OtpChannel = 'none' | 'sms' | 'telegram' | 'hybrid';
 export const OTP_CHANNELS: OtpChannel[] = ['none', 'sms', 'telegram', 'hybrid'];

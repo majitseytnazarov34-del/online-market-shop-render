@@ -189,6 +189,8 @@ export const leads = pgTable('leads', {
   quantity: integer('quantity').notNull().default(1),
   totalAmount: doublePrecision('total_amount').notNull().default(0),
   region: text('region'),
+  /** true when the buyer confirmed the order with a 4-digit code (products with requirePhoneOtp). */
+  phoneVerified: boolean('phone_verified').notNull().default(false),
   status: text('status').notNull().default('Yangi'), // Yangi, Bog‘lanildi, Tasdiqlandi, Yetkazishga berildi, Yakunlandi, Bekor qilindi
   utmSource: text('utm_source'),
   utmMedium: text('utm_medium'),

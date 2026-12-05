@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
 import type { TranslationDictionary } from '../../i18n/types.ts';
-import { normalizeOtpChannel, OTP_CODE_LENGTH } from '../../lib/phoneSecurity.ts';
+import { fillOperatorCodes, normalizeOtpChannel, OTP_CODE_LENGTH } from '../../lib/phoneSecurity.ts';
 
 type PublicTexts = TranslationDictionary['public'];
 
@@ -68,7 +68,7 @@ export function OrderOtpModal({
     (data: any): string => {
       switch (data?.code) {
         case 'PHONE_OPERATOR':
-          return texts.errPhoneOperator;
+          return fillOperatorCodes(texts.errPhoneOperator);
         case 'PHONE_PATTERN':
           return texts.errPhonePattern;
         case 'PHONE_FORMAT':

@@ -17,7 +17,13 @@ import { OwnerStreamCta, Product } from '../../types/index.ts';
 import { CountdownTimer } from './CountdownTimer.tsx';
 import { OrderModalSuccess } from './OrderModalSuccess.tsx';
 import { OrderOtpModal } from './OrderOtpModal.tsx';
-import { checkCustomerPhone, productRequiresOtp } from '../../lib/phoneSecurity.ts';
+import {
+  checkCustomerPhone,
+  fillOperatorCodes,
+  hasInvalidOperatorPrefix,
+  MIN_FORM_FILL_MS,
+  productRequiresOtp,
+} from '../../lib/phoneSecurity.ts';
 import {
   ProductVideoPlayer,
   parseProductVideoUrl,
@@ -179,6 +185,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   // Optional 18+ / phone confirmation (only products with requirePhoneOtp + a delivery channel)
   const requiresOtp = productRequiresOtp(product);
   const [otpModalOpen, setOtpModalOpen] = useState(false);
+  // Anti-bot: time since the order form opened (orders faster than MIN_FORM_FILL_MS are rejected)
+  const formOpenedAtRef = useRef<number>(Date.now());
+  const phoneOperatorError = fillOperatorCodes(t.public.errPhoneOperator);
   const [successData, setSuccessData] = useState<{
     leadUuid: string;
     customerName: string;
@@ -404,7 +413,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     setPhoneNumber(formatUzbekPhoneInput(e.target.value));
     if (
       errorMessage === t.public.errPhoneInvalid ||
-      errorMessage === t.public.errPhoneOperator ||
+      errorMessage === phoneOperatorError ||
       errorMessage === t.public.errPhonePattern
     ) {
       setErrorMessage(null);
@@ -502,7 +511,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     if (showPhoneField) {
       const phoneIssue = checkCustomerPhone(phoneNumber);
       if (phoneIssue === 'operator') {
-        setErrorMessage(t.public.errPhoneOperator);
+        setErrorMessage(phoneOperatorError);
         return;
       }
       if (phoneIssue === 'pattern') {
@@ -531,6 +540,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         sourceType: 'direct',
         ownerStreamCta: null,
       });
+      return;
+    }
+
+    if (Date.now() - formOpenedAtRef.current < MIN_FORM_FILL_MS) {
+      setErrorMessage(t.public.errTooFast);
       return;
     }
 
@@ -577,6 +591,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           fbp,
           fbc,
           ...(otpToken ? { otpToken } : {}),
+          formFillMs: Date.now() - formOpenedAtRef.current,
           ...utm,
           ...affParams,
         }),
@@ -1002,6 +1017,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                         : 'border-slate-300 dark:border-[#383a44] focus:border-brand-700 focus:ring-brand-700'
                     }`}
                   />
+                  {hasInvalidOperatorPrefix(phoneNumber) && (
+                    <p data-testid="phone-operator-hint" className="mt-1.5 text-[11px] font-semibold text-red-600 dark:text-red-400 leading-snug">
+                      {phoneOperatorError}
+                    </p>
+                  )}
                 </div>
               )}
 

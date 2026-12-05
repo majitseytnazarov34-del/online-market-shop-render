@@ -9,8 +9,13 @@ import { MetaMarketingService } from '../metaService.ts';
 import { NotificationService } from '../telegramService.ts';
 import { getSiteSettings } from '../siteSettings.ts';
 import { consumeOtpToken, requestOtp, verifyOtp } from '../otpService.ts';
+import { uz as uzTexts } from '../../i18n/translations/uz.ts';
 import {
   checkCustomerPhone,
+  fillOperatorCodes,
+  isTooFastFormSubmit,
+  ORDER_LIMIT_MAX,
+  ORDER_LIMIT_WINDOW_MS,
   isOtpCodeFormat,
   normalizeOtpChannel,
   normalizeUzbekPhone,
@@ -78,10 +83,39 @@ function buildProductUrlFromRequest(req: Request, slug: string): string | null {
   return `${proto}://${host}/promo/${encodeURIComponent(slug)}`;
 }
 
-export const PHONE_OPERATOR_ERROR =
-  'Mobil operator kodi noto‘g‘ri. +998 dan keyin 90, 91, 93, 94, 95, 97, 98, 99, 33, 88 yoki 77 bo‘lishi kerak.';
-export const PHONE_PATTERN_ERROR =
-  'Iltimos, haqiqiy telefon raqamingizni kiriting (bir xil yoki ketma-ket raqamlar qabul qilinmaydi).';
+// Uzbek server messages are the same texts as the buyer dictionary (Karakalpak pages translate them)
+export const PHONE_OPERATOR_ERROR = fillOperatorCodes(uzTexts.public.errPhoneOperator);
+export const PHONE_PATTERN_ERROR = uzTexts.public.errPhonePattern;
+export const TOO_FAST_ERROR = uzTexts.public.errTooFast;
+export const ORDER_LIMIT_ERROR = uzTexts.public.errTooManyOrders;
+
+// New orders per phone number and per IP within ORDER_LIMIT_WINDOW_MS (duplicates are not counted)
+const orderHistoryByPhone = new Map<string, number[]>();
+const orderHistoryByIp = new Map<string, number[]>();
+
+function recentOrders(map: Map<string, number[]>, key: string, now: number): number[] {
+  const list = (map.get(key) || []).filter(t => now - t < ORDER_LIMIT_WINDOW_MS);
+  if (list.length) map.set(key, list);
+  else map.delete(key);
+  return list;
+}
+
+export function isOrderLimitReached(phone: string, ip: string, now = Date.now()): boolean {
+  return (
+    recentOrders(orderHistoryByPhone, phone, now).length >= ORDER_LIMIT_MAX ||
+    recentOrders(orderHistoryByIp, ip, now).length >= ORDER_LIMIT_MAX
+  );
+}
+
+export function recordOrderForLimit(phone: string, ip: string, now = Date.now()): void {
+  orderHistoryByPhone.set(phone, [...recentOrders(orderHistoryByPhone, phone, now), now]);
+  orderHistoryByIp.set(ip, [...recentOrders(orderHistoryByIp, ip, now), now]);
+}
+
+export function resetOrderLimitsForTests(): void {
+  orderHistoryByPhone.clear();
+  orderHistoryByIp.clear();
+}
 export const PHONE_FORMAT_ERROR = 'Telefon raqami +998 va 9 ta raqamdan iborat bo‘lishi kerak. Masalan: +998 90 123 45 67';
 export const OTP_REQUIRED_ERROR = 'Buyurtmani yuborish uchun telefon raqamingizni tasdiqlash kodi bilan tasdiqlang.';
 
@@ -178,6 +212,11 @@ router.post('/submit', async (req, res) => {
       return res.json({ success: true, message: 'Buyurtmangiz qabul qilindi!' });
     }
 
+    // 1b. Bot speed check: form submitted less than 2 seconds after it was opened
+    if (isTooFastFormSubmit(req.body.formFillMs)) {
+      return res.status(400).json({ error: TOO_FAST_ERROR, code: 'TOO_FAST' });
+    }
+
     // 2. IP rate limiting
     const rateCheck = checkSubmissionRateLimit(clientIp);
     if (!rateCheck.allowed) {
@@ -263,12 +302,14 @@ router.post('/submit', async (req, res) => {
       return res.status(400).json({ error: 'Mahsulot topilmadi.' });
     }
 
+    let phoneVerified = false;
     // 4b. Optional 18+ / phone confirmation (only products with requirePhoneOtp + a delivery channel)
     if (productRequiresOtp(productRow)) {
       const tokenOk = consumeOtpToken({ productId: productRow.id, phone: normalizedPhone, token: req.body.otpToken });
       if (!tokenOk) {
         return res.status(400).json({ error: OTP_REQUIRED_ERROR, code: 'OTP_REQUIRED' });
       }
+      phoneVerified = true;
     }
 
     // 5. Duplicate Submission Prevention (5 min window for same phone + same product)
@@ -501,6 +542,11 @@ router.post('/submit', async (req, res) => {
       phoneNumber: normalizedPhone,
     });
 
+    // 5c. Per phone / per IP order limit (more than ORDER_LIMIT_MAX new orders in 15 minutes)
+    if (isOrderLimitReached(normalizedPhone, clientIp)) {
+      return res.status(429).json({ error: ORDER_LIMIT_ERROR, code: 'ORDER_LIMIT' });
+    }
+
     // 6. Save Lead to PostgreSQL
     const leadUuid = `lead-${crypto.randomUUID()}`;
     const newLead = await db.insert(leads).values({
@@ -516,6 +562,7 @@ router.post('/submit', async (req, res) => {
       quantity: finalQuantity,
       totalAmount,
       region: finalRegion,
+      phoneVerified,
       status: 'Yangi',
       utmSource: effectiveUtmSource,
       utmMedium: effectiveUtmMedium,
@@ -545,6 +592,7 @@ router.post('/submit', async (req, res) => {
       commissionRateSnapshot: initialCommission.commissionRateSnapshot,
       commissionTargetStatusSnapshot: initialCommission.commissionTargetStatusSnapshot,
     }).returning();
+    recordOrderForLimit(normalizedPhone, clientIp);
 
     // 7. Track Event for Meta Conversions API with deduplication eventId
     const eventId = `lead_evt_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
@@ -595,6 +643,7 @@ router.post('/submit', async (req, res) => {
       totalAmount,
       selectedSize: finalSelectedSize,
       region: finalRegion,
+      phoneVerified,
       currency: productRow.currency,
       subdomain: productRow.slug,
       productUrl: buildProductUrlFromRequest(req, productRow.slug),

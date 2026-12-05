@@ -31,7 +31,7 @@ import {
 } from '../../lib/landingLanguage.ts';
 import { kaaSourceKey, translateUzToKaa } from '../../lib/kaaTranslator.ts';
 import { kaaLanding, translateServerErrorToKaa, translateStandardLineToKaa } from '../../i18n/landing/kaa.ts';
-import { eq, desc, and } from 'drizzle-orm';
+import { eq, desc, and, sql } from 'drizzle-orm';
 import {
   createSession,
   getUserWithPermissions,
@@ -106,6 +106,13 @@ import {
 } from '../../lib/affiliateCommission.ts';
 import { createPartnerSession, invalidateAllPartnerSessions } from '../partnerAuth.ts';
 import {
+  isOrderLimitReached,
+  ORDER_LIMIT_ERROR,
+  recordOrderForLimit,
+  resetOrderLimitsForTests,
+  TOO_FAST_ERROR,
+} from '../routes/leadRoutes.ts';
+import {
   getOrLoadLanding,
   invalidateLandingCache,
   invalidateLandingCacheOnWrite,
@@ -116,6 +123,10 @@ import { loadPublicLandingBySlug, loadPublicLandingByStream, publicProductColumn
 import { parseStorefrontPath as parseStorefrontPathForLp } from '../../lib/siteLinks.ts';
 import {
   checkCustomerPhone,
+  fillOperatorCodes,
+  hasInvalidOperatorPrefix,
+  isTooFastFormSubmit,
+  ORDER_LIMIT_MAX,
   hasValidUzbekOperatorCode,
   isSequentialOrRepeatedPhone,
   normalizeOtpChannel,
@@ -2702,29 +2713,31 @@ async function runTests() {
 
     // 74. Phone anti-spam rules for every order: operator code + repeated/sequential digits
     {
-      const okCodes = ['90', '91', '93', '94', '95', '97', '98', '99', '33', '88', '77'];
+      const okCodes = ['90', '91', '92', '93', '94', '95', '97', '98', '99', '33', '50', '77', '80', '87', '88', '20', '70'];
       assert(
         okCodes.every(c => hasValidUzbekOperatorCode(`+998 ${c} 214 53 86`)) &&
-          !hasValidUzbekOperatorCode('+998 87 214 53 86') &&
+          !hasValidUzbekOperatorCode('+998 21 214 53 86') &&
           !hasValidUzbekOperatorCode('+998 11 214 53 86') &&
+          !hasValidUzbekOperatorCode('+998 96 214 53 86') &&
           hasValidUzbekOperatorCode('901234567') === true &&
           checkCustomerPhone('+998 90 214 53 86') === null &&
           checkCustomerPhone('+998 90 123 45 67') === 'pattern' &&
-          checkCustomerPhone('+998 92 214 53 86') === 'operator' &&
+          checkCustomerPhone('+998 21 214 53 86') === 'operator' &&
           checkCustomerPhone('+998 90 111 11 11') === 'pattern' &&
+          checkCustomerPhone('+998 99 000 00 00') === 'pattern' &&
+          checkCustomerPhone('+998 90 999 99 99') === 'pattern' &&
           checkCustomerPhone('+998 90 123 45 6') === 'format' &&
           isSequentialOrRepeatedPhone('+998 93 765 43 21') &&
           isSequentialOrRepeatedPhone('+998 99 999 99 99') &&
           !isSequentialOrRepeatedPhone('+998 90 998 87 76') &&
-          uz.public.errPhoneOperator.includes('90, 91, 93') &&
+          hasInvalidOperatorPrefix('+998 21') && !hasInvalidOperatorPrefix('+998 2') && !hasInvalidOperatorPrefix('+998 20 1') &&
+          fillOperatorCodes(uz.public.errPhoneOperator).includes('90, 91, 92, 93') &&
+          fillOperatorCodes(uz.public.errPhoneOperator).includes('20, 70') &&
           kaaLanding.public.errPhoneOperator !== uz.public.errPhoneOperator &&
-          translateServerErrorToKaa(
-            'Mobil operator kodi noto‘g‘ri. +998 dan keyin 90, 91, 93, 94, 95, 97, 98, 99, 33, 88 yoki 77 bo‘lishi kerak.'
-          ) === kaaLanding.public.errPhoneOperator &&
-          translateServerErrorToKaa(
-            'Iltimos, haqiqiy telefon raqamingizni kiriting (bir xil yoki ketma-ket raqamlar qabul qilinmaydi).'
-          ) === kaaLanding.public.errPhonePattern,
-        'Test 74: order phones need a mobile operator code (90/91/93/94/95/97/98/99/33/88/77) and no repeated/sequential digits; uz + kaa errors'
+          translateServerErrorToKaa(fillOperatorCodes(uz.public.errPhoneOperator)) ===
+            fillOperatorCodes(kaaLanding.public.errPhoneOperator) &&
+          translateServerErrorToKaa(uz.public.errPhonePattern) === kaaLanding.public.errPhonePattern,
+        'Test 74: order phones need a central-list operator code (90-99, 33, 50, 77, 80, 87, 88, 20, 70; 21 rejected) and no repeated/sequential digits; uz + kaa errors'
       );
     }
 
@@ -2898,6 +2911,38 @@ async function runTests() {
           badStream.status === 400 &&
           lp.view === 'promo' && lp.slug === 'smart-soat',
         'Test 78: landing payload selects public columns only, stays cached until an admin change invalidates it; /lp/:slug opens the promo landing'
+      );
+    }
+
+    // 79. Bot protection on every order form: fast-submit check, 3 orders / 15 min per phone and per IP,
+    //     phone_verified column; Karakalpak versions of the spam errors
+    {
+      resetOrderLimitsForTests();
+      const t0 = 1_900_000_000_000;
+      const phone = '+998902145386';
+      for (let i = 0; i < ORDER_LIMIT_MAX; i++) recordOrderForLimit(phone, '10.1.1.1', t0 + i * 1000);
+      const phoneBlocked = isOrderLimitReached(phone, '10.9.9.9', t0 + 5000);
+      const ipBlocked = isOrderLimitReached('+998912145386', '10.1.1.1', t0 + 5000);
+      const otherOk = !isOrderLimitReached('+998912145386', '10.2.2.2', t0 + 5000);
+      const afterWindow = !isOrderLimitReached(phone, '10.1.1.1', t0 + 15 * 60 * 1000 + 3000);
+      resetOrderLimitsForTests();
+      const leadCols = (await db.execute(
+        sql`select column_default from information_schema.columns where table_name = 'leads' and column_name = 'phone_verified'`
+      )) as unknown as { rows: Array<{ column_default: unknown }> };
+      assert(
+        isTooFastFormSubmit(800) && isTooFastFormSubmit(1999) && !isTooFastFormSubmit(2000) && !isTooFastFormSubmit(9000) &&
+          !isTooFastFormSubmit(undefined) && isTooFastFormSubmit('abc') &&
+          phoneBlocked && ipBlocked && otherOk && afterWindow &&
+          leadCols.rows.length === 1 && String(leadCols.rows[0].column_default) === 'false' &&
+          TOO_FAST_ERROR === uz.public.errTooFast && ORDER_LIMIT_ERROR === uz.public.errTooManyOrders &&
+          translateServerErrorToKaa(TOO_FAST_ERROR) === kaaLanding.public.errTooFast &&
+          translateServerErrorToKaa(ORDER_LIMIT_ERROR) === kaaLanding.public.errTooManyOrders &&
+          kaaLanding.public.errTooManyOrders.includes('15 minut') &&
+          formatTgForBrandTest({
+            leadUuid: 'lead-x', customerName: 'A', phoneNumber: phone, productTitle: 'P', discountPrice: 1, currency: "so'm", subdomain: 'p',
+            phoneVerified: true,
+          }).includes('Telefon tasdiqlangan'),
+        'Test 79: <2s submits rejected, max 3 orders per phone/IP in 15 min, leads.phone_verified (default false) + Telegram line; uz/kaa spam errors'
       );
     }
 

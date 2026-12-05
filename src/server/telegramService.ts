@@ -14,6 +14,8 @@ export interface NotificationPayload {
   totalAmount?: number;
   selectedSize?: string | null;
   region?: string | null;
+  /** Buyer confirmed the order with the 4-digit code (OTP products) */
+  phoneVerified?: boolean;
   currency: string;
   subdomain: string;
   /** Absolute product page URL on the site's current domain (optional) */
@@ -103,6 +105,7 @@ export function formatNewLeadTelegramMessage(payload: NotificationPayload): stri
     `💰 <b>Jami summa:</b> <b>${escapeHtml(priceFormatted)}</b>\n` +
     `👤 <b>Mijozning ismi:</b> ${escapeHtml(payload.customerName)}\n` +
     `📞 <b>Telefon raqami:</b> ${escapeHtml(payload.phoneNumber)}\n` +
+    (payload.phoneVerified ? `✅ <b>Telefon tasdiqlangan</b> (kod bilan)\n` : '') +
     regionLine +
     streamLine +
     `🌐 <b>Kelgan manbasi (UTM / Reklama):</b> ${escapeHtml(sourceLabel)}\n` +

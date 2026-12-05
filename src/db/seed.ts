@@ -95,6 +95,10 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS otp_channel text NOT NULL DEFAULT 'sms';
     `);
     await pool.query(`
+      ALTER TABLE leads
+        ADD COLUMN IF NOT EXISTS phone_verified boolean NOT NULL DEFAULT false;
+    `);
+    await pool.query(`
       ALTER TABLE owner_streams
         ADD COLUMN IF NOT EXISTS landing_language text NOT NULL DEFAULT 'uz',
         ADD COLUMN IF NOT EXISTS kaa_title text,
@@ -147,6 +151,8 @@ export async function ensureSchemaExtensions(): Promise<void> {
 }
 
 export async function seedDatabase() {
+  // Older databases may lack columns the current schema selects (e.g. leads.phone_verified).
+  await ensureSchemaExtensions();
   console.log('Seeding roles and permissions...');
 
   // 1. Roles

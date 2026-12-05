@@ -8,6 +8,7 @@
  */
 import type { TranslationDictionary } from '../types';
 import { uz } from '../translations/uz.ts';
+import { fillOperatorCodes } from '../../lib/phoneSecurity.ts';
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
 
@@ -52,8 +53,10 @@ const kaaOverrides: DeepPartial<TranslationDictionary> = {
     errSizeRequired: 'Iltimas, ónim ólshemin tańlań.',
     quantityLabel: 'Sanı',
     quantityPrompt: 'Neshewin almaqshısız, belgileń:',
-    errPhoneOperator: 'Mobil operator kodı qáte. +998 den keyin 90, 91, 93, 94, 95, 97, 98, 99, 33, 88 yamasa 77 bolıwı kerek.',
+    errPhoneOperator: 'Mobil operator kodı qáte. +998 den keyin tómendegi kodlardıń biri bolıwı kerek: {codes}.',
     errPhonePattern: 'Iltimas, haqıyqıy telefon nomerińizdi kiritiń (birdey yamasa izbe-iz sanlar qabıl etilmeydi).',
+    errTooFast: 'Buyırtpa júdá tez jiberildi. Iltimas, maǵlıwmatlardı tekserip, qaytadan jiberiń.',
+    errTooManyOrders: 'Bul nomer yamasa qurılmadan qısqa waqıtta júdá kóp buyırtpa jiberildi. Iltimas, 15 minuttan keyin qaytadan urınıp kóriń.',
     otpTitle: 'Telefon nomerin tastıyıqlań',
     otpSentTo: '{phone} nomerine {channel} arqalı 4 xanalı kod jiberildi.',
     otpChannelSms: 'SMS',
@@ -169,6 +172,7 @@ export function translateStandardLineToKaa(text: string): string {
 }
 
 /** Order-submission errors returned by the server (Uzbek) → Karakalpak. Unknown messages pass through. */
+const kaaPublicErrors = kaaLanding.public;
 const SERVER_ERROR_MAP: Array<[string, string]> = [
   ['Iltimos, ismingizni to‘liq kiriting (kamida 2 ta harf).', 'Iltimas, atıńızdı tolıq kiritiń (keminde 2 hárip).'],
   [
@@ -195,7 +199,9 @@ const SERVER_ERROR_MAP: Array<[string, string]> = [
     'Júdá kóp buyırtpa jiberildi. Iltimas, azǵana kútip qaytadan urınıp kóriń.',
   ],
   ['Serverda xatolik yuz berdi.', 'Serverde qátelik júz berdi.'],
-  ['Mobil operator kodi noto‘g‘ri. +998 dan keyin 90, 91, 93, 94, 95, 97, 98, 99, 33, 88 yoki 77 bo‘lishi kerak.', 'Mobil operator kodı qáte. +998 den keyin 90, 91, 93, 94, 95, 97, 98, 99, 33, 88 yamasa 77 bolıwı kerek.'],
+  [fillOperatorCodes(uz.public.errPhoneOperator), fillOperatorCodes(kaaPublicErrors.errPhoneOperator)],
+  [uz.public.errTooFast, kaaPublicErrors.errTooFast],
+  [uz.public.errTooManyOrders, kaaPublicErrors.errTooManyOrders],
   ['Iltimos, haqiqiy telefon raqamingizni kiriting (bir xil yoki ketma-ket raqamlar qabul qilinmaydi).', 'Iltimas, haqıyqıy telefon nomerińizdi kiritiń (birdey yamasa izbe-iz sanlar qabıl etilmeydi).'],
   ['Buyurtmani yuborish uchun telefon raqamingizni tasdiqlash kodi bilan tasdiqlang.', 'Buyırtpanı jiberiw ushın telefon nomerińizdi tastıyıqlaw kodı menen tastıyıqlań.'],
   ['Juda ko‘p urinish. Iltimos, biroz kutib qayta urinib ko‘ring.', 'Júdá kóp urınıw. Iltimas, azǵana kútip qaytadan urınıp kóriń.'],

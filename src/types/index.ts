@@ -160,6 +160,8 @@ export interface Lead {
   leadUuid: string;
   customerName: string;
   phoneNumber: string;
+  /** Confirmed with the 4-digit code (OTP products) */
+  phoneVerified?: boolean;
   productId: number | null;
   productTitleSnapshot: string;
   productSubdomain: string;

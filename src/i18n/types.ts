@@ -73,6 +73,8 @@ export interface TranslationDictionary {
     quantityPrompt: string;
     errPhoneOperator: string;
     errPhonePattern: string;
+    errTooFast: string;
+    errTooManyOrders: string;
     otpTitle: string;
     otpSentTo: string;
     otpChannelSms: string;
@@ -539,6 +541,8 @@ export interface TranslationDictionary {
     filterSuspiciousOnly: string;
     suspiciousBadge: string;
     invalidPhoneBadge: string;
+    phoneVerifiedBadge: string;
+    phoneVerifiedHint: string;
     suspiciousNameReason: string;
     invalidPhoneReason: string;
     quickStatusUpdated: string;
