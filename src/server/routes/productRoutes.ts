@@ -4,24 +4,31 @@ import fs from 'fs/promises';
 import path from 'path';
 import express, { Router } from 'express';
 import { db } from '../../db/index.ts';
-import { products, productCreatives, sessions, vendors, leads, affiliateStreams, ownerStreams } from '../../db/schema.ts';
+import { products, productCreatives, sessions, vendors, leads } from '../../db/schema.ts';
 import { eq, desc, and, gt, sql } from 'drizzle-orm';
 import { normalizeProductType } from '../../lib/productType.ts';
-import { normalizeLandingLanguage, resolveKaaProductTexts } from '../../lib/landingLanguage.ts';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import {
   calculateDiscountPercent,
   parseProductSizes,
   normalizeRegionFieldMode,
-  resolveRegionFieldVisibility,
 } from '../../lib/leadValidation.ts';
-import { getSiteSettings } from '../siteSettings.ts';
 import { normalizeCpaModel, normalizeCpaTargetStatus } from '../../lib/affiliateCommission.ts';
 import { normalizeProductTrustBadges, normalizeProductVariants } from '../../lib/productCatalog.ts';
 import { saveUploadedFile } from '../storage.ts';
+import {
+  isValidStreamCode,
+  loadPublicLandingBySlug,
+  loadPublicLandingByStream,
+  stripInternalCpaFields,
+  withRegionFieldVisibility,
+} from '../landingData.ts';
+import { invalidateLandingCacheOnWrite, PUBLIC_LANDING_CACHE_CONTROL } from '../landingCache.ts';
 
 const router = Router();
+// Product create / edit / publish / move / duplicate / delete → public landing cache is cleared
+router.use(invalidateLandingCacheOnWrite);
 
 // Reserved system subdomains that products cannot use
 const RESERVED_SUBDOMAINS = ['admin', 'api', 'www', 'app', 'mail', 'auth', 'cdn', 'static', 'dashboard'];
@@ -52,40 +59,6 @@ async function hasValidAdminSession(req: AuthRequest): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-// Adds the resolved `showRegionField` flag (product override or global site setting) for the order form
-async function withRegionFieldVisibility<T extends { regionFieldMode?: string | null }>(
-  list: T[]
-): Promise<Array<T & { showRegionField: boolean }>> {
-  const settings = await getSiteSettings();
-  return list.map((p) => ({
-    ...p,
-    showRegionField: resolveRegionFieldVisibility(p.regionFieldMode, settings.orderFormRegionEnabled),
-  }));
-}
-
-function stripInternalCpaFields<T extends Record<string, any>>(product: T): T {
-  const {
-    cpaEnabled: _e,
-    cpaModel: _m,
-    cpaCommissionValue: _v,
-    cpaTargetStatus: _t,
-    vendorId: _vi,
-    vendorName: _vn,
-    vendorDispatchTime: _vd,
-    salesCount: _sc,
-    conversionRate: _cr,
-    isTop: _it,
-    isSandbox: _is,
-    leadBonus: _lb,
-    preorderCount: _pc,
-    isContest: _ic,
-    deactivatedAt: _da,
-    creatives: _crv,
-    ...publicSafe
-  } = product;
-  return publicSafe as T;
 }
 
 function parseOptionalNonNegativeNumber(raw: unknown, fallback: number): number | null {
@@ -296,24 +269,32 @@ router.get('/catalog', async (_req, res) => {
 });
 
 // GET /api/products/by-slug/:slug (Public product landing page)
+// Buyers get a cached payload (5 min in memory + short HTTP cache); admins always read the live row.
 router.get('/by-slug/:slug', async (req: AuthRequest, res) => {
   const slug = sanitizeSlug(req.params.slug);
+  // Storefront view: 'catalog' (/shop/product/:slug) or 'promo' (/promo/:slug, /lp/:slug, legacy /?p= and /p/)
+  const view = req.query.view === 'catalog' ? 'catalog' : req.query.view === 'promo' ? 'promo' : null;
+  res.setHeader('Vary', 'Authorization, Cookie');
   try {
+    const isAdmin = await hasValidAdminSession(req);
+    if (!isAdmin) {
+      const cached = await loadPublicLandingBySlug(slug, view);
+      if (cached.status === 200) res.setHeader('Cache-Control', PUBLIC_LANDING_CACHE_CONTROL);
+      return res.status(cached.status).json(cached.body);
+    }
+
+    res.setHeader('Cache-Control', 'private, no-store');
     const rows = await db.select().from(products).where(eq(products.slug, slug)).limit(1);
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Mahsulot topilmadi.' });
     }
-
     const product = rows[0];
-    const isAdmin = await hasValidAdminSession(req);
-    const isPreview = req.query.preview === 'true' && isAdmin;
+    const isPreview = req.query.preview === 'true';
 
     if (!product.isPublished && !isPreview) {
       return res.status(404).json({ error: 'Ushbu mahsulot hozirda e\'lon qilinmagan.' });
     }
 
-    // Storefront view: 'catalog' (/shop/product/:slug) or 'promo' (/promo/:slug, legacy /?p= and /p/)
-    const view = req.query.view === 'catalog' ? 'catalog' : req.query.view === 'promo' ? 'promo' : null;
     if (view && !isPreview) {
       // Catalog products open only as catalog pages; CPA products only as target landings
       const type = normalizeProductType(product.productType);
@@ -325,13 +306,9 @@ router.get('/by-slug/:slug', async (req: AuthRequest, res) => {
       }
     }
 
-    if (isAdmin) {
-      const [enriched] = await enrichProductsList([product]);
-      const [withRegion] = await withRegionFieldVisibility([enriched]);
-      return res.json({ product: withRegion });
-    }
-    const [publicProduct] = await withRegionFieldVisibility([stripInternalCpaFields(product)]);
-    res.json({ product: publicProduct });
+    const [enriched] = await enrichProductsList([product]);
+    const [withRegion] = await withRegionFieldVisibility([enriched]);
+    return res.json({ product: withRegion });
   } catch (error) {
     console.error('Fetch product by slug error:', error);
     res.status(500).json({ error: 'Mahsulot ma\'lumotini yuklashda xatolik yuz berdi.' });
@@ -341,63 +318,13 @@ router.get('/by-slug/:slug', async (req: AuthRequest, res) => {
 // GET /api/products/by-stream/:code (Resolve published product from partner or owner stream code)
 router.get('/by-stream/:code', async (req: AuthRequest, res) => {
   const code = typeof req.params.code === 'string' ? req.params.code.trim() : '';
-  if (!code || !/^[A-Za-z0-9_-]{3,32}$/.test(code)) {
+  if (!code || !isValidStreamCode(code)) {
     return res.status(400).json({ error: 'Noto‘g‘ri oqim kodi.' });
   }
-
   try {
-    let targetProductId: number | null = null;
-    // Karakalpak landing is available ONLY for site-owner streams (never for CPA partner streams)
-    let landingLanguage: 'uz' | 'kaa' = 'uz';
-    let kaaStream: { kaaTitle: string | null; kaaDescription: string | null; kaaSourceKey: string | null } | null = null;
-    const affStreamRows = await db
-      .select({ productId: affiliateStreams.productId })
-      .from(affiliateStreams)
-      .where(eq(affiliateStreams.streamCode, code))
-      .limit(1);
-
-    if (affStreamRows.length > 0) {
-      targetProductId = affStreamRows[0].productId;
-    } else {
-      const ownStreamRows = await db
-        .select({
-          productId: ownerStreams.productId,
-          landingLanguage: ownerStreams.landingLanguage,
-          kaaTitle: ownerStreams.kaaTitle,
-          kaaDescription: ownerStreams.kaaDescription,
-          kaaSourceKey: ownerStreams.kaaSourceKey,
-        })
-        .from(ownerStreams)
-        .where(eq(ownerStreams.streamCode, code))
-        .limit(1);
-      if (ownStreamRows.length > 0) {
-        targetProductId = ownStreamRows[0].productId;
-        landingLanguage = normalizeLandingLanguage(ownStreamRows[0].landingLanguage);
-        kaaStream = ownStreamRows[0];
-      }
-    }
-
-    if (!targetProductId) {
-      return res.status(404).json({ error: 'Oqim topilmadi.' });
-    }
-
-    const prodRows = await db
-      .select()
-      .from(products)
-      .where(and(eq(products.id, targetProductId), eq(products.isPublished, true)))
-      .limit(1);
-
-    if (prodRows.length === 0) {
-      return res.status(404).json({ error: 'Mahsulot topilmadi.' });
-    }
-
-    const [streamProduct] = await withRegionFieldVisibility([stripInternalCpaFields(prodRows[0])]);
-    if (landingLanguage === 'kaa' && kaaStream) {
-      // Karakalpak landing: product name and description in Karakalpak (stored or auto-translated)
-      const kaa = resolveKaaProductTexts(kaaStream, prodRows[0]);
-      return res.json({ product: { ...streamProduct, title: kaa.title, description: kaa.description }, landingLanguage });
-    }
-    res.json({ product: streamProduct, landingLanguage });
+    const cached = await loadPublicLandingByStream(code);
+    if (cached.status === 200) res.setHeader('Cache-Control', PUBLIC_LANDING_CACHE_CONTROL);
+    res.status(cached.status).json(cached.body);
   } catch (error) {
     console.error('Fetch product by stream error:', error);
     res.status(500).json({ error: 'Mahsulot ma\'lumotini yuklashda xatolik yuz berdi.' });

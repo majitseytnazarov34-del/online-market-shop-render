@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import confetti from 'canvas-confetti';
 import { CheckCircle2, ExternalLink, PhoneCall, Sparkles, X } from 'lucide-react';
 import { uz } from '../../i18n/translations/uz.ts';
 import { OwnerStreamCta } from '../../types/index.ts';
@@ -81,12 +80,22 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
   }, [redirectSeconds, safeSocialUrl]);
 
   useEffect(() => {
-    confetti({
-      particleCount: 100,
-      spread: 70,
-      origin: { y: 0.6 },
-      colors: ['#6D1A36', '#8C2446', '#E896AF', '#FDF2F5'],
-    });
+    // Confetti library is loaded only when an order succeeds (kept out of the landing bundle)
+    let cancelled = false;
+    import('canvas-confetti')
+      .then(({ default: confetti }) => {
+        if (cancelled) return;
+        confetti({
+          particleCount: 100,
+          spread: 70,
+          origin: { y: 0.6 },
+          colors: ['#6D1A36', '#8C2446', '#E896AF', '#FDF2F5'],
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (

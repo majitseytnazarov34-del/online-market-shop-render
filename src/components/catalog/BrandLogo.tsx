@@ -17,6 +17,9 @@ export const BrandLogo: React.FC<{ size?: 'sm' | 'md'; showName?: boolean; class
         <img
           src={logoUrl}
           alt={brandName}
+          width={size === 'sm' ? 24 : 36}
+          height={size === 'sm' ? 24 : 36}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setBroken(true)}
           className={`${box} rounded-lg object-contain shrink-0`}

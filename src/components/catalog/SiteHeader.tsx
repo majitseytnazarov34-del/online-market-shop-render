@@ -119,7 +119,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
                     className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50 dark:hover:bg-[#2a2a31]"
                   >
                     {p.mainImage ? (
-                      <img src={p.mainImage} alt="" referrerPolicy="no-referrer" className="w-10 h-10 rounded-lg object-cover shrink-0" />
+                      <img src={p.mainImage} alt="" width={40} height={40} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-10 h-10 rounded-lg object-cover shrink-0" />
                     ) : (
                       <span className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-[#2a2a31] shrink-0" />
                     )}

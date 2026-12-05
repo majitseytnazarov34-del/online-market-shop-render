@@ -28,7 +28,10 @@ export const ProductCard: React.FC<{ product: CatalogProduct }> = ({ product }) 
           <img
             src={product.mainImage}
             alt={product.title}
+            width={400}
+            height={400}
             loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover text-[0px] transition-transform duration-500 group-hover:scale-[1.04]"
           />

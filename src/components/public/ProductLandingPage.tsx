@@ -242,6 +242,29 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const activeMedia: 'image' | 'video' = activeSlide.type;
   const selectedImage = activeSlide.type === 'image' ? activeSlide.src : product.mainImage;
 
+  // Video players (YouTube iframe / MP4) are mounted only after the first paint has settled:
+  // an idle callback (max 1.5 s) after the landing renders, so they never compete with the hero
+  // image and the order form for bandwidth (FCP / LCP on 3G-4G in-app browsers).
+  const [mediaReady, setMediaReady] = useState(false);
+  useEffect(() => {
+    let done = false;
+    const ready = () => {
+      if (!done) {
+        done = true;
+        setMediaReady(true);
+      }
+    };
+    const ric = (window as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => number) | undefined;
+    const timer = window.setTimeout(() => {
+      if (ric) ric(ready, { timeout: 500 });
+      else ready();
+    }, 1000);
+    return () => {
+      done = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   // Standardized guarantee lines (or custom trust badges edited by admin)
   const trustBadgesList: string[] = React.useMemo(
     () => {
@@ -653,7 +676,30 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           >
             {/* Main Unified Media Viewer (Photo or Video inside same space-saving frame) */}
             <div className="relative aspect-square w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-100 dark:bg-[#19191F] border border-slate-200 dark:border-white/[0.08] shadow-xl group">
-              {activeMedia === 'video' && parsedVideo ? (
+              {activeMedia === 'video' && parsedVideo && !mediaReady ? (
+                // Lightweight placeholder until the player is allowed to load
+                <div className="relative w-full h-full" data-testid="video-facade">
+                  {videoThumbSrc ? (
+                    <img
+                      src={videoThumbSrc}
+                      alt={`${product.title} ${t.video.coverAltSuffix}`}
+                      width={800}
+                      height={800}
+                      loading="eager"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-slate-800 to-slate-950" />
+                  )}
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/30">
+                    <span className="w-14 h-14 rounded-full bg-brand-700 text-white flex items-center justify-center shadow-2xl">
+                      <Play className="w-6 h-6 fill-black ml-0.5" />
+                    </span>
+                  </span>
+                </div>
+              ) : activeMedia === 'video' && parsedVideo ? (
                 <ProductVideoPlayer
                   videoUrl={product.videoUrl}
                   title={product.title || t.productEditor.namePlaceholder}
@@ -672,6 +718,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   key={selectedImage}
                   src={selectedImage}
                   alt={product.title || t.productEditor.namePlaceholder}
+                  width={800}
+                  height={800}
+                  // Hero (LCP) image: eager + high priority; later gallery slides load normally
+                  loading="eager"
+                  fetchPriority={safeGalleryIndex === 0 ? 'high' : 'auto'}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />
@@ -705,6 +757,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       <img
                         src={img}
                         alt={`${product.title} ${idx + 1}`}
+                        width={64}
+                        height={64}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
@@ -727,6 +783,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       <img
                         src={videoThumbSrc}
                         alt={`${product.title} ${t.video.coverAltSuffix}`}
+                        width={64}
+                        height={64}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover opacity-70"
                       />

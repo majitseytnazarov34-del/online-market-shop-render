@@ -15,8 +15,11 @@ import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { getSiteSettings, updateSiteSettings } from '../siteSettings.ts';
 import { logAudit } from '../audit.ts';
 import { NotificationService } from '../telegramService.ts';
+import { invalidateLandingCacheOnWrite } from '../landingCache.ts';
 
 const router = Router();
+// System reset / cleanup → public landing cache is cleared
+router.use(invalidateLandingCacheOnWrite);
 
 const ENV_PLACEHOLDERS = new Set([
   '',

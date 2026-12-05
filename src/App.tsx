@@ -4,24 +4,77 @@
  * Legacy ad links (/p/:slug, /?p=slug, product subdomains, /?stream=CODE) open the promo landing.
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import { apiRequest } from './lib/api.ts';
 import { partnerApiRequest } from './lib/partnerApi.ts';
 import { Product, AdminUser, AffiliatePartner } from './types/index.ts';
 import { ProductLandingPage } from './components/public/ProductLandingPage.tsx';
 import { normalizeLandingLanguage, type LandingLanguage } from './lib/landingLanguage.ts';
-import { AdminLayout } from './components/admin/AdminLayout.tsx';
-import { AdminLogin } from './components/admin/AdminLogin.tsx';
-import { PartnerLogin } from './components/partner/PartnerLogin.tsx';
-import { PartnerPortal } from './components/partner/PartnerPortal.tsx';
-import { VendorApplyPage } from './components/public/VendorApplyPage.tsx';
-import { initMetaPixel } from './lib/metaPixel.ts';
+import { disableMetaPixel, initMetaPixel } from './lib/metaPixel.ts';
 import { uz } from './i18n/translations/uz.ts';
 import { useTheme } from './theme/ThemeContext.tsx';
-import { CatalogHome } from './components/catalog/CatalogHome.tsx';
 import { useBrand } from './brand/BrandContext.tsx';
 import { catalogProductPath, parseStorefrontPath, parseStreamPath, promoPath, type StorefrontView } from './lib/siteLinks.ts';
 import { storefrontViewForType } from './lib/productType.ts';
+
+// Code splitting: ad-landing visitors (/promo/:slug, /lp/:slug) download only the landing page bundle.
+// Admin, partner, vendor and catalog screens are separate chunks loaded on demand.
+const AdminLayout = lazy(() => import('./components/admin/AdminLayout.tsx').then(m => ({ default: m.AdminLayout })));
+const AdminLogin = lazy(() => import('./components/admin/AdminLogin.tsx').then(m => ({ default: m.AdminLogin })));
+const PartnerLogin = lazy(() => import('./components/partner/PartnerLogin.tsx').then(m => ({ default: m.PartnerLogin })));
+const PartnerPortal = lazy(() => import('./components/partner/PartnerPortal.tsx').then(m => ({ default: m.PartnerPortal })));
+const VendorApplyPage = lazy(() => import('./components/public/VendorApplyPage.tsx').then(m => ({ default: m.VendorApplyPage })));
+const CatalogHome = lazy(() => import('./components/catalog/CatalogHome.tsx').then(m => ({ default: m.CatalogHome })));
+
+/** Payload inlined by the server into index.html for landing URLs (see buildLandingInline in server.ts). */
+interface InlineLandingData {
+  slug?: string;
+  view?: string;
+  bySlug?: { status: number; body: any };
+  stream?: { code: string; status: number; body: any };
+}
+
+declare global {
+  interface Window {
+    __LANDING_DATA__?: InlineLandingData;
+  }
+}
+
+/** Takes the inlined by-slug payload once (public visitors only; admins always read live data). */
+function takeInlineBySlug(slug: string, view: StorefrontView, preview: boolean): BySlugResult | null {
+  const data = typeof window !== 'undefined' ? window.__LANDING_DATA__ : undefined;
+  if (!data?.bySlug || preview || view !== 'promo' || localStorage.getItem('admin_token')) return null;
+  if (data.view !== 'promo' || data.slug !== slug.trim().toLowerCase()) return null;
+  const { status, body } = data.bySlug;
+  delete data.bySlug;
+  if (status === 200 && body?.product) return { product: body.product };
+  return { error: body?.error || 'not_found', ...(body || {}), product: undefined };
+}
+
+interface ByStreamResult {
+  product: Product;
+  landingLanguage?: string;
+}
+
+/** By-stream payload: inlined by the server when it matches, otherwise fetched (throws when not found). */
+async function fetchProductByStream(code: string): Promise<ByStreamResult> {
+  const data = typeof window !== 'undefined' ? window.__LANDING_DATA__ : undefined;
+  if (data?.stream && data.stream.code === code && !localStorage.getItem('admin_token')) {
+    const { status, body } = data.stream;
+    delete data.stream;
+    if (status === 200 && body?.product) return body as ByStreamResult;
+    throw new Error(body?.error || 'not_found');
+  }
+  return apiRequest<ByStreamResult>(`/api/products/by-stream/${encodeURIComponent(code)}`);
+}
+
+function ScreenSpinner() {
+  return (
+    <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0F0F12] flex items-center justify-center">
+      <div className="w-10 h-10 border-2 border-brand-700 border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+}
 
 type PublicView = 'home' | StorefrontView;
 
@@ -42,6 +95,8 @@ interface BySlugResult {
 }
 
 async function fetchProductBySlug(slug: string, view: StorefrontView, preview: boolean): Promise<BySlugResult> {
+  const inline = takeInlineBySlug(slug, view, preview);
+  if (inline) return inline;
   const params = new URLSearchParams({ view });
   if (preview) params.set('preview', 'true');
   const token = localStorage.getItem('admin_token');
@@ -221,7 +276,13 @@ export default function App() {
           // Canonical address: /shop/product/:slug or /promo/:slug (query params such as utm/stream are kept)
           const isSubdomainRoute = !parseStorefrontPath(window.location.pathname).slug && !new URLSearchParams(window.location.search).get('p');
           if (!isSubdomainRoute) {
-            const canonical = finalView === 'catalog' ? catalogProductPath(product.slug) : promoPath(product.slug);
+            const onLpPath = /^\/lp\//.test(window.location.pathname);
+            const canonical =
+              finalView === 'catalog'
+                ? catalogProductPath(product.slug)
+                : onLpPath
+                ? `/lp/${encodeURIComponent(product.slug)}`
+                : promoPath(product.slug);
             if (window.location.pathname !== canonical || new URLSearchParams(window.location.search).has('p')) {
               replacePathKeepingQuery(canonical, ['p']);
             }
@@ -231,9 +292,7 @@ export default function App() {
         let slugLanguage: LandingLanguage = 'uz';
         if (product && finalView === 'promo' && route.streamCode) {
           try {
-            const streamRes = await apiRequest<{ product: Product; landingLanguage?: string }>(
-              `/api/products/by-stream/${encodeURIComponent(route.streamCode)}`
-            );
+            const streamRes = await fetchProductByStream(route.streamCode);
             if (streamRes.product?.id === product.id) {
               slugLanguage = normalizeLandingLanguage(streamRes.landingLanguage);
               if (slugLanguage === 'kaa') {
@@ -252,9 +311,7 @@ export default function App() {
         let streamProduct: Product | null = null;
         let streamLanguage: LandingLanguage = 'uz';
         try {
-          const streamRes = await apiRequest<{ product: Product; landingLanguage?: string }>(
-            `/api/products/by-stream/${encodeURIComponent(route.streamCode)}`
-          );
+          const streamRes = await fetchProductByStream(route.streamCode);
           streamProduct = streamRes.product || null;
           streamLanguage = normalizeLandingLanguage(streamRes.landingLanguage);
         } catch {
@@ -290,6 +347,12 @@ export default function App() {
     setIsLoading(true);
     try {
       const route = parseRouteFromLocation();
+      // Public pages: fetch the (non-secret) Pixel ID in parallel with the product data
+      const pixelConfigPromise =
+        !route.isAdminMode && !route.isPartnerMode && !route.isVendorApplyMode
+          ? apiRequest<{ pixelId: string | null; isLive?: boolean }>('/api/tracking/pixel-config')
+          : null;
+      pixelConfigPromise?.catch(() => {});
 
       if (route.isPartnerMode) {
         const partnerToken = localStorage.getItem('partner_token');
@@ -328,15 +391,14 @@ export default function App() {
 
       await loadRouteContent(route, authenticatedUser);
 
-      // Initialize Meta Pixel from public server config (non-secret Pixel ID only)
-      if (!route.isAdminMode && !route.isPartnerMode && !route.isVendorApplyMode) {
-        apiRequest<{ pixelId: string | null; isLive?: boolean }>('/api/tracking/pixel-config')
+      // Meta Pixel: config was requested in parallel above; fbevents.js itself loads after first paint
+      if (pixelConfigPromise) {
+        pixelConfigPromise
           .then(cfg => {
-            if (cfg?.pixelId) {
-              initMetaPixel(cfg.pixelId);
-            }
+            if (cfg?.pixelId) initMetaPixel(cfg.pixelId);
+            else disableMetaPixel();
           })
-          .catch(() => {});
+          .catch(() => disableMetaPixel());
       }
     } catch (err) {
       console.error('App initialization error:', err);
@@ -475,25 +537,36 @@ export default function App() {
 
   // 0. DEDICATED ISOLATED PARTNER PORTAL (/partner)
   if (isPartnerMode) {
-    if (!partnerUser) {
-      return <PartnerLogin onLoginSuccess={partner => setPartnerUser(partner)} />;
-    }
-    return <PartnerPortal partner={partnerUser} onLogout={handlePartnerLogout} />;
+    return (
+      <Suspense fallback={<ScreenSpinner />}>
+        {!partnerUser ? (
+          <PartnerLogin onLoginSuccess={partner => setPartnerUser(partner)} />
+        ) : (
+          <PartnerPortal partner={partnerUser} onLogout={handlePartnerLogout} />
+        )}
+      </Suspense>
+    );
   }
 
   // 0.5. PUBLIC VENDOR SELF-APPLICATION PORTAL (/vendor-apply)
   if (isVendorApplyMode) {
-    return <VendorApplyPage />;
+    return (
+      <Suspense fallback={<ScreenSpinner />}>
+        <VendorApplyPage />
+      </Suspense>
+    );
   }
 
   // 1. PRIVATE ADMIN PANEL (rendered ONLY when authenticated admin session is active)
   if (isAdminMode && adminUser) {
     return (
-      <AdminLayout
-        user={adminUser}
-        onLogout={handleLogout}
-        onOpenStore={(slug) => handleBackToStore(slug)}
-      />
+      <Suspense fallback={<ScreenSpinner />}>
+        <AdminLayout
+          user={adminUser}
+          onLogout={handleLogout}
+          onOpenStore={(slug) => handleBackToStore(slug)}
+        />
+      </Suspense>
     );
   }
 
@@ -501,7 +574,9 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0F0F12] flex flex-col">
       {publicView === 'home' ? (
-        <CatalogHome onSecretAdminOpen={openAdminSecretly} onVendorLogin={openAdminSecretly} />
+        <Suspense fallback={<ScreenSpinner />}>
+          <CatalogHome onSecretAdminOpen={openAdminSecretly} onVendorLogin={openAdminSecretly} />
+        </Suspense>
       ) : currentProduct ? (
         <ProductLandingPage
           key={`${publicView}:${currentProduct.id}`}
@@ -533,6 +608,7 @@ export default function App() {
 
       {/* Secret Login Modal triggered ONLY by Ctrl/Cmd+Shift+A or 5x rapid Footer click */}
       {isSecretLoginOpen && !adminUser && (
+        <Suspense fallback={null}>
         <AdminLogin
           onLoginSuccess={(user) => {
             setAdminUser(user);
@@ -546,6 +622,7 @@ export default function App() {
           }}
           onClose={() => setIsSecretLoginOpen(false)}
         />
+        </Suspense>
       )}
     </div>
   );

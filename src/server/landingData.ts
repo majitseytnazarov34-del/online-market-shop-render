@@ -1,0 +1,157 @@
+/**
+ * Public landing-page data (/promo/:slug, /lp/:slug, legacy /p/:slug, /oqim/:code, ?stream=CODE).
+ *
+ * Shared by the JSON API (productRoutes) and the HTML route in server.ts, which inlines the same
+ * payload into index.html so the landing renders without a second network round trip.
+ * Results are cached in memory (landingCache.ts) and invalidated on every admin change.
+ */
+import { and, eq, getTableColumns } from 'drizzle-orm';
+import { db } from '../db/index.ts';
+import { affiliateStreams, ownerStreams, products } from '../db/schema.ts';
+import { normalizeProductType } from '../lib/productType.ts';
+import { normalizeLandingLanguage, resolveKaaProductTexts } from '../lib/landingLanguage.ts';
+import { resolveRegionFieldVisibility } from '../lib/leadValidation.ts';
+import { getSiteSettings } from './siteSettings.ts';
+import { getOrLoadLanding, type CachedResponse } from './landingCache.ts';
+
+/** Columns never sent to buyers (CPA economics, vendor and ranking internals). */
+const INTERNAL_PRODUCT_COLUMNS = [
+  'cpaEnabled',
+  'cpaModel',
+  'cpaCommissionValue',
+  'cpaTargetStatus',
+  'vendorId',
+  'vendorName',
+  'vendorDispatchTime',
+  'salesCount',
+  'conversionRate',
+  'isTop',
+  'isSandbox',
+  'leadBonus',
+  'preorderCount',
+  'isContest',
+  'deactivatedAt',
+] as const;
+
+const allProductColumns = getTableColumns(products);
+
+/** Projection for public landing queries: only the fields the landing page renders. */
+export const publicProductColumns = Object.fromEntries(
+  Object.entries(allProductColumns).filter(([key]) => !(INTERNAL_PRODUCT_COLUMNS as readonly string[]).includes(key))
+) as Omit<typeof allProductColumns, (typeof INTERNAL_PRODUCT_COLUMNS)[number]>;
+
+export function stripInternalCpaFields<T extends Record<string, any>>(product: T): T {
+  const copy: Record<string, any> = { ...product };
+  for (const key of INTERNAL_PRODUCT_COLUMNS) delete copy[key];
+  delete copy.creatives;
+  return copy as T;
+}
+
+/** Adds the resolved `showRegionField` flag (product override or global site setting) for the order form. */
+export async function withRegionFieldVisibility<T extends { regionFieldMode?: string | null }>(
+  list: T[]
+): Promise<Array<T & { showRegionField: boolean }>> {
+  const settings = await getSiteSettings();
+  return list.map(p => ({
+    ...p,
+    showRegionField: resolveRegionFieldVisibility(p.regionFieldMode, settings.orderFormRegionEnabled),
+  }));
+}
+
+export function sanitizeSlug(slug: string): string {
+  return String(slug || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+export type LandingView = 'catalog' | 'promo' | null;
+
+/** Buyer-facing (non-admin) by-slug response, exactly as GET /api/products/by-slug/:slug returns it. */
+export function loadPublicLandingBySlug(rawSlug: string, view: LandingView): Promise<CachedResponse> {
+  const slug = sanitizeSlug(rawSlug);
+  return getOrLoadLanding(`slug:${slug}:${view || 'any'}`, async () => {
+    const rows = await db.select(publicProductColumns).from(products).where(eq(products.slug, slug)).limit(1);
+    if (rows.length === 0) return { status: 404, body: { error: 'Mahsulot topilmadi.' } };
+    const product = rows[0];
+    if (!product.isPublished) {
+      return { status: 404, body: { error: 'Ushbu mahsulot hozirda e\'lon qilinmagan.' } };
+    }
+    if (view) {
+      // Catalog products open only as catalog pages; CPA products only as target landings
+      const type = normalizeProductType(product.productType);
+      if (view === 'catalog' && type !== 'catalog') {
+        return { status: 404, body: { error: 'Ushbu mahsulot katalogda mavjud emas.', promoAvailable: true } };
+      }
+      if (view === 'promo' && type !== 'cpa') {
+        return { status: 404, body: { error: 'Ushbu mahsulot uchun reklama sahifasi yo‘q.', catalogAvailable: true } };
+      }
+    }
+    const [publicProduct] = await withRegionFieldVisibility([product]);
+    return { status: 200, body: { product: publicProduct } };
+  });
+}
+
+export function isValidStreamCode(code: string): boolean {
+  return /^[A-Za-z0-9_-]{3,32}$/.test(code);
+}
+
+/** GET /api/products/by-stream/:code response (partner or site-owner stream). */
+export function loadPublicLandingByStream(rawCode: string): Promise<CachedResponse> {
+  const code = String(rawCode || '').trim();
+  if (!isValidStreamCode(code)) return Promise.resolve({ status: 400, body: { error: 'Noto‘g‘ri oqim kodi.' } });
+  return getOrLoadLanding(`stream:${code}`, async () => {
+    let targetProductId: number | null = null;
+    // Karakalpak landing is available ONLY for site-owner streams (never for CPA partner streams)
+    let landingLanguage: 'uz' | 'kaa' = 'uz';
+    let kaaStream: { kaaTitle: string | null; kaaDescription: string | null; kaaSourceKey: string | null } | null = null;
+    const affStreamRows = await db
+      .select({ productId: affiliateStreams.productId })
+      .from(affiliateStreams)
+      .where(eq(affiliateStreams.streamCode, code))
+      .limit(1);
+
+    if (affStreamRows.length > 0) {
+      targetProductId = affStreamRows[0].productId;
+    } else {
+      const ownStreamRows = await db
+        .select({
+          productId: ownerStreams.productId,
+          landingLanguage: ownerStreams.landingLanguage,
+          kaaTitle: ownerStreams.kaaTitle,
+          kaaDescription: ownerStreams.kaaDescription,
+          kaaSourceKey: ownerStreams.kaaSourceKey,
+        })
+        .from(ownerStreams)
+        .where(eq(ownerStreams.streamCode, code))
+        .limit(1);
+      if (ownStreamRows.length > 0) {
+        targetProductId = ownStreamRows[0].productId;
+        landingLanguage = normalizeLandingLanguage(ownStreamRows[0].landingLanguage);
+        kaaStream = ownStreamRows[0];
+      }
+    }
+
+    if (!targetProductId) return { status: 404, body: { error: 'Oqim topilmadi.' } };
+
+    const prodRows = await db
+      .select(publicProductColumns)
+      .from(products)
+      .where(and(eq(products.id, targetProductId), eq(products.isPublished, true)))
+      .limit(1);
+    if (prodRows.length === 0) return { status: 404, body: { error: 'Mahsulot topilmadi.' } };
+
+    const [streamProduct] = await withRegionFieldVisibility([prodRows[0]]);
+    if (landingLanguage === 'kaa' && kaaStream) {
+      // Karakalpak landing: product name and description in Karakalpak (stored or auto-translated)
+      const kaa = resolveKaaProductTexts(kaaStream, prodRows[0]);
+      return {
+        status: 200,
+        body: { product: { ...streamProduct, title: kaa.title, description: kaa.description }, landingLanguage },
+      };
+    }
+    return { status: 200, body: { product: streamProduct, landingLanguage } };
+  });
+}

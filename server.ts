@@ -19,10 +19,84 @@ import ownerStreamRoutes from './src/server/routes/ownerStreamRoutes.ts';
 import { syncSuperAdminFromEnv } from './src/server/auth.ts';
 import { ensureCatalogPermissions, ensureSchemaExtensions } from './src/db/seed.ts';
 import { getSiteSettings } from './src/server/siteSettings.ts';
+import { isValidStreamCode, loadPublicLandingBySlug, loadPublicLandingByStream } from './src/server/landingData.ts';
 import fs from 'fs';
+import zlib from 'zlib';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+/** JSON safe to embed inside <script> (no "</script>", no U+2028/2029 line breaks). */
+function jsonForInlineScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function escapeHtmlAttr(v: string): string {
+  return v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function isPreloadableImage(url: unknown): url is string {
+  if (typeof url !== 'string' || !url) return false;
+  if (url.startsWith('/uploads/')) return true;
+  return /^https?:\/\/[^\s"'<>]+$/i.test(url);
+}
+
+const LANDING_INLINE_TIMEOUT_MS = 1200;
+
+/**
+ * For /promo/:slug, /lp/:slug, /p/:slug, ?p=slug, /oqim/:code and ?stream=CODE (public visitors only):
+ * a <script> with the same payload the client would fetch from /api/products/by-slug|by-stream, plus a
+ * high-priority preload of the hero image. Returns '' when nothing applies or the data is not ready in time.
+ */
+async function buildLandingInline(req: express.Request): Promise<string> {
+  try {
+    // Admin sessions use live preview data from the API (unpublished products etc.)
+    if (req.cookies?.admin_session) return '';
+    const pathname = req.path.replace(/\/+$/, '');
+    const pathMatch = /^\/(promo|lp|p)\/([^/]+)$/.exec(pathname);
+    const querySlug = typeof req.query.p === 'string' ? req.query.p : '';
+    let slug = pathMatch ? decodeURIComponent(pathMatch[2]) : querySlug;
+    const oqim = /^\/oqim\/([^/]+)$/.exec(pathname);
+    const streamCode = (oqim ? decodeURIComponent(oqim[1]) : typeof req.query.stream === 'string' ? req.query.stream : '').trim();
+    if (!slug && !streamCode) return '';
+    if (slug && !/^[A-Za-z0-9-]{1,120}$/.test(slug)) slug = '';
+
+    const work = Promise.all([
+      slug ? loadPublicLandingBySlug(slug, 'promo') : Promise.resolve(null),
+      streamCode && isValidStreamCode(streamCode) ? loadPublicLandingByStream(streamCode) : Promise.resolve(null),
+    ]);
+    const timeout = new Promise<null>(resolve => setTimeout(() => resolve(null), LANDING_INLINE_TIMEOUT_MS));
+    const result = await Promise.race([work, timeout]);
+    if (!result) return '';
+    const [bySlug, byStream] = result;
+
+    const data: Record<string, unknown> = { v: 1 };
+    let heroImage: unknown = null;
+    if (slug && bySlug) {
+      data.slug = slug.toLowerCase();
+      data.view = 'promo';
+      data.bySlug = bySlug;
+      if (bySlug.status === 200) heroImage = (bySlug.body as any)?.product?.mainImage;
+    }
+    if (streamCode && byStream) {
+      data.stream = { code: streamCode, ...byStream };
+      if (!heroImage && byStream.status === 200) heroImage = (byStream.body as any)?.product?.mainImage;
+    }
+    if (!data.bySlug && !data.stream) return '';
+
+    const preload = isPreloadableImage(heroImage)
+      ? `<link rel="preload" as="image" href="${escapeHtmlAttr(heroImage)}" fetchpriority="high" referrerpolicy="no-referrer">`
+      : '';
+    return `${preload}<script>window.__LANDING_DATA__=${jsonForInlineScript(data)}</script>`;
+  } catch {
+    return '';
+  }
+}
 
 async function startServer() {
   try {
@@ -118,6 +192,41 @@ async function startServer() {
   } else {
     // Production static serving
     const distPath = path.resolve(__dirname, 'dist');
+    // Hashed build assets (/assets/*.js|css): long-lived immutable cache + Brotli/gzip compressed in
+    // memory once per file (Node's built-in zlib, no extra dependency). Landing JS shrinks ~3x on 3G.
+    const assetsDir = path.resolve(distPath, 'assets');
+    const compressedAssets = new Map<string, { br: Buffer; gz: Buffer; type: string }>();
+    app.get('/assets/:file', (req, res, next) => {
+      const file = req.params.file;
+      if (!/^[\w.-]+\.(js|css)$/.test(file)) return next();
+      const accept = String(req.headers['accept-encoding'] || '');
+      const wantsBr = /\bbr\b/.test(accept);
+      const wantsGzip = /\bgzip\b/.test(accept);
+      if (!wantsBr && !wantsGzip) return next();
+      try {
+        let entry = compressedAssets.get(file);
+        if (!entry) {
+          const raw = fs.readFileSync(path.join(assetsDir, file));
+          entry = {
+            br: zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }),
+            gz: zlib.gzipSync(raw, { level: 9 }),
+            type: file.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8',
+          };
+          compressedAssets.set(file, entry);
+        }
+        res.setHeader('Content-Type', entry.type);
+        res.setHeader('Content-Encoding', wantsBr ? 'br' : 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.send(wantsBr ? entry.br : entry.gz);
+      } catch {
+        next();
+      }
+    });
+    app.use(
+      '/assets',
+      express.static(assetsDir, { index: false, maxAge: '365d', immutable: true, fallthrough: true })
+    );
     app.use(express.static(distPath, { index: false, maxAge: '1h' }));
     const indexPath = path.resolve(distPath, 'index.html');
     let indexTemplate: string | null = null;
@@ -130,11 +239,15 @@ async function startServer() {
         const s = await getSiteSettings();
         const title = escapeAttr(s.siteTitle || s.brandName);
         const desc = escapeAttr(s.siteDescription || s.brandName);
-        const html = indexTemplate
+        let html = indexTemplate
           .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
           .replace(/(<meta name="description" content=")[^"]*(")/, `$1${desc}$2`)
           .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${title}$2`)
           .replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${desc}$2`);
+        // Direct-response landings: inline the (cached) product payload + preload the hero image,
+        // so the page renders without waiting for a second API round trip on slow mobile networks.
+        const inline = await buildLandingInline(req);
+        if (inline) html = html.replace('</head>', `${inline}</head>`);
         res.setHeader('Cache-Control', 'no-cache');
         res.type('html').send(html);
       } catch {

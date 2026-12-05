@@ -650,6 +650,10 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
               <img
                 src={`https://i.ytimg.com/vi/${parsed.videoId}/hqdefault.jpg`}
                 alt={`${title} ${t.video.coverAltSuffix}`}
+                width={480}
+                height={360}
+                loading="lazy"
+                decoding="async"
                 onError={() => setThumbError(true)}
                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
               />
@@ -657,6 +661,10 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
               <img
                 src={posterImage}
                 alt={title}
+                width={800}
+                height={800}
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover opacity-70"
               />
             ) : (

@@ -8,8 +8,11 @@ import { kaaSourceKey, translateUzToKaa } from '../../lib/kaaTranslator.ts';
 import { AuthRequest, requireAuth, requirePermission } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import { normalizeAutoRedirectSeconds, sanitizeHttpUrl } from '../../lib/leadValidation.ts';
+import { invalidateLandingCacheOnWrite } from '../landingCache.ts';
 
 const router = Router();
+// Owner stream create / edit / delete → public landing cache is cleared
+router.use(invalidateLandingCacheOnWrite);
 
 const ALLOWED_ADMIN_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'OPERATOR']);
 

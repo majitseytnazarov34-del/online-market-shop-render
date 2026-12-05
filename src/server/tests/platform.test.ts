@@ -106,6 +106,15 @@ import {
 } from '../../lib/affiliateCommission.ts';
 import { createPartnerSession, invalidateAllPartnerSessions } from '../partnerAuth.ts';
 import {
+  getOrLoadLanding,
+  invalidateLandingCache,
+  invalidateLandingCacheOnWrite,
+  landingCacheStats,
+  PUBLIC_LANDING_CACHE_CONTROL,
+} from '../landingCache.ts';
+import { loadPublicLandingBySlug, loadPublicLandingByStream, publicProductColumns } from '../landingData.ts';
+import { parseStorefrontPath as parseStorefrontPathForLp } from '../../lib/siteLinks.ts';
+import {
   checkCustomerPhone,
   hasValidUzbekOperatorCode,
   isSequentialOrRepeatedPhone,
@@ -2801,6 +2810,94 @@ async function runTests() {
           kaaLanding.public.otpTitle !== uz.public.otpTitle &&
           kaaLanding.public.otpConfirm !== uz.public.otpConfirm,
         'Test 76: OTP 4-digit code (test mode returns it), 60s resend cooldown, 5 attempts, 5 min expiry, single-use token bound to product + phone; uz/kaa texts'
+      );
+    }
+
+    // 77. Landing cache: TTL entries, shared in-flight load, invalidation guard, write middleware
+    {
+      invalidateLandingCache('test start');
+      let loads = 0;
+      const loader = async () => {
+        loads += 1;
+        await new Promise(r => setTimeout(r, 20));
+        return { status: 200, body: { n: loads } };
+      };
+      const [a, b] = await Promise.all([getOrLoadLanding('t:a', loader), getOrLoadLanding('t:a', loader)]);
+      const c = await getOrLoadLanding('t:a', loader);
+      const loadsAfterHits = loads;
+      invalidateLandingCache('test');
+      const d = await getOrLoadLanding('t:a', loader);
+      // A load that started before an invalidation must not repopulate the cache
+      const slow = getOrLoadLanding('t:slow', loader);
+      invalidateLandingCache('during load');
+      await slow;
+      const sizeAfterRace = landingCacheStats().size;
+      const errLoads = { n: 0 };
+      await getOrLoadLanding('t:err', async () => { errLoads.n += 1; return { status: 500, body: {} }; });
+      await getOrLoadLanding('t:err', async () => { errLoads.n += 1; return { status: 500, body: {} }; });
+
+      // Middleware clears only after successful writes
+      await getOrLoadLanding('t:mw', loader);
+      const finishHandlers: Array<() => void> = [];
+      const fakeRes = (statusCode: number) => ({ statusCode, on: (_e: 'finish', cb: () => void) => { finishHandlers.push(cb); } });
+      invalidateLandingCacheOnWrite({ method: 'GET' }, fakeRes(200), () => {});
+      const getRegistered = finishHandlers.length;
+      invalidateLandingCacheOnWrite({ method: 'PUT' }, fakeRes(400), () => {});
+      finishHandlers.forEach(h => h());
+      const sizeAfterFailedWrite = landingCacheStats().size;
+      finishHandlers.length = 0;
+      invalidateLandingCacheOnWrite({ method: 'PUT' }, fakeRes(200), () => {});
+      finishHandlers.forEach(h => h());
+      const sizeAfterWrite = landingCacheStats().size;
+
+      assert(
+        (a.body as any).n === 1 && (b.body as any).n === 1 && (c.body as any).n === 1 && loadsAfterHits === 1 &&
+          (d.body as any).n === 2 &&
+          sizeAfterRace === 0 &&
+          errLoads.n === 2 &&
+          getRegistered === 0 && sizeAfterFailedWrite === 1 && sizeAfterWrite === 0 &&
+          PUBLIC_LANDING_CACHE_CONTROL === 'public, max-age=60, stale-while-revalidate=300',
+        'Test 77: landing cache shares concurrent loads, serves hits, never caches 5xx, ignores pre-invalidation loads; cleared after successful admin writes only'
+      );
+    }
+
+    // 78. Public landing loader: projected columns, cache invalidated by product edits, /lp/:slug route
+    {
+      invalidateLandingCache('test');
+      const cols = Object.keys(publicProductColumns);
+      const [cpaProd] = await db.select().from(products).where(eq(products.productType, 'cpa')).limit(1);
+      let ok = Boolean(cpaProd);
+      let freshTitleSeen = false;
+      let firstHasInternal = true;
+      if (cpaProd) {
+        const first = await loadPublicLandingBySlug(cpaProd.slug, 'promo');
+        firstHasInternal = 'cpaCommissionValue' in ((first.body as any).product || {});
+        const originalTitle = cpaProd.title;
+        await db.update(products).set({ title: `${originalTitle} (yangi)` }).where(eq(products.id, cpaProd.id));
+        const stale = await loadPublicLandingBySlug(cpaProd.slug, 'promo'); // cached until invalidation
+        invalidateLandingCache('product updated');
+        const fresh = await loadPublicLandingBySlug(cpaProd.slug, 'promo');
+        freshTitleSeen = (fresh.body as any).product?.title === `${originalTitle} (yangi)`;
+        ok =
+          first.status === 200 &&
+          (stale.body as any).product?.title === originalTitle &&
+          freshTitleSeen &&
+          (fresh.body as any).product?.showRegionField !== undefined;
+        await db.update(products).set({ title: originalTitle }).where(eq(products.id, cpaProd.id));
+        invalidateLandingCache('restore');
+      }
+      const missing = await loadPublicLandingBySlug('yoq-bunday-mahsulot-xyz', 'promo');
+      const badStream = await loadPublicLandingByStream('!!');
+      const lp = parseStorefrontPathForLp('/lp/smart-soat');
+      assert(
+        ok &&
+          !firstHasInternal &&
+          !cols.includes('cpaCommissionValue') && !cols.includes('vendorId') && !cols.includes('salesCount') &&
+          cols.includes('mainImage') && cols.includes('requirePhoneOtp') && cols.includes('productType') &&
+          missing.status === 404 &&
+          badStream.status === 400 &&
+          lp.view === 'promo' && lp.slug === 'smart-soat',
+        'Test 78: landing payload selects public columns only, stays cached until an admin change invalidates it; /lp/:slug opens the promo landing'
       );
     }
 

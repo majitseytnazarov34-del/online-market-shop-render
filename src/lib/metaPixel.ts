@@ -59,42 +59,103 @@ export function getMetaBrowserCookies(): { fbp?: string; fbc?: string } {
   return { fbp, fbc };
 }
 
+// Browser pixel events tracked before the Pixel ID is known (ViewContent fires as soon as the landing renders,
+// the ID arrives a moment later from /api/tracking/pixel-config). Replayed with their original eventID.
+const MAX_PENDING_EVENTS = 30;
+let pendingPixelEvents: Array<{ eventName: string; params: Record<string, any>; eventId: string }> = [];
+let pixelDisabled = false;
+let fbeventsScheduled = false;
+let detachDeferredLoadListeners: (() => void) | null = null;
+
+/** Standard Meta stub: `fbq(...)` calls are queued until fbevents.js loads and replays them in order. */
+function ensureFbqStub() {
+  if (window.fbq) return;
+  const fbq: any = function (...args: any[]) {
+    if (fbq.callMethod) {
+      fbq.callMethod.apply(fbq, args);
+    } else {
+      fbq.queue.push(args);
+    }
+  };
+  window.fbq = fbq;
+  if (!window._fbq) window._fbq = fbq;
+  fbq.push = fbq;
+  fbq.loaded = true;
+  fbq.version = '2.0';
+  fbq.queue = [];
+}
+
+/** Injects the official fbevents.js once (real numeric Pixel IDs only). */
+function loadFbeventsNow() {
+  detachDeferredLoadListeners?.();
+  detachDeferredLoadListeners = null;
+  if (fbeventsLoaded || typeof document === 'undefined') return;
+  if (!initializedPixelId || !/^\d{10,20}$/.test(initializedPixelId)) return;
+  fbeventsLoaded = true;
+  if (document.querySelector('script[src*="connect.facebook.net"]')) return;
+  const script = document.createElement('script');
+  script.async = true;
+  script.src = 'https://connect.facebook.net/en_US/fbevents.js';
+  document.head.appendChild(script);
+}
+
+/**
+ * Non-blocking analytics: fbevents.js (~100 KB) is requested only after the page has painted —
+ * 1.5 s after window `load` (in an idle callback) or on the visitor's first interaction, whichever
+ * comes first. Events tracked meanwhile wait in the fbq queue with their eventID, so nothing is lost
+ * and Conversions API deduplication keeps working.
+ */
+function scheduleFbeventsLoad() {
+  if (fbeventsLoaded || fbeventsScheduled || typeof window === 'undefined') return;
+  fbeventsScheduled = true;
+  const interactionEvents = ['pointerdown', 'touchstart', 'keydown', 'scroll'] as const;
+  const onInteract = () => loadFbeventsNow();
+  let timer: number | undefined;
+  const afterLoad = () => {
+    timer = window.setTimeout(() => {
+      const ric = (window as any).requestIdleCallback as
+        | ((cb: () => void, opts?: { timeout: number }) => number)
+        | undefined;
+      if (ric) ric(() => loadFbeventsNow(), { timeout: 2000 });
+      else loadFbeventsNow();
+    }, 1500);
+  };
+  interactionEvents.forEach(evt => window.addEventListener(evt, onInteract, { passive: true, once: true }));
+  if (document.readyState === 'complete') afterLoad();
+  else window.addEventListener('load', afterLoad, { once: true });
+  detachDeferredLoadListeners = () => {
+    interactionEvents.forEach(evt => window.removeEventListener(evt, onInteract));
+    window.removeEventListener('load', afterLoad);
+    if (timer !== undefined) window.clearTimeout(timer);
+  };
+}
+
 export function initMetaPixel(pixelId?: string) {
   const cleanId = (pixelId || '').trim();
   if (!cleanId || typeof window === 'undefined') return;
   if (initializedPixelId === cleanId) return;
 
-  if (!window.fbq) {
-    const fbq: any = function (...args: any[]) {
-      if (fbq.callMethod) {
-        fbq.callMethod.apply(fbq, args);
-      } else {
-        fbq.queue.push(args);
-      }
-    };
-    window.fbq = fbq;
-    if (!window._fbq) window._fbq = fbq;
-    fbq.push = fbq;
-    fbq.loaded = true;
-    fbq.version = '2.0';
-    fbq.queue = [];
-  }
-
-  // Inject official Meta Pixel script once for real numeric Pixel IDs
-  if (!fbeventsLoaded && /^\d{10,20}$/.test(cleanId) && typeof document !== 'undefined') {
-    const existingScript = document.querySelector('script[src*="connect.facebook.net"]');
-    if (!existingScript) {
-      const script = document.createElement('script');
-      script.async = true;
-      script.src = 'https://connect.facebook.net/en_US/fbevents.js';
-      document.head.appendChild(script);
-    }
-    fbeventsLoaded = true;
-  }
-
+  ensureFbqStub();
   initializedPixelId = cleanId;
+  pixelDisabled = false;
   window.fbq('init', cleanId);
   trackPixelEvent('PageView');
+
+  // Events that happened before the Pixel ID was known (e.g. ViewContent), same eventID as their CAPI copy
+  const pending = pendingPixelEvents;
+  pendingPixelEvents = [];
+  for (const evt of pending) {
+    window.fbq('track', evt.eventName, evt.params, { eventID: evt.eventId });
+  }
+
+  scheduleFbeventsLoad();
+}
+
+/** No Pixel configured (or config failed): drop buffered browser events. Server CAPI events are unaffected. */
+export function disableMetaPixel() {
+  if (initializedPixelId) return;
+  pixelDisabled = true;
+  pendingPixelEvents = [];
 }
 
 export function generateEventId(prefix = 'evt'): string {
@@ -235,8 +296,12 @@ export function trackPixelEvent(
   if (utm.utmCampaign && !pixelParams.utm_campaign) pixelParams.utm_campaign = utm.utmCampaign;
   if (aff.stream && !pixelParams.stream_code) pixelParams.stream_code = aff.stream;
 
-  if (window.fbq) {
+  if (initializedPixelId && window.fbq) {
     window.fbq('track', eventName, pixelParams, { eventID: eid });
+    // Conversion events: make sure fbevents.js is on its way (the success screen may redirect soon)
+    if (eventName === 'Lead' || eventName === 'Purchase' || eventName === 'InitiateCheckout') loadFbeventsNow();
+  } else if (!pixelDisabled && pendingPixelEvents.length < MAX_PENDING_EVENTS) {
+    pendingPixelEvents.push({ eventName, params: pixelParams, eventId: eid });
   }
 
   if (!options?.skipServerTrack) {

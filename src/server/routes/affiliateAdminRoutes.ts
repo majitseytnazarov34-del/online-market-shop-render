@@ -19,8 +19,11 @@ import {
   sanitizeReferralCode,
   suggestReferralCodeFromApplicant,
 } from '../../lib/affiliateCommission.ts';
+import { invalidateLandingCacheOnWrite } from '../landingCache.ts';
 
 const router = Router();
+// Partner / stream admin changes → public landing cache is cleared
+router.use(invalidateLandingCacheOnWrite);
 
 function generateTempPartnerPassword(length = 10): string {
   const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$';

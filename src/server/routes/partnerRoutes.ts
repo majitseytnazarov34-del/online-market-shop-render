@@ -30,6 +30,7 @@ import {
   validateAffiliateApplicationInput,
 } from '../../lib/affiliateCommission.ts';
 import { buildPartnerSafeOffer } from '../../lib/productCatalog.ts';
+import { invalidateLandingCache } from '../landingCache.ts';
 
 const router = Router();
 
@@ -617,6 +618,7 @@ router.post('/streams', requirePartnerAuth, async (req: PartnerAuthRequest, res)
         utmCampaign,
       })
       .returning();
+    invalidateLandingCache('partner stream created');
 
     const prod = prodRows[0];
     res.status(201).json({
@@ -656,6 +658,7 @@ router.delete('/streams/:id', requirePartnerAuth, async (req: PartnerAuthRequest
     if (deleted.length === 0) {
       return res.status(404).json({ error: 'Oqim topilmadi yoki sizga tegishli emas.' });
     }
+    invalidateLandingCache('partner stream deleted');
 
     res.json({ success: true });
   } catch (error: any) {

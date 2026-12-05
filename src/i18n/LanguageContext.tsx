@@ -1,16 +1,24 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import type { Language, TranslationDictionary } from './types';
 import { uz } from './translations/uz';
-import { ru } from './translations/ru';
-import { en } from './translations/en';
 
 const STORAGE_KEY = 'app_language';
 
-const DICTIONARIES: Record<Language, TranslationDictionary> = {
-  uz,
-  ru,
-  en,
+// Uzbek ships in the main bundle (buyer landings); Russian / English (admin panel only) are loaded on demand.
+const DICTIONARIES: Partial<Record<Language, TranslationDictionary>> = { uz };
+const LOADERS: Record<Exclude<Language, 'uz'>, () => Promise<TranslationDictionary>> = {
+  ru: () => import('./translations/ru').then(m => m.ru),
+  en: () => import('./translations/en').then(m => m.en),
 };
+
+function loadDictionary(lang: Language): Promise<TranslationDictionary> {
+  const ready = DICTIONARIES[lang];
+  if (ready) return Promise.resolve(ready);
+  return LOADERS[lang as Exclude<Language, 'uz'>]().then(dict => {
+    DICTIONARIES[lang] = dict;
+    return dict;
+  });
+}
 
 const DATE_LOCALES: Record<Language, string> = {
   uz: 'uz-UZ',
@@ -41,6 +49,21 @@ const LanguageContext = createContext<LanguageContextValue | undefined>(undefine
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [language, setLanguageState] = useState<Language>(readInitialLanguage);
+  // Re-render once a lazily loaded dictionary arrives (Uzbek is shown meanwhile)
+  const [loadedTick, setLoadedTick] = useState(0);
+
+  useEffect(() => {
+    if (DICTIONARIES[language]) return;
+    let cancelled = false;
+    loadDictionary(language)
+      .then(() => {
+        if (!cancelled) setLoadedTick(n => n + 1);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [language]);
 
   useEffect(() => {
     try {
@@ -65,10 +88,10 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     () => ({
       language,
       setLanguage,
-      t: DICTIONARIES[language],
+      t: DICTIONARIES[language] ?? uz,
       dateLocale: DATE_LOCALES[language],
     }),
-    [language, setLanguage]
+    [language, setLanguage, loadedTick]
   );
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;

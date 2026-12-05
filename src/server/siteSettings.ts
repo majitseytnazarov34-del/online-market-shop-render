@@ -4,6 +4,7 @@
  */
 import { db } from '../db/index.ts';
 import { siteSettings } from '../db/schema.ts';
+import { invalidateLandingCache } from './landingCache.ts';
 
 export interface PublicSiteSettings {
   /** Show "Viloyat / Hudud" select on order forms (default: true) */
@@ -126,5 +127,7 @@ export async function updateSiteSettings(
     await upsert(key, value);
   }
   cache = null;
+  // Region field visibility is baked into cached landing payloads
+  invalidateLandingCache('site settings updated');
   return { settings: await getSiteSettings() };
 }

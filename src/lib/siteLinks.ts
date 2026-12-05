@@ -90,6 +90,9 @@ export function parseStorefrontPath(pathname: string): ParsedStorefrontPath {
   if (catalogSlug) return { view: 'catalog', slug: catalogSlug };
   const promoSlug = take('/promo/');
   if (promoSlug) return { view: 'promo', slug: promoSlug };
+  // /lp/:slug — alternative direct-response landing path (same page as /promo/:slug)
+  const lpSlug = take('/lp/');
+  if (lpSlug) return { view: 'promo', slug: lpSlug };
   const legacySlug = take('/p/');
   if (legacySlug) return { view: 'promo', slug: legacySlug };
   if (path === '/' || path === '/shop') return { view: 'home', slug: null };
