@@ -801,6 +801,21 @@ export interface TranslationDictionary {
     saveBtn: string;
     savedBanner: string;
     errSave: string;
+    effectiveTitle: string;
+    effectivePixel: string;
+    effectiveCapiToken: string;
+    effectiveTestCode: string;
+    sourceDb: string;
+    sourceEnv: string;
+    sourceNone: string;
+    capiStatusLive: string;
+    capiStatusDemo: string;
+    capiStatusNoPixel: string;
+    capiStatusNoToken: string;
+    browserPixelNote: string;
+    envFallbackHint: string;
+    testCodeLabel: string;
+    testCodeHint: string;
   };
   settings: {
     title: string;

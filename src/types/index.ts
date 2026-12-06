@@ -484,6 +484,19 @@ export interface MetaSettings {
   pixelId: string;
   conversionsApiToken: string;
   accessToken: string;
+  testEventCode?: string;
   isLive: boolean;
   updatedAt?: string;
+}
+
+export type MetaValueSource = 'db' | 'env' | 'none';
+
+/** Values actually used by Pixel / CAPI after the DB → Render ENV fallback (no secrets). */
+export interface MetaEffectiveTracking {
+  pixelId: string;
+  pixelSource: MetaValueSource;
+  tokenSource: MetaValueSource;
+  testEventSource: MetaValueSource;
+  capiStatus: 'live' | 'demo_mode' | 'no_pixel' | 'no_token';
+  envPresent: { pixelId: boolean; capiToken: boolean; testEventCode: boolean };
 }

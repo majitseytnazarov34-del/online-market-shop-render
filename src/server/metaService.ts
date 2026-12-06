@@ -107,6 +107,141 @@ export function buildConversionsApiPayload(eventData: ConversionsApiEventInput) 
   return { data: [eventItem] };
 }
 
+/**
+ * Where a Meta tracking value came from:
+ * - 'db'  : /admin → "Meta integratsiyasi" (ad_integrations table)
+ * - 'env' : Render Environment (META_PIXEL_ID / META_CAPI_TOKEN / META_TEST_EVENT_CODE)
+ * - 'none': neither has a usable value
+ */
+export type MetaValueSource = 'db' | 'env' | 'none';
+
+/**
+ * - 'live'       : CAPI events are sent to Meta
+ * - 'demo_mode'  : credentials exist but "Jonli rejim" is off in /admin → events are only logged
+ * - 'no_pixel'   : no Pixel ID in DB or META_PIXEL_ID
+ * - 'no_token'   : no CAPI token in DB or META_CAPI_TOKEN
+ */
+export type MetaCapiStatus = 'live' | 'demo_mode' | 'no_pixel' | 'no_token';
+
+export interface ResolvedMetaTracking {
+  pixelId: string;
+  pixelSource: MetaValueSource;
+  capiToken: string;
+  tokenSource: MetaValueSource;
+  testEventCode: string;
+  testEventSource: MetaValueSource;
+  /** "Jonli rejim" toggle in /admin (DEMO / SANDBOX when false). */
+  isLiveToggle: boolean;
+  capiStatus: MetaCapiStatus;
+  envPresent: { pixelId: boolean; capiToken: boolean; testEventCode: boolean };
+}
+
+/** Sample values the seed writes into ad_integrations; they are treated as "not configured". */
+export const META_SEED_PLACEHOLDER_PIXEL_IDS: ReadonlySet<string> = new Set(['829104829104829', 'TEST_PIXEL_ID']);
+const META_SEED_PLACEHOLDER_SECRETS: ReadonlySet<string> = new Set([
+  'EAAQ...capi_token_secret',
+  'EAAC...meta_marketing_api_token',
+]);
+
+function cleanValue(raw: unknown): string {
+  return typeof raw === 'string' ? raw.replace(/[\r\n\0]/g, '').trim() : '';
+}
+
+/** A real Meta Pixel / Dataset ID is numeric; empty, seed sample or non-numeric values are unusable. */
+export function usablePixelId(raw: unknown): string {
+  const v = cleanValue(raw);
+  if (!v || META_SEED_PLACEHOLDER_PIXEL_IDS.has(v)) return '';
+  return /^\d{5,20}$/.test(v) ? v : '';
+}
+
+/** Empty, masked ("••••…") or seed sample tokens are unusable. */
+export function usableSecret(raw: unknown): string {
+  const v = cleanValue(raw);
+  if (!v || META_SEED_PLACEHOLDER_SECRETS.has(v) || v.includes('••') || v.includes('...')) return '';
+  return v;
+}
+
+export function usableTestEventCode(raw: unknown): string {
+  const v = cleanValue(raw);
+  return /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : '';
+}
+
+function pick(dbValue: string, envValue: string): { value: string; source: MetaValueSource } {
+  if (dbValue) return { value: dbValue, source: 'db' };
+  if (envValue) return { value: envValue, source: 'env' };
+  return { value: '', source: 'none' };
+}
+
+/**
+ * Effective Pixel / CAPI settings. Priority for each value: admin panel (DB) first; when the DB value
+ * is empty or the seed's sample value, the Render ENV variable is used.
+ * The /admin "Jonli rejim" toggle stays the master switch for server CAPI (DEMO = log only, never sent).
+ */
+export function resolveMetaTracking(
+  config: { pixelId?: string | null; conversionsApiToken?: string | null; testEventCode?: string | null; isLive?: boolean | null } | null | undefined,
+  env: Record<string, string | undefined> = process.env
+): ResolvedMetaTracking {
+  const envPixel = usablePixelId(env.META_PIXEL_ID);
+  const envToken = usableSecret(env.META_CAPI_TOKEN);
+  const envTest = usableTestEventCode(env.META_TEST_EVENT_CODE);
+
+  const pixel = pick(usablePixelId(config?.pixelId), envPixel);
+  const token = pick(usableSecret(config?.conversionsApiToken), envToken);
+  const test = pick(usableTestEventCode(config?.testEventCode), envTest);
+  const isLiveToggle = Boolean(config?.isLive);
+
+  const capiStatus: MetaCapiStatus = !pixel.value
+    ? 'no_pixel'
+    : !token.value
+    ? 'no_token'
+    : isLiveToggle
+    ? 'live'
+    : 'demo_mode';
+
+  return {
+    pixelId: pixel.value,
+    pixelSource: pixel.source,
+    capiToken: token.value,
+    tokenSource: token.source,
+    testEventCode: test.value,
+    testEventSource: test.source,
+    isLiveToggle,
+    capiStatus,
+    envPresent: { pixelId: Boolean(envPixel), capiToken: Boolean(envToken), testEventCode: Boolean(envTest) },
+  };
+}
+
+const SOURCE_LABEL: Record<MetaValueSource, string> = { db: 'DB', env: 'ENV', none: 'yo‘q' };
+const STATUS_LABEL: Record<MetaCapiStatus, string> = {
+  live: 'LIVE — hodisalar Meta’ga yuboriladi',
+  demo_mode: 'DEMO — /admin da "Jonli rejim" o‘chiq, hodisalar faqat logga yoziladi',
+  no_pixel: 'DEMO — Pixel ID yo‘q (DB ham, META_PIXEL_ID ham bo‘sh)',
+  no_token: 'DEMO — CAPI token yo‘q (DB ham, META_CAPI_TOKEN ham bo‘sh)',
+};
+
+/** One-line, secret-free description of where each value is read from. */
+export function describeMetaTracking(r: ResolvedMetaTracking): string {
+  return (
+    `pixel=${SOURCE_LABEL[r.pixelSource]}${r.pixelId ? `(${r.pixelId})` : ''} ` +
+    `token=${SOURCE_LABEL[r.tokenSource]} test_event_code=${SOURCE_LABEL[r.testEventSource]} | ${STATUS_LABEL[r.capiStatus]}`
+  );
+}
+
+/** Body sent to graph.facebook.com/{pixel}/events; test_event_code only when one is configured. */
+export function buildConversionsApiRequestBody(
+  payload: ReturnType<typeof buildConversionsApiPayload>,
+  accessToken: string,
+  testEventCode?: string
+) {
+  return {
+    ...payload,
+    ...(testEventCode ? { test_event_code: testEventCode } : {}),
+    access_token: accessToken,
+  };
+}
+
+let lastLoggedMetaSignature = '';
+
 export class MetaMarketingService {
   /**
    * Get currently active or sandbox ad integration credentials
@@ -119,46 +254,63 @@ export class MetaMarketingService {
     return rows[0];
   }
 
+  /** Effective Pixel / CAPI settings (DB first, Render ENV as fallback). Logs whenever the sources change. */
+  static async getTrackingConfig(): Promise<ResolvedMetaTracking> {
+    let config = null;
+    try {
+      config = await this.getConfig();
+    } catch (err) {
+      console.warn('[Meta Config] ad_integrations could not be read, only ENV is used:', (err as Error)?.message);
+    }
+    const resolved = resolveMetaTracking(config);
+    const signature = describeMetaTracking(resolved);
+    if (signature !== lastLoggedMetaSignature) {
+      lastLoggedMetaSignature = signature;
+      console.log(`[Meta Config] ${signature}`);
+    }
+    return resolved;
+  }
+
   /**
-   * Dispatch conversion event to Meta Conversions API (CAPI)
+   * Dispatch conversion event to Meta Conversions API (CAPI).
+   * The event_id comes from the caller and is the same one the browser Pixel uses (deduplication).
    */
   static async sendConversionsApiEvent(eventData: ConversionsApiEventInput) {
-    const config = await this.getConfig();
+    const tracking = await this.getTrackingConfig();
     const payload = buildConversionsApiPayload(eventData);
+    const sources = `pixel=${SOURCE_LABEL[tracking.pixelSource]} token=${SOURCE_LABEL[tracking.tokenSource]} test_event_code=${SOURCE_LABEL[tracking.testEventSource]}`;
 
-    if (!config || !config.pixelId || !config.conversionsApiToken || !config.isLive) {
-      console.log(`[Meta CAPI Sandbox] Logged ${eventData.eventName} event:`, {
-        eventId: eventData.eventId,
-        pixelId: config?.pixelId || 'TEST_PIXEL_ID',
-        mode: config?.isLive ? 'LIVE' : 'DEMO/SANDBOX',
+    if (tracking.capiStatus !== 'live') {
+      console.log(`[Meta CAPI DEMO] ${eventData.eventName} event_id=${eventData.eventId} yuborilmadi: ${STATUS_LABEL[tracking.capiStatus]} (${sources})`, {
+        pixelId: tracking.pixelId || null,
         streamCode: eventData.customData?.streamCode || null,
         utmCampaign: eventData.customData?.utmCampaign || null,
       });
-      return { success: true, mode: 'SANDBOX', eventId: eventData.eventId, payload };
+      return { success: true, mode: 'SANDBOX', reason: tracking.capiStatus, eventId: eventData.eventId, payload };
     }
 
     try {
-      const url = `https://graph.facebook.com/v19.0/${encodeURIComponent(config.pixelId.trim())}/events`;
+      const url = `https://graph.facebook.com/v19.0/${encodeURIComponent(tracking.pixelId)}/events`;
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...payload,
-          access_token: config.conversionsApiToken.trim(),
-        }),
+        body: JSON.stringify(buildConversionsApiRequestBody(payload, tracking.capiToken, tracking.testEventCode)),
         signal: AbortSignal.timeout(5000),
       });
 
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
-        console.warn('[Meta CAPI Error Response]:', response.status, result);
+        console.warn(`[Meta CAPI Error Response] ${eventData.eventName} event_id=${eventData.eventId} (${sources}):`, response.status, result);
         return { success: false, mode: 'LIVE', status: response.status, result };
       }
 
-      console.log('[Meta CAPI Response]:', result);
+      console.log(
+        `[Meta CAPI LIVE] ${eventData.eventName} event_id=${eventData.eventId} (${sources}${tracking.testEventCode ? ', TEST EVENT' : ''}):`,
+        result
+      );
       return { success: true, mode: 'LIVE', result };
     } catch (err) {
-      console.error('[Meta CAPI Error]:', err);
+      console.error(`[Meta CAPI Error] ${eventData.eventName} event_id=${eventData.eventId} (${sources}):`, err);
       return { success: false, error: err };
     }
   }

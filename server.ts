@@ -19,6 +19,7 @@ import ownerStreamRoutes from './src/server/routes/ownerStreamRoutes.ts';
 import { syncSuperAdminFromEnv } from './src/server/auth.ts';
 import { ensureCatalogPermissions, ensureSchemaExtensions } from './src/db/seed.ts';
 import { getSiteSettings } from './src/server/siteSettings.ts';
+import { MetaMarketingService } from './src/server/metaService.ts';
 import { isValidStreamCode, loadPublicLandingBySlug, loadPublicLandingByStream } from './src/server/landingData.ts';
 import fs from 'fs';
 import zlib from 'zlib';
@@ -102,6 +103,8 @@ async function startServer() {
   try {
     await ensureSchemaExtensions();
     await ensureCatalogPermissions();
+    // Startup log: where Pixel ID / CAPI token / test_event_code are read from (DB or Render ENV)
+    await MetaMarketingService.getTrackingConfig();
     const syncResult = await syncSuperAdminFromEnv();
     console.log(`[Auth Sync] Super Admin env synchronization: ${syncResult.action}`);
   } catch (syncError) {

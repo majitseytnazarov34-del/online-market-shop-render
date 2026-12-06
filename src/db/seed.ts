@@ -99,6 +99,10 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS phone_verified boolean NOT NULL DEFAULT false;
     `);
     await pool.query(`
+      ALTER TABLE ad_integrations
+        ADD COLUMN IF NOT EXISTS test_event_code text NOT NULL DEFAULT '';
+    `);
+    await pool.query(`
       ALTER TABLE owner_streams
         ADD COLUMN IF NOT EXISTS landing_language text NOT NULL DEFAULT 'uz',
         ADD COLUMN IF NOT EXISTS kaa_title text,

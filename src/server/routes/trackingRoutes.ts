@@ -9,13 +9,12 @@ const router = Router();
 // GET /api/tracking/pixel-config (PUBLIC read-only non-secret Meta Pixel ID)
 router.get('/pixel-config', async (_req, res) => {
   try {
-    const config = await MetaMarketingService.getConfig();
-    const pixelId = (config?.pixelId || '').trim();
-    const isConfigured = Boolean(pixelId && pixelId !== 'TEST_PIXEL_ID');
+    // DB (/admin) first; empty or seed sample value → META_PIXEL_ID from Render ENV
+    const tracking = await MetaMarketingService.getTrackingConfig();
 
     return res.json({
-      pixelId: isConfigured ? pixelId : null,
-      isLive: Boolean(config?.isLive && isConfigured),
+      pixelId: tracking.pixelId || null,
+      isLive: tracking.capiStatus === 'live',
     });
   } catch {
     return res.json({ pixelId: null, isLive: false });

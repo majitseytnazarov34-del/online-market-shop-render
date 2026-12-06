@@ -246,6 +246,8 @@ export const adIntegrations = pgTable('ad_integrations', {
   instagramAccountId: text('instagram_account_id').notNull().default(''),
   pixelId: text('pixel_id').notNull().default(''),
   conversionsApiToken: text('conversions_api_token').notNull().default(''),
+  /** Meta Events Manager → Test Events code; empty = META_TEST_EVENT_CODE env (if any). */
+  testEventCode: text('test_event_code').notNull().default(''),
   accessToken: text('access_token').notNull().default(''),
   isLive: boolean('is_live').notNull().default(false),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

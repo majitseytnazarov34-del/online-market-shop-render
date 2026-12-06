@@ -4,7 +4,7 @@ import { adIntegrations, adCampaigns } from '../../db/schema.ts';
 import { eq, desc } from 'drizzle-orm';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
-import { MetaMarketingService } from '../metaService.ts';
+import { MetaMarketingService, usableTestEventCode } from '../metaService.ts';
 
 const router = Router();
 
@@ -23,6 +23,16 @@ router.use(requireAuth, (req: AuthRequest, res, next) => {
 router.get('/settings', requireAuth, requirePermission('settings.view'), async (req: AuthRequest, res) => {
   try {
     const config = await MetaMarketingService.getConfig();
+    // Effective values (DB → Render ENV fallback); no secrets, only sources and status
+    const tracking = await MetaMarketingService.getTrackingConfig();
+    const effective = {
+      pixelId: tracking.pixelId,
+      pixelSource: tracking.pixelSource,
+      tokenSource: tracking.tokenSource,
+      testEventSource: tracking.testEventSource,
+      capiStatus: tracking.capiStatus,
+      envPresent: tracking.envPresent,
+    };
     if (!config) {
       return res.json({
         settings: {
@@ -34,8 +44,10 @@ router.get('/settings', requireAuth, requirePermission('settings.view'), async (
           pixelId: '',
           conversionsApiToken: '',
           accessToken: '',
+          testEventCode: '',
           isLive: false,
         },
+        effective,
       });
     }
 
@@ -51,9 +63,11 @@ router.get('/settings', requireAuth, requirePermission('settings.view'), async (
         pixelId: config.pixelId,
         conversionsApiToken: config.conversionsApiToken ? '••••••••' + config.conversionsApiToken.slice(-4) : '',
         accessToken: config.accessToken ? '••••••••' + config.accessToken.slice(-6) : '',
+        testEventCode: config.testEventCode,
         isLive: config.isLive,
         updatedAt: config.updatedAt,
       },
+      effective,
     });
   } catch (error) {
     res.status(500).json({ error: 'Meta sozlamalarini yuklashda xatolik.' });
@@ -72,8 +86,13 @@ router.post('/settings', requireAuth, requirePermission('settings.edit'), async 
       pixelId,
       conversionsApiToken,
       accessToken,
+      testEventCode,
       isLive,
     } = req.body;
+    const cleanTestEventCode = testEventCode === undefined ? undefined : usableTestEventCode(testEventCode);
+    if (typeof testEventCode === 'string' && testEventCode.trim() && !cleanTestEventCode) {
+      return res.status(400).json({ error: 'Test Event Code faqat harf, raqam, "-" va "_" dan iborat bo‘lishi kerak (masalan TEST12345).' });
+    }
 
     const existing = await db.select().from(adIntegrations).limit(1);
 
@@ -88,6 +107,7 @@ router.post('/settings', requireAuth, requirePermission('settings.edit'), async 
         pixelId: pixelId || '',
         conversionsApiToken: conversionsApiToken || '',
         accessToken: accessToken || '',
+        testEventCode: cleanTestEventCode || '',
         isLive: Boolean(isLive),
       }).returning();
     } else {
@@ -99,8 +119,13 @@ router.post('/settings', requireAuth, requirePermission('settings.edit'), async 
         pageId: pageId !== undefined ? pageId : current.pageId,
         instagramAccountId: instagramAccountId !== undefined ? instagramAccountId : current.instagramAccountId,
         pixelId: pixelId !== undefined ? pixelId : current.pixelId,
-        conversionsApiToken: conversionsApiToken && !conversionsApiToken.includes('••••') ? conversionsApiToken : current.conversionsApiToken,
+        // Masked value = unchanged; an emptied field clears the DB token so META_CAPI_TOKEN (ENV) is used
+        conversionsApiToken:
+          typeof conversionsApiToken === 'string' && !conversionsApiToken.includes('••••')
+            ? conversionsApiToken.trim()
+            : current.conversionsApiToken,
         accessToken: accessToken && !accessToken.includes('••••') ? accessToken : current.accessToken,
+        testEventCode: cleanTestEventCode !== undefined ? cleanTestEventCode : current.testEventCode,
         isLive: isLive !== undefined ? Boolean(isLive) : current.isLive,
         updatedAt: new Date(),
       }).where(eq(adIntegrations.id, current.id)).returning();
@@ -115,6 +140,9 @@ router.post('/settings', requireAuth, requirePermission('settings.edit'), async 
       `Meta sozlamalari yangilandi. Rejim: ${isLive ? 'LIVE' : 'DEMO/SANDBOX'}`,
       req
     );
+
+    // Logs "[Meta Config] pixel=… token=… | LIVE/DEMO" when the effective sources changed
+    await MetaMarketingService.getTrackingConfig();
 
     res.json({ success: true, message: 'Meta sozlamalari saqlandi.' });
   } catch (error: any) {

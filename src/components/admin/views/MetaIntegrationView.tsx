@@ -11,7 +11,7 @@ import {
   EyeOff,
   Sparkles,
 } from 'lucide-react';
-import { MetaSettings } from '../../../types/index.ts';
+import { MetaEffectiveTracking, MetaSettings, MetaValueSource } from '../../../types/index.ts';
 import { apiRequest } from '../../../lib/api.ts';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 
@@ -26,8 +26,10 @@ export const MetaIntegrationView: React.FC = () => {
     pixelId: '',
     conversionsApiToken: '',
     accessToken: '',
+    testEventCode: '',
     isLive: false,
   });
+  const [effective, setEffective] = useState<MetaEffectiveTracking | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -41,16 +43,28 @@ export const MetaIntegrationView: React.FC = () => {
   const loadSettings = async () => {
     setIsLoading(true);
     try {
-      const data = await apiRequest<{ settings: MetaSettings }>('/api/meta/settings');
+      const data = await apiRequest<{ settings: MetaSettings; effective?: MetaEffectiveTracking }>('/api/meta/settings');
       if (data.settings) {
-        setSettings(data.settings);
+        setSettings({ ...data.settings, testEventCode: data.settings.testEventCode || '' });
       }
+      setEffective(data.effective || null);
     } catch (err) {
       console.error('Failed to load Meta settings:', err);
     } finally {
       setIsLoading(false);
     }
   };
+
+  const sourceLabel = (source: MetaValueSource) =>
+    source === 'db' ? t.meta.sourceDb : source === 'env' ? t.meta.sourceEnv : t.meta.sourceNone;
+  const capiStatusText = (status: MetaEffectiveTracking['capiStatus']) =>
+    status === 'live'
+      ? t.meta.capiStatusLive
+      : status === 'demo_mode'
+      ? t.meta.capiStatusDemo
+      : status === 'no_pixel'
+      ? t.meta.capiStatusNoPixel
+      : t.meta.capiStatusNoToken;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,6 +142,42 @@ export const MetaIntegrationView: React.FC = () => {
           <span>{t.meta.liveModeToggle}</span>
         </label>
       </div>
+
+      {/* Effective values: DB (admin) first, Render ENV as fallback */}
+      {effective && (
+        <div
+          data-testid="meta-effective"
+          className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl p-4 sm:p-5 space-y-3 text-xs shadow-xs dark:shadow-none"
+        >
+          <h3 className="text-xs uppercase font-bold text-slate-700 dark:text-zinc-300 tracking-wider">{t.meta.effectiveTitle}</h3>
+          <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {[
+              { label: t.meta.effectivePixel, source: effective.pixelSource, value: effective.pixelId, testId: 'meta-src-pixel' },
+              { label: t.meta.effectiveCapiToken, source: effective.tokenSource, value: '', testId: 'meta-src-token' },
+              { label: t.meta.effectiveTestCode, source: effective.testEventSource, value: '', testId: 'meta-src-test' },
+            ].map(item => (
+              <div key={item.testId} className="rounded-xl bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#2e2f36] px-3 py-2 min-w-0">
+                <dt className="text-[11px] text-slate-500 dark:text-zinc-400">{item.label}</dt>
+                <dd data-testid={item.testId} className="font-bold text-slate-900 dark:text-white break-all">
+                  {sourceLabel(item.source)}
+                  {item.value && <span className="ml-1 font-mono font-normal text-slate-500 dark:text-zinc-400">{item.value}</span>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p
+            data-testid="meta-capi-status"
+            className={`rounded-xl px-3 py-2 font-semibold ${
+              effective.capiStatus === 'live'
+                ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300'
+                : 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300'
+            }`}
+          >
+            {capiStatusText(effective.capiStatus)}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400">{t.meta.browserPixelNote}</p>
+        </div>
+      )}
 
       {/* Settings Form */}
       <form onSubmit={handleSubmit} className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl p-4 sm:p-6 space-y-5 text-xs shadow-xs dark:shadow-xl">
@@ -214,6 +264,7 @@ export const MetaIntegrationView: React.FC = () => {
             />
           </div>
         </div>
+        <p className="text-[11px] text-slate-500 dark:text-zinc-400">{t.meta.envFallbackHint}</p>
 
         <div className="pt-3 border-t border-slate-200 dark:border-[#2e2f36] space-y-4">
           <div>
@@ -230,6 +281,22 @@ export const MetaIntegrationView: React.FC = () => {
             <p className="text-[10px] text-slate-500 dark:text-zinc-500 mt-1">
               {t.meta.capiTokenHint}
             </p>
+          </div>
+
+          <div>
+            <label htmlFor="meta-test-event-code" className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+              {t.meta.testCodeLabel}
+            </label>
+            <input
+              id="meta-test-event-code"
+              data-testid="meta-test-event-code"
+              type="text"
+              value={settings.testEventCode || ''}
+              onChange={e => setSettings({ ...settings, testEventCode: e.target.value })}
+              placeholder="TEST12345"
+              className="w-full bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500 font-mono"
+            />
+            <p className="text-[10px] text-slate-500 dark:text-zinc-500 mt-1">{t.meta.testCodeHint}</p>
           </div>
 
           <div>

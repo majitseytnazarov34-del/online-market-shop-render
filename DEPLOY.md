@@ -71,7 +71,8 @@ npm run db:seed
 | `SUPABASE_URL` | `https://xxxx.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | service_role kaliti |
 | `APP_URL` | `https://<servis-nomi>.onrender.com` |
-| `META_PIXEL_ID`, `META_CAPI_TOKEN` | ixtiyoriy |
+| `META_PIXEL_ID`, `META_CAPI_TOKEN` | ixtiyoriy — `/admin` → "Meta integratsiyasi" maydoni bo‘sh bo‘lsa ishlatiladi; server CAPI "Jonli rejim" yoqilganda yuboriladi |
+| `META_TEST_EVENT_CODE` | ixtiyoriy — faqat Events Manager → Test Events orqali tekshirish paytida |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | ixtiyoriy |
 
 4. **Deploy** tugmasini bosing. 3–5 daqiqadan keyin sayt `https://<servis-nomi>.onrender.com` manzilida ochiladi.

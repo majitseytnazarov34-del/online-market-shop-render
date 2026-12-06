@@ -30,6 +30,11 @@ import {
   resolveKaaProductTexts,
 } from '../../lib/landingLanguage.ts';
 import { kaaSourceKey, translateUzToKaa } from '../../lib/kaaTranslator.ts';
+import {
+  buildConversionsApiRequestBody,
+  describeMetaTracking,
+  resolveMetaTracking,
+} from '../metaService.ts';
 import { kaaLanding, translateServerErrorToKaa, translateStandardLineToKaa } from '../../i18n/landing/kaa.ts';
 import { eq, desc, and, sql } from 'drizzle-orm';
 import {
@@ -2943,6 +2948,41 @@ async function runTests() {
             phoneVerified: true,
           }).includes('Telefon tasdiqlangan'),
         'Test 79: <2s submits rejected, max 3 orders per phone/IP in 15 min, leads.phone_verified (default false) + Telegram line; uz/kaa spam errors'
+      );
+    }
+
+    // 80. Meta Pixel / CAPI config: admin (DB) value first, Render ENV fallback when the DB value is empty or the
+    //     seed sample; "Jonli rejim" stays the CAPI master switch; test_event_code only when configured
+    {
+      const env = { META_PIXEL_ID: '1234567890123456', META_CAPI_TOKEN: 'EAAenvtoken123', META_TEST_EVENT_CODE: 'TEST777' };
+      const seeded = { pixelId: '829104829104829', conversionsApiToken: 'EAAQ...capi_token_secret', testEventCode: '', isLive: false };
+      const fromEnvDemo = resolveMetaTracking(seeded, env);
+      const fromEnvLive = resolveMetaTracking({ ...seeded, isLive: true }, env);
+      const dbWins = resolveMetaTracking({ pixelId: ' 999888777666555 ', conversionsApiToken: 'EAAdbtoken', testEventCode: 'DBTEST1', isLive: true }, env);
+      const nothing = resolveMetaTracking(seeded, {});
+      const noToken = resolveMetaTracking({ pixelId: '999888777666555', conversionsApiToken: '', isLive: true }, {});
+      const masked = resolveMetaTracking({ pixelId: 'abc', conversionsApiToken: '••••••••cret', isLive: true }, env);
+      const noConfig = resolveMetaTracking(null, env);
+      const payload = buildConversionsApiPayload({ eventName: 'Lead', eventId: 'lead_evt_1', userData: {} });
+      const withTest = buildConversionsApiRequestBody(payload, 'tok', 'TEST777') as Record<string, any>;
+      const withoutTest = buildConversionsApiRequestBody(payload, 'tok', '') as Record<string, any>;
+      const desc = describeMetaTracking(fromEnvLive);
+      assert(
+        fromEnvDemo.pixelId === env.META_PIXEL_ID && fromEnvDemo.pixelSource === 'env' &&
+          fromEnvDemo.capiToken === env.META_CAPI_TOKEN && fromEnvDemo.tokenSource === 'env' &&
+          fromEnvDemo.testEventCode === 'TEST777' && fromEnvDemo.testEventSource === 'env' &&
+          fromEnvDemo.capiStatus === 'demo_mode' &&
+          fromEnvLive.capiStatus === 'live' &&
+          dbWins.pixelId === '999888777666555' && dbWins.pixelSource === 'db' && dbWins.capiToken === 'EAAdbtoken' &&
+          dbWins.tokenSource === 'db' && dbWins.testEventCode === 'DBTEST1' && dbWins.testEventSource === 'db' &&
+          nothing.pixelId === '' && nothing.pixelSource === 'none' && nothing.capiStatus === 'no_pixel' &&
+          noToken.capiStatus === 'no_token' &&
+          masked.pixelSource === 'env' && masked.tokenSource === 'env' &&
+          noConfig.capiStatus === 'demo_mode' && noConfig.pixelSource === 'env' &&
+          withTest.test_event_code === 'TEST777' && withTest.access_token === 'tok' && withTest.data[0].event_id === 'lead_evt_1' &&
+          !('test_event_code' in withoutTest) &&
+          desc.includes('pixel=ENV') && desc.includes('token=ENV') && !desc.includes('EAAenvtoken123'),
+        'Test 80: Pixel ID / CAPI token / test_event_code read from DB first, Render ENV as fallback (seed samples ignored); DEMO keeps CAPI log-only; test_event_code added only when set'
       );
     }
 
