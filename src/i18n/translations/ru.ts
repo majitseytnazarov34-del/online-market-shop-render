@@ -816,6 +816,12 @@ export const ru: TranslationDictionary = {
     envFallbackHint: 'Если поле Pixel ID или токена CAPI пустое (или содержит пример), используется META_PIXEL_ID / META_CAPI_TOKEN из Render. Значение здесь имеет приоритет.',
     testCodeLabel: 'Test Event Code (необязательно)',
     testCodeHint: 'Если заполнено, события CAPI видны в Events Manager → Test Events. Если пусто, используется META_TEST_EVENT_CODE. Удалите после проверки.',
+    secretStoredPlaceholder: 'Сохранено ({hint}). Введите новое значение, чтобы заменить',
+    secretEmptyPlaceholder: 'Не задано',
+    secretWillClear: 'Будет удалено при сохранении',
+    secretClear: 'Очистить',
+    secretUndoClear: 'Отмена',
+    secretKeepHint: 'Если оставить пустым, сохранённое значение не изменится.',
   },
   settings: {
     title: 'Настройки системы, Telegram Бота и домена',

@@ -816,6 +816,12 @@ export interface TranslationDictionary {
     envFallbackHint: string;
     testCodeLabel: string;
     testCodeHint: string;
+    secretStoredPlaceholder: string;
+    secretEmptyPlaceholder: string;
+    secretWillClear: string;
+    secretClear: string;
+    secretUndoClear: string;
+    secretKeepHint: string;
   };
   settings: {
     title: string;

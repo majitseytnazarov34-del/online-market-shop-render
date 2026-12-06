@@ -816,6 +816,12 @@ export const en: TranslationDictionary = {
     envFallbackHint: 'When the Pixel ID or CAPI token field is empty (or holds the sample value), META_PIXEL_ID / META_CAPI_TOKEN from Render are used. A value here takes priority.',
     testCodeLabel: 'Test Event Code (optional)',
     testCodeHint: 'When set, CAPI events show up in Events Manager → Test Events. When empty, META_TEST_EVENT_CODE is used. Remove it after testing.',
+    secretStoredPlaceholder: 'Saved ({hint}). Type a new value to replace it',
+    secretEmptyPlaceholder: 'Not set',
+    secretWillClear: 'Will be removed on save',
+    secretClear: 'Clear',
+    secretUndoClear: 'Undo',
+    secretKeepHint: 'Leave empty to keep the saved value.',
   },
   settings: {
     title: 'System, Telegram Bot & Domain Settings',

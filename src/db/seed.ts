@@ -102,6 +102,17 @@ export async function ensureSchemaExtensions(): Promise<void> {
       ALTER TABLE ad_integrations
         ADD COLUMN IF NOT EXISTS test_event_code text NOT NULL DEFAULT '';
     `);
+    // Older seeds stored sample "secrets" (dots / "EAAC..." / "EAAQ...") that the admin form showed as real
+    // values. A real Meta secret never contains "••" or these exact samples, so clearing them is safe.
+    await pool.query(`
+      UPDATE ad_integrations SET
+        app_secret = CASE WHEN app_secret LIKE '%••%' THEN '' ELSE app_secret END,
+        access_token = CASE WHEN access_token LIKE '%••%' OR access_token = 'EAAC...meta_marketing_api_token' THEN '' ELSE access_token END,
+        conversions_api_token = CASE WHEN conversions_api_token LIKE '%••%' OR conversions_api_token = 'EAAQ...capi_token_secret' THEN '' ELSE conversions_api_token END
+      WHERE app_secret LIKE '%••%'
+         OR access_token LIKE '%••%' OR access_token = 'EAAC...meta_marketing_api_token'
+         OR conversions_api_token LIKE '%••%' OR conversions_api_token = 'EAAQ...capi_token_secret';
+    `);
     await pool.query(`
       ALTER TABLE owner_streams
         ADD COLUMN IF NOT EXISTS landing_language text NOT NULL DEFAULT 'uz',
@@ -622,13 +633,13 @@ export async function seedDatabase() {
   if (existingAdConfig.length === 0) {
     await db.insert(adIntegrations).values({
       appId: '984712093847561',
-      appSecret: '••••••••••••••••••••••••••••••••',
+      appSecret: '',
       adAccountId: 'act_482910492817263',
       pageId: '109283746501928',
       instagramAccountId: 'instagram_onlinemarket_uz',
       pixelId: '829104829104829',
-      conversionsApiToken: 'EAAQ...capi_token_secret',
-      accessToken: 'EAAC...meta_marketing_api_token',
+      conversionsApiToken: '',
+      accessToken: '',
       isLive: false, // Default is Demo / Sandbox mode until connected
     });
     console.log('Initialized Ad integration configuration');

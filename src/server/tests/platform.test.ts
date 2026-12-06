@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { db } from '../../db/index.ts';
 import {
+  adIntegrations,
   users,
   products,
   productCreatives,
@@ -33,7 +34,9 @@ import { kaaSourceKey, translateUzToKaa } from '../../lib/kaaTranslator.ts';
 import {
   buildConversionsApiRequestBody,
   describeMetaTracking,
+  nextSecretValue,
   resolveMetaTracking,
+  secretHint,
 } from '../metaService.ts';
 import { kaaLanding, translateServerErrorToKaa, translateStandardLineToKaa } from '../../i18n/landing/kaa.ts';
 import { eq, desc, and, sql } from 'drizzle-orm';
@@ -2983,6 +2986,39 @@ async function runTests() {
           !('test_event_code' in withoutTest) &&
           desc.includes('pixel=ENV') && desc.includes('token=ENV') && !desc.includes('EAAenvtoken123'),
         'Test 80: Pixel ID / CAPI token / test_event_code read from DB first, Render ENV as fallback (seed samples ignored); DEMO keeps CAPI log-only; test_event_code added only when set'
+      );
+    }
+
+    // 81. Meta secrets in /admin: never returned (only a "••••abcd" hint), seed samples cleaned from the DB,
+    //     omitted / masked = unchanged, "" = cleared
+    {
+      const [row] = await db.select().from(adIntegrations).limit(1);
+      if (row) {
+        await db.update(adIntegrations).set({
+          appSecret: '••••••••••••••••••••••••••••••••',
+          accessToken: 'EAAC...meta_marketing_api_token',
+          conversionsApiToken: 'EAAQ...capi_token_secret',
+        }).where(eq(adIntegrations.id, row.id));
+        await ensureSchemaExtensions();
+      }
+      const [cleaned] = await db.select().from(adIntegrations).limit(1);
+      if (row) {
+        await db.update(adIntegrations).set({
+          appSecret: row.appSecret, accessToken: row.accessToken, conversionsApiToken: row.conversionsApiToken,
+        }).where(eq(adIntegrations.id, row.id));
+      }
+      assert(
+        (!row || (cleaned.appSecret === '' && cleaned.accessToken === '' && cleaned.conversionsApiToken === '')) &&
+          nextSecretValue(undefined, 'old') === 'old' &&
+          nextSecretValue('••••••••abcd', 'old') === 'old' &&
+          nextSecretValue('', 'old') === '' &&
+          nextSecretValue(null, 'old') === '' &&
+          nextSecretValue('  newSecret123 ', 'old') === 'newSecret123' &&
+          secretHint('0123456789abcdef') === '••••cdef' &&
+          secretHint('EAAC...meta_marketing_api_token') === '' &&
+          secretHint('••••••••••••') === '' &&
+          secretHint('') === '',
+        'Test 81: Meta secrets are never sent back (hint only), seed sample secrets are cleared, empty input clears and omitted/masked input keeps the stored value'
       );
     }
 

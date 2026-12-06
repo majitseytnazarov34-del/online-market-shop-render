@@ -161,6 +161,27 @@ export function usableSecret(raw: unknown): string {
   return v;
 }
 
+/** "••••abcd" hint for a stored secret; '' when nothing usable is stored (empty, masked or seed sample). */
+export function secretHint(raw: unknown, tail = 4): string {
+  const v = usableSecret(raw);
+  return v ? `••••${v.slice(-tail)}` : '';
+}
+
+/**
+ * New DB value for a secret field sent by the admin form:
+ * - not sent (undefined) or a masked value ("••••…") → keep the stored value
+ * - null or "" → clear it (Pixel / CAPI then fall back to Render ENV where supported)
+ * - anything else → the trimmed new value
+ */
+export function nextSecretValue(input: unknown, current: string): string {
+  if (input === undefined) return current;
+  if (input === null) return '';
+  if (typeof input !== 'string') return current;
+  const v = input.replace(/[\r\n\0]/g, '').trim();
+  if (v.includes('••')) return current;
+  return v;
+}
+
 export function usableTestEventCode(raw: unknown): string {
   const v = cleanValue(raw);
   return /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : '';
@@ -324,7 +345,8 @@ export class MetaMarketingService {
     }
 
     const config = await this.getConfig();
-    const isLive = Boolean(config?.isLive && config?.accessToken && config?.adAccountId);
+    // Seed sample / masked tokens never count as a real Marketing API token
+    const isLive = Boolean(config?.isLive && usableSecret(config?.accessToken) && config?.adAccountId);
 
     const generatedCampaignId = isLive
       ? `META-${Date.now()}`

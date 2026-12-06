@@ -816,6 +816,12 @@ export const uz: TranslationDictionary = {
     envFallbackHint: 'Pixel ID yoki CAPI token maydoni bo‘sh (yoki namuna qiymat) bo‘lsa, Render’dagi META_PIXEL_ID / META_CAPI_TOKEN ishlatiladi. Bu yerdagi qiymat ustuvor.',
     testCodeLabel: 'Test Event Code (ixtiyoriy)',
     testCodeHint: 'To‘ldirilsa, CAPI hodisalari Events Manager → Test Events’da ko‘rinadi. Bo‘sh bo‘lsa META_TEST_EVENT_CODE ishlatiladi. Tekshiruvdan keyin o‘chirib qo‘ying.',
+    secretStoredPlaceholder: 'Saqlangan ({hint}). O‘zgartirish uchun yangisini kiriting',
+    secretEmptyPlaceholder: 'Kiritilmagan',
+    secretWillClear: 'Saqlanganda o‘chiriladi',
+    secretClear: 'Tozalash',
+    secretUndoClear: 'Bekor qilish',
+    secretKeepHint: 'Bo‘sh qoldirilsa, saqlangan qiymat o‘zgarmaydi.',
   },
   settings: {
     title: 'Tizim, Telegram Bot va Domen Sozlamalari',

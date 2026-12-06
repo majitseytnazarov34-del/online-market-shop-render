@@ -4,7 +4,7 @@ import { adIntegrations, adCampaigns } from '../../db/schema.ts';
 import { eq, desc } from 'drizzle-orm';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
-import { MetaMarketingService, usableTestEventCode } from '../metaService.ts';
+import { MetaMarketingService, nextSecretValue, secretHint, usableTestEventCode } from '../metaService.ts';
 
 const router = Router();
 
@@ -33,39 +33,27 @@ router.get('/settings', requireAuth, requirePermission('settings.view'), async (
       capiStatus: tracking.capiStatus,
       envPresent: tracking.envPresent,
     };
-    if (!config) {
-      return res.json({
-        settings: {
-          appId: '',
-          appSecret: '',
-          adAccountId: '',
-          pageId: '',
-          instagramAccountId: '',
-          pixelId: '',
-          conversionsApiToken: '',
-          accessToken: '',
-          testEventCode: '',
-          isLive: false,
-        },
-        effective,
-      });
-    }
-
-    // Return masked secrets
+    // Secrets are never sent back, not even masked: the form gets empty inputs plus a "••••abcd" hint.
+    // Seed sample values count as "not set" (empty hint), so nothing appears in the fields by itself.
     res.json({
       settings: {
-        id: config.id,
-        appId: config.appId,
-        appSecret: config.appSecret ? '••••••••' + config.appSecret.slice(-4) : '',
-        adAccountId: config.adAccountId,
-        pageId: config.pageId,
-        instagramAccountId: config.instagramAccountId,
-        pixelId: config.pixelId,
-        conversionsApiToken: config.conversionsApiToken ? '••••••••' + config.conversionsApiToken.slice(-4) : '',
-        accessToken: config.accessToken ? '••••••••' + config.accessToken.slice(-6) : '',
-        testEventCode: config.testEventCode,
-        isLive: config.isLive,
-        updatedAt: config.updatedAt,
+        id: config?.id,
+        appId: config?.appId || '',
+        appSecret: '',
+        adAccountId: config?.adAccountId || '',
+        pageId: config?.pageId || '',
+        instagramAccountId: config?.instagramAccountId || '',
+        pixelId: config?.pixelId || '',
+        conversionsApiToken: '',
+        accessToken: '',
+        testEventCode: config?.testEventCode || '',
+        isLive: Boolean(config?.isLive),
+        updatedAt: config?.updatedAt,
+      },
+      secrets: {
+        appSecret: secretHint(config?.appSecret),
+        conversionsApiToken: secretHint(config?.conversionsApiToken),
+        accessToken: secretHint(config?.accessToken, 6),
       },
       effective,
     });
@@ -100,13 +88,13 @@ router.post('/settings', requireAuth, requirePermission('settings.edit'), async 
     if (existing.length === 0) {
       updated = await db.insert(adIntegrations).values({
         appId: appId || '',
-        appSecret: appSecret || '',
+        appSecret: nextSecretValue(appSecret, ''),
         adAccountId: adAccountId || '',
         pageId: pageId || '',
         instagramAccountId: instagramAccountId || '',
         pixelId: pixelId || '',
-        conversionsApiToken: conversionsApiToken || '',
-        accessToken: accessToken || '',
+        conversionsApiToken: nextSecretValue(conversionsApiToken, ''),
+        accessToken: nextSecretValue(accessToken, ''),
         testEventCode: cleanTestEventCode || '',
         isLive: Boolean(isLive),
       }).returning();
@@ -114,17 +102,15 @@ router.post('/settings', requireAuth, requirePermission('settings.edit'), async 
       const current = existing[0];
       updated = await db.update(adIntegrations).set({
         appId: appId !== undefined ? appId : current.appId,
-        appSecret: appSecret && !appSecret.includes('••••') ? appSecret : current.appSecret,
+        // Secrets: omitted / masked = unchanged, "" or null = cleared, other = new value
+        appSecret: nextSecretValue(appSecret, current.appSecret),
         adAccountId: adAccountId !== undefined ? adAccountId : current.adAccountId,
         pageId: pageId !== undefined ? pageId : current.pageId,
         instagramAccountId: instagramAccountId !== undefined ? instagramAccountId : current.instagramAccountId,
         pixelId: pixelId !== undefined ? pixelId : current.pixelId,
-        // Masked value = unchanged; an emptied field clears the DB token so META_CAPI_TOKEN (ENV) is used
-        conversionsApiToken:
-          typeof conversionsApiToken === 'string' && !conversionsApiToken.includes('••••')
-            ? conversionsApiToken.trim()
-            : current.conversionsApiToken,
-        accessToken: accessToken && !accessToken.includes('••••') ? accessToken : current.accessToken,
+        // Cleared CAPI token → META_CAPI_TOKEN (Render ENV) is used
+        conversionsApiToken: nextSecretValue(conversionsApiToken, current.conversionsApiToken),
+        accessToken: nextSecretValue(accessToken, current.accessToken),
         testEventCode: cleanTestEventCode !== undefined ? cleanTestEventCode : current.testEventCode,
         isLive: isLive !== undefined ? Boolean(isLive) : current.isLive,
         updatedAt: new Date(),
@@ -144,7 +130,17 @@ router.post('/settings', requireAuth, requirePermission('settings.edit'), async 
     // Logs "[Meta Config] pixel=… token=… | LIVE/DEMO" when the effective sources changed
     await MetaMarketingService.getTrackingConfig();
 
-    res.json({ success: true, message: 'Meta sozlamalari saqlandi.' });
+    const saved = updated[0];
+    res.json({
+      success: true,
+      message: 'Meta sozlamalari saqlandi.',
+      // Same shape as GET: no secret values, only "••••abcd" hints
+      secrets: {
+        appSecret: secretHint(saved?.appSecret),
+        conversionsApiToken: secretHint(saved?.conversionsApiToken),
+        accessToken: secretHint(saved?.accessToken, 6),
+      },
+    });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Meta sozlamalarini saqlashda xatolik.' });
   }
