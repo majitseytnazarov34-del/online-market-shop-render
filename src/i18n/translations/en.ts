@@ -115,6 +115,11 @@ export const en: TranslationDictionary = {
     playAria: 'Play video',
     coverAltSuffix: 'video cover',
     unmute: 'Turn on sound',
+    galleryHint: 'Tap a photo or video to view it full screen',
+    productVideoLabel: 'Product video',
+    prevSlide: 'Previous',
+    nextSlide: 'Next',
+    openLarge: 'View full screen',
   },
   timer: {
     heading: 'Special offer ends in:',

@@ -115,6 +115,11 @@ export const ru: TranslationDictionary = {
     playAria: 'Воспроизвести видео',
     coverAltSuffix: 'обложка видео',
     unmute: 'Включить звук',
+    galleryHint: 'Нажмите на фото или видео, чтобы открыть крупно',
+    productVideoLabel: 'Видео товара',
+    prevSlide: 'Назад',
+    nextSlide: 'Вперёд',
+    openLarge: 'Открыть крупно',
   },
   timer: {
     heading: 'До окончания специальной акции осталось:',

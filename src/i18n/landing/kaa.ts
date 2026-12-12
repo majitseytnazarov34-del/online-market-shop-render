@@ -86,7 +86,7 @@ const kaaOverrides: DeepPartial<TranslationDictionary> = {
       '"Buyırtpa beriw" túymesin basıw arqalı siz Qupıyalılıq siyasatına hám jeke maǵlıwmatlarıńızdı qayta islewge razılıq bildiresiz.',
     regionQuickSelectLabel: 'Tez tańlaw:',
     phoneReadyLabel: 'Nomer tolıq',
-    requiredBadge: '(mindetli)',
+    requiredBadge: '(majburiy)',
     optionalBadge: '(qálewińizshe)',
   },
   video: {
@@ -95,6 +95,11 @@ const kaaOverrides: DeepPartial<TranslationDictionary> = {
     playAria: 'Videonı qosıw',
     coverAltSuffix: 'video muqabası',
     unmute: 'Dawıstı qosıw',
+    galleryHint: 'Súwret yamasa videonı úlken kóriw ushın basıń',
+    productVideoLabel: 'Ónim videosı',
+    prevSlide: 'Aldınǵı',
+    nextSlide: 'Keyingi',
+    openLarge: 'Úlken kóriw',
   },
   timer: {
     heading: 'Arnawlı aksiya tamamlanıwına qaldı:',

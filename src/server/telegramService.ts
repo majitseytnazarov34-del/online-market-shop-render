@@ -93,8 +93,10 @@ export function formatNewLeadTelegramMessage(payload: NotificationPayload): stri
   const total =
     payload.totalAmount && payload.totalAmount > 0 ? payload.totalAmount : payload.discountPrice * qty;
   const priceFormatted = `${total.toLocaleString('uz-UZ')} ${payload.currency}`;
+  const unitLine =
+    qty > 1 ? `💵 <b>Narxi:</b> ${escapeHtml(`${Number(payload.discountPrice || 0).toLocaleString('uz-UZ')} ${payload.currency}`)} × ${qty}\n` : '';
   const sizeLine = payload.selectedSize ? `📏 <b>O‘lcham:</b> ${escapeHtml(payload.selectedSize)}\n` : '';
-  const qtyLine = `🔢 <b>Miqdor:</b> ${qty} dona\n`;
+  const qtyLine = `🔢 <b>Soni:</b> ${qty} dona\n`;
   const regionLine = payload.region ? `📍 <b>Viloyat:</b> ${escapeHtml(payload.region)}\n` : '';
 
   return (
@@ -102,6 +104,7 @@ export function formatNewLeadTelegramMessage(payload: NotificationPayload): stri
     `🛍️ <b>Mahsulot:</b> ${escapeHtml(payload.productTitle)}\n` +
     sizeLine +
     qtyLine +
+    unitLine +
     `💰 <b>Jami summa:</b> <b>${escapeHtml(priceFormatted)}</b>\n` +
     `👤 <b>Mijozning ismi:</b> ${escapeHtml(payload.customerName)}\n` +
     `📞 <b>Telefon raqami:</b> ${escapeHtml(payload.phoneNumber)}\n` +

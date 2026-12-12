@@ -31,9 +31,8 @@ import {
   KARAKALPAKSTAN_DISTRICTS,
   formatKarakalpakstanRegion,
   normalizeLandingLanguage,
-  resolveKaaProductTexts,
 } from '../../lib/landingLanguage.ts';
-import { kaaSourceKey, translateUzToKaa } from '../../lib/kaaTranslator.ts';
+import { kaaSourceKey, resolveKaaProductTexts, translateUzToKaa } from '../../lib/kaaTranslator.ts';
 import {
   buildConversionsApiRequestBody,
   describeMetaTracking,
@@ -60,6 +59,7 @@ import {
   stripCpaLeadFields,
   validateCpaNetworkInput,
 } from '../cpaNetworkService.ts';
+import { isLandingLocation } from '../../components/public/LandingSkeleton.tsx';
 import { kaaLanding, translateServerErrorToKaa, translateStandardLineToKaa } from '../../i18n/landing/kaa.ts';
 import { eq, desc, and, sql } from 'drizzle-orm';
 import {
@@ -106,6 +106,7 @@ import {
   resolveSuccessModalActions,
   buildOwnerStreamUrl,
   evaluateOwnerStreamUrlStatus,
+  normalizeOrderQuantity,
 } from '../../lib/leadValidation.ts';
 import {
   isSpecialPortalPath,
@@ -3206,6 +3207,36 @@ async function runTests() {
         res.status === 'redirected' && res.redirectUrl === `https://go.net.example/s/1?sub1=ckredir${suffix}` &&
           dels.length === 1 && dels[0].status === 'redirected' && dels[0].attempts === 1,
         'Test 85: redirect-mode network returns the stream link with click_id and logs one delivery row'
+      );
+    }
+
+    // 86. Landing fixes: SONI quantity always honoured (clamped), Telegram shows "Soni: N dona" + total,
+    //     Karakalpak "(majburiy)", gallery hint texts, landing skeleton route rule
+    {
+      const tg = formatNewLeadTelegramMessage({
+        leadUuid: 'lead-qty-5', customerName: 'Qty Test', phoneNumber: '+998901234567', productTitle: 'Simsiz quloqchin',
+        discountPrice: 225000, quantity: 5, totalAmount: 1125000, currency: "so'm", subdomain: 'simsiz-quloqchin',
+        sourceType: 'direct', streamCode: 'kaatest1', streamName: 'Owner stream',
+      } as any);
+      assert(
+        normalizeOrderQuantity(5, 10) === 5 &&
+          normalizeOrderQuantity('3', 10) === 3 &&
+          normalizeOrderQuantity(50, 10) === 10 &&
+          normalizeOrderQuantity(0, 10) === 1 &&
+          normalizeOrderQuantity(undefined, 10) === 1 &&
+          normalizeOrderQuantity('abc', 10) === 1 &&
+          normalizeOrderQuantity(2.6, 10) === 3 &&
+          normalizeOrderQuantity(500, 500) === 99 &&
+          tg.includes('Soni:</b> 5 dona') && tg.includes('1') && tg.includes('125') && tg.includes('× 5') &&
+          kaaLanding.public.requiredBadge === '(majburiy)' &&
+          !JSON.stringify(kaaLanding).includes('mindetli') &&
+          uz.video.galleryHint === "Rasm yoki videoni katta ko'rish uchun bosing" &&
+          kaaLanding.video.galleryHint === 'Súwret yamasa videonı úlken kóriw ushın basıń' &&
+          uz.video.productVideoLabel === 'Mahsulot videosi' &&
+          isLandingLocation('/promo/smart-soat', '') && isLandingLocation('/lp/x', '') && isLandingLocation('/oqim/abc12', '') &&
+          isLandingLocation('/', '?stream=abc') && !isLandingLocation('/admin', '') && !isLandingLocation('/partner', '') &&
+          !isLandingLocation('/shop/product/x', ''),
+        'Test 86: order quantity from the SONI selector is kept (1..max), Telegram shows "Soni: 5 dona" with the total, kaa "(majburiy)", gallery hint, landing skeleton routes'
       );
     }
 

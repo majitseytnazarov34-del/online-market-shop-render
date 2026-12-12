@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import {
   ShoppingBag,
   CheckCircle,
@@ -24,11 +24,8 @@ import {
   MIN_FORM_FILL_MS,
   productRequiresOtp,
 } from '../../lib/phoneSecurity.ts';
-import {
-  ProductVideoPlayer,
-  parseProductVideoUrl,
-  getVideoThumbnailUrl,
-} from './ProductVideoPlayer.tsx';
+// Full-screen viewer (with the video player) is downloaded only when the buyer opens it
+const GalleryLightbox = lazy(() => import('./GalleryLightbox.tsx'));
 import { apiRequest } from '../../lib/api.ts';
 import {
   extractAffiliateParams,
@@ -67,33 +64,19 @@ import {
 } from '../../lib/leadValidation.ts';
 import {
   buildGallerySlides,
-  getNextGallerySlideIndex,
+  getVideoThumbnailUrl,
+  parseProductVideoUrl,
   resolveProductTrustBadges,
-  shouldUseGallerySlideTimer,
 } from '../../lib/productCatalog.ts';
 import { useBrand, useDocumentTitle } from '../../brand/BrandContext.tsx';
 import { BrandLogo } from '../catalog/BrandLogo.tsx';
-import { SiteHeader } from '../catalog/SiteHeader.tsx';
-import { SiteFooter } from '../catalog/SiteFooter.tsx';
-import { ProductGrid } from '../catalog/ProductCard.tsx';
 import { CATALOG_TEXT } from '../catalog/catalogText.ts';
-import { useCatalog } from '../../lib/catalogStore.ts';
 import { handleSpaLinkClick } from '../../lib/siteLinks.ts';
 
-/** "Tavsiya etilgan" tab on the catalog product page (other catalog products). */
-const CatalogRecommendations: React.FC<{ excludeSlug: string }> = ({ excludeSlug }) => {
-  const { data, loading } = useCatalog();
-  const items = React.useMemo(() => {
-    const others = data.popular.filter(p => p.slug !== excludeSlug);
-    const rest = data.all.filter(p => p.slug !== excludeSlug && !others.some(o => o.id === p.id));
-    return [...others, ...rest].slice(0, 10);
-  }, [data, excludeSlug]);
-  if (loading) return <div className="h-40 rounded-2xl bg-slate-100 dark:bg-[#141418] animate-pulse" />;
-  if (items.length === 0) {
-    return <p className="py-6 text-sm text-slate-500 dark:text-zinc-400">{CATALOG_TEXT.noRecommended}</p>;
-  }
-  return <ProductGrid products={items} />;
-};
+// Catalog-only parts (/shop/product/:slug) are separate chunks: the ad landing never downloads them
+const SiteHeader = lazy(() => import('../catalog/SiteHeader.tsx').then(m => ({ default: m.SiteHeader })));
+const SiteFooter = lazy(() => import('../catalog/SiteFooter.tsx').then(m => ({ default: m.SiteFooter })));
+const CatalogRecommendations = lazy(() => import('./CatalogRecommendations.tsx'));
 
 
 /**
@@ -183,9 +166,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     : 1;
 
   const [galleryIndex, setGalleryIndex] = useState<number>(initialGalleryIndex);
-  const [isGalleryPaused, setIsGalleryPaused] = useState<boolean>(false);
-  const [isVideoAutoplayBlocked, setIsVideoAutoplayBlocked] = useState<boolean>(false);
-  const [manualInteractionTick, setManualInteractionTick] = useState<number>(0);
+  // Full-screen gallery viewer: slide index, or null when closed (opened only by the buyer's tap)
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [isOrderFormVisible, setIsOrderFormVisible] = useState<boolean>(false);
   const [customerName, setCustomerName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('+998 ');
@@ -265,28 +247,6 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const activeMedia: 'image' | 'video' = activeSlide.type;
   const selectedImage = activeSlide.type === 'image' ? activeSlide.src : product.mainImage;
 
-  // Video players (YouTube iframe / MP4) are mounted only after the first paint has settled:
-  // an idle callback (max 1.5 s) after the landing renders, so they never compete with the hero
-  // image and the order form for bandwidth (FCP / LCP on 3G-4G in-app browsers).
-  const [mediaReady, setMediaReady] = useState(false);
-  useEffect(() => {
-    let done = false;
-    const ready = () => {
-      if (!done) {
-        done = true;
-        setMediaReady(true);
-      }
-    };
-    const ric = (window as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => number) | undefined;
-    const timer = window.setTimeout(() => {
-      if (ric) ric(ready, { timeout: 500 });
-      else ready();
-    }, 1000);
-    return () => {
-      done = true;
-      window.clearTimeout(timer);
-    };
-  }, []);
 
   // Standardized guarantee lines (or custom trust badges edited by admin)
   const trustBadgesList: string[] = React.useMemo(
@@ -349,8 +309,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     if (!previewMode) {
       setGalleryIndex(0);
     }
-    setIsVideoAutoplayBlocked(false);
-    setIsGalleryPaused(false);
+    setLightboxIndex(null);
     setSelectedSize('');
     setSizeError(false);
     setQuantity(initialQty);
@@ -360,23 +319,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     onGalleryIndexChange?.(safeGalleryIndex);
   }, [safeGalleryIndex, onGalleryIndexChange]);
 
-  // Continuous loop auto-advance for image slides (and fallback timer only if video autoplay is blocked)
-  useEffect(() => {
-    const useTimer = shouldUseGallerySlideTimer({
-      totalSlides: gallerySlides.length,
-      activeMedia,
-      isPaused: isGalleryPaused,
-      isVideoAutoplayBlocked,
-    });
-    if (!useTimer) return;
-
-    const delayMs = activeMedia === 'video' ? 4000 : 3500;
-    const timer = window.setTimeout(() => {
-      setIsVideoAutoplayBlocked(false);
-      setGalleryIndex(prev => getNextGallerySlideIndex(prev, gallerySlides.length));
-    }, delayMs);
-    return () => window.clearTimeout(timer);
-  }, [gallerySlides.length, safeGalleryIndex, activeMedia, isGalleryPaused, isVideoAutoplayBlocked, manualInteractionTick]);
+  // No auto-slide: the gallery only changes when the buyer taps a thumbnail or the full-screen arrows.
 
   // Keep active thumbnail smoothly scrolled into view inside the horizontal strip only
   useEffect(() => {
@@ -389,23 +332,13 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   }, [safeGalleryIndex]);
 
   const handleSelectGalleryIndex = (idx: number) => {
-    setIsVideoAutoplayBlocked(false);
     setGalleryIndex(idx);
-    setManualInteractionTick(v => v + 1);
   };
 
-  const handleGalleryVideoEnded = React.useCallback(() => {
-    setIsVideoAutoplayBlocked(false);
-    setGalleryIndex(prev => getNextGallerySlideIndex(prev, gallerySlides.length));
-  }, [gallerySlides.length]);
-
-  const handleGalleryVideoAutoplayBlocked = React.useCallback(() => {
-    setIsVideoAutoplayBlocked(true);
-  }, []);
-
-  const handleGalleryVideoPlay = React.useCallback(() => {
-    setIsVideoAutoplayBlocked(false);
-  }, []);
+  const openLightbox = (idx: number) => {
+    if (previewMode || gallerySlides.length === 0) return;
+    setLightboxIndex(idx);
+  };
 
   // Track ViewContent and affiliate stream visit on mount (skipped during admin 9:16 preview)
   useEffect(() => {
@@ -703,19 +636,25 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   );
   const galleryBlock = (
     <>
-          {/* Unified Auto-Rotating Gallery (Main Frame + Strip) */}
-          <div
-            onMouseEnter={() => setIsGalleryPaused(true)}
-            onMouseLeave={() => setIsGalleryPaused(false)}
-            onTouchStart={() => setIsGalleryPaused(true)}
-            onTouchEnd={() => setIsGalleryPaused(false)}
-            onTouchCancel={() => setIsGalleryPaused(false)}
-          >
-            {/* Main Unified Media Viewer (Photo or Video inside same space-saving frame) */}
-            <div className="relative aspect-square w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-100 dark:bg-[#19191F] border border-slate-200 dark:border-white/[0.08] shadow-xl group">
-              {activeMedia === 'video' && parsedVideo && !mediaReady ? (
-                // Lightweight placeholder until the player is allowed to load
-                <div className="relative w-full h-full" data-testid="video-facade">
+          {/* Gallery: main frame + thumbnails. Nothing auto-advances or auto-plays. */}
+          <div data-testid="landing-gallery">
+            {/* Main frame: tap opens the full-screen viewer (a video starts only there, on that tap) */}
+            <div
+              className={`relative aspect-square overflow-hidden bg-slate-100 dark:bg-[#19191F] group ${
+                isCatalog
+                  ? 'w-full rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-white/[0.08] shadow-xl'
+                  : // Ad landing on phones / in-app browsers: edge-to-edge, starts right under the sticky order bar
+                    '-mx-3.5 w-[calc(100%+1.75rem)] sm:mx-0 sm:w-full rounded-none sm:rounded-3xl border-y sm:border border-slate-200 dark:border-white/[0.08] sm:shadow-xl'
+              }`}
+            >
+              {activeMedia === 'video' && parsedVideo ? (
+                <button
+                  type="button"
+                  onClick={() => openLightbox(safeGalleryIndex)}
+                  aria-label={t.video.playAria}
+                  data-testid="video-facade"
+                  className="relative block w-full h-full cursor-pointer"
+                >
                   {videoThumbSrc ? (
                     <img
                       src={videoThumbSrc}
@@ -723,6 +662,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       width={800}
                       height={800}
                       loading="eager"
+                      fetchPriority={safeGalleryIndex === 0 ? 'high' : 'auto'}
                       decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
@@ -731,44 +671,46 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     <div className="w-full h-full bg-gradient-to-br from-slate-800 to-slate-950" />
                   )}
                   <span className="absolute inset-0 flex items-center justify-center bg-black/30">
-                    <span className="w-14 h-14 rounded-full bg-brand-700 text-white flex items-center justify-center shadow-2xl">
-                      <Play className="w-6 h-6 fill-black ml-0.5" />
+                    <span className="w-16 h-16 rounded-full bg-brand-700 text-white flex items-center justify-center shadow-2xl transition-transform group-hover:scale-105">
+                      <Play className="w-7 h-7 fill-black ml-0.5" />
                     </span>
                   </span>
-                </div>
-              ) : activeMedia === 'video' && parsedVideo ? (
-                <ProductVideoPlayer
-                  videoUrl={product.videoUrl}
-                  title={product.title || t.productEditor.namePlaceholder}
-                  posterImage={product.mainImage || undefined}
-                  inGallery
-                  autoStart
-                  defaultMuted
-                  preferSound={!previewMode}
-                  translations={kaaTranslations}
-                  onVideoEnded={handleGalleryVideoEnded}
-                  onAutoplayBlocked={handleGalleryVideoAutoplayBlocked}
-                  onVideoPlay={handleGalleryVideoPlay}
-                />
+                  <span className="absolute left-3 top-3 px-2.5 py-1 rounded-full bg-black/60 text-white text-[11px] font-bold">
+                    {t.video.productVideoLabel}
+                  </span>
+                </button>
               ) : selectedImage ? (
-                <img
-                  key={selectedImage}
-                  src={selectedImage}
-                  alt={product.title || t.productEditor.namePlaceholder}
-                  width={800}
-                  height={800}
-                  // Hero (LCP) image: eager + high priority; later gallery slides load normally
-                  loading="eager"
-                  fetchPriority={safeGalleryIndex === 0 ? 'high' : 'auto'}
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                />
+                <button
+                  type="button"
+                  onClick={() => openLightbox(safeGalleryIndex)}
+                  aria-label={t.video.openLarge}
+                  data-testid="gallery-main"
+                  className="block w-full h-full cursor-zoom-in"
+                >
+                  <img
+                    key={selectedImage}
+                    src={selectedImage}
+                    alt={product.title || t.productEditor.namePlaceholder}
+                    width={800}
+                    height={800}
+                    // Hero (LCP) image: eager + high priority; later gallery slides load normally
+                    loading="eager"
+                    fetchPriority={safeGalleryIndex === 0 ? 'high' : 'auto'}
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                </button>
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-slate-400 dark:text-zinc-500 p-6 text-center">
                   <ImageIcon className="w-10 h-10 opacity-60" />
                   <span className="text-xs font-medium">{t.productEditor.previewNoImage}</span>
                 </div>
+              )}
+              {gallerySlides.length > 1 && (
+                <span className="absolute right-3 top-3 px-2 py-0.5 rounded-full bg-black/55 text-white text-[11px] font-bold tabular-nums pointer-events-none">
+                  {safeGalleryIndex + 1}/{gallerySlides.length}
+                </span>
               )}
             </div>
 
@@ -841,6 +783,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   </button>
                 )}
               </div>
+            )}
+            {gallerySlides.length > 0 && (selectedImage || parsedVideo) && (
+              <p data-testid="gallery-hint" className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400 text-center leading-snug">
+                {t.video.galleryHint}
+              </p>
             )}
           </div>
     </>
@@ -1305,6 +1252,25 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         />
       )}
 
+      {lightboxIndex !== null && (
+        <Suspense fallback={<div className="fixed inset-0 z-[100] bg-black/90" />}>
+          <GalleryLightbox
+            slides={gallerySlides}
+            index={lightboxIndex}
+            onIndexChange={idx => {
+              setLightboxIndex(idx);
+              setGalleryIndex(idx);
+            }}
+            onClose={() => setLightboxIndex(null)}
+            videoUrl={product.videoUrl}
+            posterImage={product.mainImage || undefined}
+            title={product.title || t.productEditor.namePlaceholder}
+            t={t}
+            translations={kaaTranslations}
+          />
+        </Suspense>
+      )}
+
       {successData && (
         <OrderModalSuccess
           leadUuid={successData.leadUuid}
@@ -1340,7 +1306,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   if (isCatalog) {
     return (
       <div className="min-h-screen w-full bg-[#F8F9FA] dark:bg-[#0F0F12] text-slate-900 dark:text-[#F4F4F6] flex flex-col overflow-x-clip selection:bg-brand-700 selection:text-white">
-        <SiteHeader onVendorLogin={onVendorLogin} />
+        <Suspense fallback={<div className="h-14 w-full bg-white dark:bg-[#141418] border-b border-slate-200 dark:border-white/[0.08]" />}>
+          <SiteHeader onVendorLogin={onVendorLogin} />
+        </Suspense>
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-24 md:pb-8">
           <nav className="text-xs text-slate-500 dark:text-zinc-400 mb-3 flex items-center gap-1.5 min-w-0">
             <a href="/" onClick={e => handleSpaLinkClick(e, '/')} className="hover:text-brand-700 shrink-0">
@@ -1386,7 +1354,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             </div>
             <div className="pt-5">
               {catalogTab === 'recommended' ? (
-                <CatalogRecommendations excludeSlug={product.slug} />
+                <Suspense fallback={<div className="h-40 rounded-2xl bg-slate-100 dark:bg-[#141418] animate-pulse" />}>
+                  <CatalogRecommendations excludeSlug={product.slug} />
+                </Suspense>
               ) : (
                 <div className="max-w-3xl">
                   {descriptionBlock}
@@ -1415,7 +1385,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           </div>
         )}
 
-        <SiteFooter onSecretAdminOpen={onSecretAdminOpen} onVendorLogin={onVendorLogin} />
+        <Suspense fallback={null}>
+          <SiteFooter onSecretAdminOpen={onSecretAdminOpen} onVendorLogin={onVendorLogin} />
+        </Suspense>
         {successBlock}
       </div>
     );
@@ -1424,8 +1396,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   return (
     <div
       className={`${
-        previewMode ? 'min-h-full' : 'min-h-screen'
-      } w-full bg-[#F8F9FA] dark:bg-[#0F0F12] text-slate-900 dark:text-[#F4F4F6] flex flex-col items-center justify-start relative overflow-x-clip selection:bg-brand-700 selection:text-white`}
+        previewMode ? 'min-h-full' : 'min-h-screen min-h-dvh'
+      } w-full m-0 p-0 bg-[#F8F9FA] dark:bg-[#0F0F12] text-slate-900 dark:text-[#F4F4F6] flex flex-col items-center justify-start relative overflow-x-clip selection:bg-brand-700 selection:text-white`}
     >
       {/* Soft ambient depth */}
       <div className={`${previewMode ? 'absolute' : 'fixed'} inset-0 pointer-events-none z-0 overflow-hidden`}>
@@ -1436,13 +1408,13 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       {/* 9:16 mobile-first centered container */}
       <main
         className={`relative z-10 w-full max-w-[480px] bg-white dark:bg-[#141418] ${
-          previewMode ? 'min-h-full pb-4' : 'sm:border-x border-slate-200 dark:border-white/[0.07] shadow-2xl min-h-screen pb-8 sm:pb-10'
+          previewMode ? 'min-h-full pb-4' : 'sm:border-x border-slate-200 dark:border-white/[0.07] sm:shadow-2xl min-h-screen min-h-dvh mt-0 pt-0 pb-8 sm:pb-10'
         } flex flex-col`}
       >
         {headerBlock}
 
         {/* Product Visual Presentation (top spacing reserves clean room for the sticky top CTA bar on load) */}
-        <div className="px-3.5 sm:px-5 pb-3.5 sm:pb-5 pt-[72px] sm:pt-[74px]">
+        <div className="px-3.5 sm:px-5 pb-3.5 sm:pb-5 pt-[60px] sm:pt-[74px]">
           <h1 className="sr-only">{product.title || t.productEditor.namePlaceholder}</h1>
 
           {galleryBlock}

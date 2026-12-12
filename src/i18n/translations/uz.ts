@@ -115,6 +115,11 @@ export const uz: TranslationDictionary = {
     playAria: 'Videoni ijro etish',
     coverAltSuffix: 'video muqovasi',
     unmute: 'Ovozni yoqish',
+    galleryHint: "Rasm yoki videoni katta ko'rish uchun bosing",
+    productVideoLabel: 'Mahsulot videosi',
+    prevSlide: 'Oldingi',
+    nextSlide: 'Keyingi',
+    openLarge: "Katta ko'rish",
   },
   timer: {
     heading: 'Maxsus aksiya yakunlanishiga qoldi:',

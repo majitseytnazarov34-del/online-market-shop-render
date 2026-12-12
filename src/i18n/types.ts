@@ -115,6 +115,11 @@ export interface TranslationDictionary {
     playAria: string;
     coverAltSuffix: string;
     unmute: string;
+    galleryHint: string;
+    productVideoLabel: string;
+    prevSlide: string;
+    nextSlide: string;
+    openLarge: string;
   };
   timer: {
     heading: string;

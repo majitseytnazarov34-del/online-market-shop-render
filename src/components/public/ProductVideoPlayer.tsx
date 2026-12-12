@@ -697,7 +697,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           autoPlay={Boolean(autoStart)}
           muted={shouldMute}
           playsInline
-          preload="metadata"
+          preload={autoStart ? "auto" : "none"}
           onPointerDown={(e) => {
             lastVideoGestureAtRef.current = Date.now();
             mutedAtPointerDownRef.current = e.currentTarget.muted;

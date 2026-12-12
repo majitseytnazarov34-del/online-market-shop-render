@@ -9,6 +9,7 @@ import { apiRequest } from './lib/api.ts';
 import { partnerApiRequest } from './lib/partnerApi.ts';
 import { Product, AdminUser, AffiliatePartner } from './types/index.ts';
 import { ProductLandingPage } from './components/public/ProductLandingPage.tsx';
+import { LandingSkeleton, isLandingLocation } from './components/public/LandingSkeleton.tsx';
 import { normalizeLandingLanguage, type LandingLanguage } from './lib/landingLanguage.ts';
 import { disableMetaPixel, initMetaPixel } from './lib/metaPixel.ts';
 import { uz } from './i18n/translations/uz.ts';
@@ -523,6 +524,9 @@ export default function App() {
   };
 
   if (isLoading) {
+    if (typeof window !== 'undefined' && isLandingLocation(window.location.pathname, window.location.search)) {
+      return <LandingSkeleton />;
+    }
     return (
       <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0F0F12] flex items-center justify-center text-slate-900 dark:text-white px-4">
         <div className="flex flex-col items-center gap-3 text-center">

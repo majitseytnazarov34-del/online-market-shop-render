@@ -200,6 +200,14 @@ export function normalizeOptionalOrderRegion(raw: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/** Order quantity sent by the landing (SONI selector): whole number clamped to 1..max (max ≤ 99). */
+export function normalizeOrderQuantity(raw: unknown, maxQuantity: number): number {
+  const max = Math.max(1, Math.min(99, Math.floor(Number(maxQuantity) || 10)));
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(1, Math.min(max, Math.round(n)));
+}
+
 export function calculateDiscountPercent(originalPrice: number, discountPrice: number): number {
   const orig = Number(originalPrice);
   const disc = Number(discountPrice);

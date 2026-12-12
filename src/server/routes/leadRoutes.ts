@@ -27,6 +27,7 @@ import { resolveAutoRedirectSeconds,
   resolveRegionFieldVisibility,
   parseProductSizes,
   sanitizeHttpUrl,
+  normalizeOrderQuantity,
 } from '../../lib/leadValidation.ts';
 import {
   buildLeadsCsv,
@@ -513,14 +514,10 @@ router.post('/submit', async (req, res) => {
     }
 
     const maxAllowedQty = Math.max(1, Math.min(99, productRow.maxQuantity || 10));
-    const allowQtyForLead = Boolean(productRow.allowQuantitySelection || matchedAffiliate || matchedStream);
-    let finalQuantity = 1;
-    if (allowQtyForLead) {
-      const parsedQty = Number(quantity ?? productRow.defaultQuantity ?? 1);
-      finalQuantity = Number.isFinite(parsedQty)
-        ? Math.max(1, Math.min(maxAllowedQty, Math.round(parsedQty)))
-        : 1;
-    }
+    // The landing shows the "SONI" selector for products with quantity selection and for any stream traffic
+    // (partner streams, site-owner streams, a stream remembered in the session). Whatever the buyer picked is
+    // sent as `quantity` (1 when the selector is hidden), so it is always honoured here, clamped to 1..max.
+    const finalQuantity = normalizeOrderQuantity(quantity, maxAllowedQty);
 
     const totalAmount = Number(productRow.discountPrice) * finalQuantity;
     // Region select may be hidden for this product (or globally): then never store a region

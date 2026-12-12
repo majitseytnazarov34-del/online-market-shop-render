@@ -38,6 +38,11 @@
             document.documentElement.classList.remove('dark');
           }
           document.documentElement.style.colorScheme = resolved;
+          // Ad landings: show the static skeleton below until React renders (no white screen on slow phones)
+          var qs = search;
+          if (/^\/(promo|lp|p|oqim)\/[^/]+/.test(path) || /[?&](stream|p)=[^&]/.test(qs)) {
+            document.documentElement.classList.add('lp-boot');
+          }
         } catch (e) {
           var fallbackDark =
             typeof window.matchMedia === 'function' &&
@@ -52,9 +57,24 @@
         }
       })();
     </script>
+    <style>
+      html, body, #root { margin: 0; padding: 0; width: 100%; }
+      #lp-boot { display: none; }
+      html.lp-boot #lp-boot { display: flex; justify-content: center; min-height: 100vh; min-height: 100dvh; background: #F8F9FA; }
+      html.dark.lp-boot #lp-boot { background: #0F0F12; }
+      #lp-boot .c { width: 100%; max-width: 480px; background: #fff; }
+      html.dark #lp-boot .c { background: #141418; }
+      #lp-boot .h { height: 52px; border-bottom: 1px solid rgba(148,163,184,.25); }
+      #lp-boot .b { margin: 8px 12px; height: 44px; border-radius: 12px; background: #6D1A36; opacity: .8; }
+      #lp-boot .i, #lp-boot .l { background: #e2e8f0; animation: lpPulse 1.4s ease-in-out infinite; }
+      html.dark #lp-boot .i, html.dark #lp-boot .l { background: rgba(255,255,255,.07); }
+      #lp-boot .i { width: 100%; aspect-ratio: 1 / 1; }
+      #lp-boot .l { height: 16px; margin: 14px; border-radius: 6px; }
+      @keyframes lpPulse { 50% { opacity: .55; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="lp-boot" aria-hidden="true"><div class="c"><div class="h"></div><div class="b"></div><div class="i"></div><div class="l" style="height:88px;border-radius:16px"></div><div class="l" style="width:70%"></div><div class="l" style="width:45%"></div></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
