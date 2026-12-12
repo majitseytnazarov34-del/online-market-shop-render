@@ -221,6 +221,16 @@ export const leads = pgTable('leads', {
   commissionRateSnapshot: doublePrecision('commission_rate_snapshot'),
   commissionTargetStatusSnapshot: text('commission_target_status_snapshot'),
   commissionApprovedAt: timestamp('commission_approved_at'),
+  /** Unique id of this order sent to external CPA networks and echoed back in their S2S postbacks. */
+  clickId: text('click_id').unique(),
+  // External CPA network (admin-only). cpaStatus: none | pending | sent | failed | redirected | hold | approved | cancelled
+  cpaNetworkId: integer('cpa_network_id'),
+  cpaStatus: text('cpa_status').notNull().default('none'),
+  cpaExpectedPayout: doublePrecision('cpa_expected_payout').notNull().default(0),
+  /** Real commission reported by the network postback (admin income when approved). */
+  cpaPayout: doublePrecision('cpa_payout').notNull().default(0),
+  cpaExternalOrderId: text('cpa_external_order_id'),
+  cpaPostbackAt: timestamp('cpa_postback_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -567,3 +577,75 @@ export const affiliateApplicationsRelations = relations(affiliateApplications, (
     references: [affiliates.id],
   }),
 }));
+
+
+// ---------------------------------------------------------------------------------------------
+// External CPA networks (100k.uz, Alijahon.uz, Sotuvchi.com, ...). Admin-only: partners and
+// merchants never see these tables, the products linked to them, or their commissions.
+// ---------------------------------------------------------------------------------------------
+export const cpaNetworks = pgTable('cpa_networks', {
+  id: serial('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  isEnabled: boolean('is_enabled').notNull().default(true),
+  /** 'api' = server sends the order to the network API; 'redirect' = buyer goes to the network stream link */
+  mode: text('mode').notNull().default('api'),
+  apiUrl: text('api_url').notNull().default(''),
+  httpMethod: text('http_method').notNull().default('POST'), // POST | GET
+  bodyFormat: text('body_format').notNull().default('json'), // json | form
+  authHeaderName: text('auth_header_name').notNull().default(''),
+  /** Secret: never returned to the browser (only a "••••abcd" hint). Also available as {api_key}. */
+  authToken: text('auth_token').notNull().default(''),
+  /** JSON: our field → network parameter name (name, phone, region, offer_id, click_id, ...) */
+  fieldMapping: text('field_mapping').notNull().default('{}'),
+  /** JSON: extra static parameters, values may use {placeholders} */
+  extraParams: text('extra_params').notNull().default('{}'),
+  phoneFormat: text('phone_format').notNull().default('plus998'), // plus998 | 998 | local9
+  /** Dot path to the network order id in the API JSON response (e.g. "data.id") */
+  responseIdPath: text('response_id_path').notNull().default(''),
+  /** Default stream link for redirect mode; product-level link overrides it. Supports {click_id}, {offer_id}. */
+  redirectUrlTemplate: text('redirect_url_template').notNull().default(''),
+  /** Query parameter used for click_id when the link has no {click_id} placeholder */
+  clickIdParam: text('click_id_param').notNull().default('click_id'),
+  /** Required in every S2S postback (&secret=...) so nobody else can approve orders */
+  postbackSecret: text('postback_secret').notNull(),
+  notes: text('notes').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** A CPA product that is fulfilled by an external network (one network per product). */
+export const externalCpaProducts = pgTable('external_cpa_products', {
+  productId: integer('product_id')
+    .primaryKey()
+    .references(() => products.id, { onDelete: 'cascade' }),
+  networkId: integer('network_id')
+    .references(() => cpaNetworks.id, { onDelete: 'cascade' })
+    .notNull(),
+  offerId: text('offer_id').notNull().default(''),
+  /** Stream / affiliate link for redirect mode (overrides the network default) */
+  streamUrl: text('stream_url').notNull().default(''),
+  /** Commission the admin expects per approved order (before the postback reports the real payout) */
+  expectedPayout: doublePrecision('expected_payout').notNull().default(0),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** Every attempt to hand an order to an external network: request summary, response, error. */
+export const cpaDeliveries = pgTable('cpa_deliveries', {
+  id: serial('id').primaryKey(),
+  leadId: integer('lead_id')
+    .references(() => leads.id, { onDelete: 'cascade' })
+    .notNull(),
+  networkId: integer('network_id').references(() => cpaNetworks.id, { onDelete: 'set null' }),
+  mode: text('mode').notNull(), // api | redirect
+  status: text('status').notNull().default('pending'), // pending | sent | failed | redirected
+  attempts: integer('attempts').notNull().default(0),
+  httpStatus: integer('http_status'),
+  requestSummary: text('request_summary').notNull().default(''),
+  responseBody: text('response_body').notNull().default(''),
+  errorMessage: text('error_message').notNull().default(''),
+  externalOrderId: text('external_order_id'),
+  lastAttemptAt: timestamp('last_attempt_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});

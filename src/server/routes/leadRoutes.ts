@@ -35,6 +35,14 @@ import {
   normalizeSourceFilter,
 } from '../../lib/leadExport.ts';
 import {
+  buildCpaRedirectUrl,
+  dispatchLeadToCpaNetwork,
+  generateClickId,
+  loadExternalCpaForProduct,
+  stripCpaLeadFields,
+  canManageCpaNetworks,
+} from '../cpaNetworkService.ts';
+import {
   computeInitialAffiliateCommission,
   evaluateCommissionForStatusChange,
   TrafficSourceType,
@@ -312,6 +320,12 @@ router.post('/submit', async (req, res) => {
       phoneVerified = true;
     }
 
+    // 4c. External CPA network product (admin-only module): never attributed to our own partners
+    const externalCpa = await loadExternalCpaForProduct(productRow.id).catch(err => {
+      console.error('[CPA] external product lookup failed:', err);
+      return null;
+    });
+
     // 5. Duplicate Submission Prevention (5 min window for same phone + same product)
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
     const existingRecentLead = await db.select().from(leads).where(
@@ -353,6 +367,20 @@ router.post('/submit', async (req, res) => {
         region: dupLead.region,
         sourceType: dupLead.sourceType === 'affiliate' ? 'affiliate' : 'direct',
         ownerStreamCta: dupOwnerStreamCta,
+        cpaRedirectUrl:
+          externalCpa && externalCpa.network.isEnabled && externalCpa.network.mode === 'redirect' && dupLead.clickId
+            ? buildCpaRedirectUrl(
+                externalCpa.link.streamUrl || externalCpa.network.redirectUrlTemplate,
+                {
+                  clickId: dupLead.clickId,
+                  offerId: externalCpa.link.offerId,
+                  utmSource: dupLead.utmSource,
+                  utmMedium: dupLead.utmMedium,
+                  utmCampaign: dupLead.utmCampaign,
+                },
+                externalCpa.network.clickIdParam
+              )
+            : null,
         message: 'Buyurtmangiz allaqachon qabul qilingan! Operatorimiz tez orada siz bilan bog‘lanadi.',
       });
     }
@@ -446,6 +474,12 @@ router.post('/submit', async (req, res) => {
       if (!resolvedSub1 && matchedStream.subId1) resolvedSub1 = matchedStream.subId1;
       if (!resolvedSub2 && matchedStream.subId2) resolvedSub2 = matchedStream.subId2;
     } else {
+      matchedStream = null;
+    }
+
+    // External CPA network products earn no commission for our own partners (admin-only offers)
+    if (externalCpa) {
+      matchedAffiliate = null;
       matchedStream = null;
     }
 
@@ -547,8 +581,9 @@ router.post('/submit', async (req, res) => {
       return res.status(429).json({ error: ORDER_LIMIT_ERROR, code: 'ORDER_LIMIT' });
     }
 
-    // 6. Save Lead to PostgreSQL
+    // 6. Save Lead to PostgreSQL (every order gets a unique click_id for S2S postbacks)
     const leadUuid = `lead-${crypto.randomUUID()}`;
+    const clickId = generateClickId();
     const newLead = await db.insert(leads).values({
       leadUuid,
       customerName: trimmedName,
@@ -591,6 +626,10 @@ router.post('/submit', async (req, res) => {
       commissionModelSnapshot: initialCommission.commissionModelSnapshot,
       commissionRateSnapshot: initialCommission.commissionRateSnapshot,
       commissionTargetStatusSnapshot: initialCommission.commissionTargetStatusSnapshot,
+      clickId,
+      cpaNetworkId: externalCpa ? externalCpa.network.id : null,
+      cpaStatus: externalCpa ? 'pending' : 'none',
+      cpaExpectedPayout: externalCpa ? externalCpa.link.expectedPayout : 0,
     }).returning();
     recordOrderForLimit(normalizedPhone, clientIp);
 
@@ -663,6 +702,22 @@ router.post('/submit', async (req, res) => {
       referrer: cleanOpt(referrer) || undefined,
     }).catch(err => console.error('Background notification error:', err));
 
+    // 8. External CPA network: the order is already saved and Pixel / CAPI "Lead" is on its way.
+    //    redirect mode → the buyer is sent to the network stream link (click_id appended);
+    //    api mode → the order is handed to the network API in the background (log + retry in admin).
+    let cpaRedirectUrl: string | null = null;
+    if (externalCpa && newLead[0]) {
+      if (externalCpa.network.mode === 'redirect') {
+        const result = await dispatchLeadToCpaNetwork(newLead[0].id).catch(err => {
+          console.error('[CPA] redirect build failed:', err);
+          return null;
+        });
+        cpaRedirectUrl = result?.redirectUrl || null;
+      } else {
+        void dispatchLeadToCpaNetwork(newLead[0].id).catch(err => console.error('[CPA] background dispatch failed:', err));
+      }
+    }
+
     const safeOwnerUrl = matchedOwnerStream ? sanitizeHttpUrl(matchedOwnerStream.socialUrl) : null;
     const ownerStreamCta =
       matchedOwnerStream && safeOwnerUrl
@@ -684,6 +739,7 @@ router.post('/submit', async (req, res) => {
       region: finalRegion,
       sourceType,
       ownerStreamCta,
+      cpaRedirectUrl,
       message: 'Tabriklaymiz! Buyurtmangiz qabul qilindi. Tez orada operatorimiz siz bilan bog‘lanadi.',
     });
   } catch (error: any) {
@@ -787,8 +843,9 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
       affiliate: allLeads.filter(l => l.sourceType === 'affiliate').length,
     };
 
+    const canSeeCpa = canManageCpaNetworks(req.user);
     res.json({
-      leads: enrichedPaginated,
+      leads: canSeeCpa ? enrichedPaginated : enrichedPaginated.map(l => stripCpaLeadFields(l as Record<string, unknown>)),
       total,
       statusCounts,
       sourceCounts,
@@ -826,7 +883,8 @@ router.get('/:id', requireAuth, requirePermission('leads.view'), async (req: Aut
 
     const notes = await db.select().from(leadNotes).where(eq(leadNotes.leadId, id)).orderBy(desc(leadNotes.createdAt));
 
-    res.json({ lead: { ...leadRow, productMainImage }, notes });
+    const leadPayload = { ...leadRow, productMainImage };
+    res.json({ lead: canManageCpaNetworks(req.user) ? leadPayload : stripCpaLeadFields(leadPayload), notes });
   } catch (error) {
     res.status(500).json({ error: 'Server xatoligi' });
   }

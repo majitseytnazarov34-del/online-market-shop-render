@@ -31,6 +31,8 @@ import {
 } from '../../lib/affiliateCommission.ts';
 import { buildPartnerSafeOffer } from '../../lib/productCatalog.ts';
 import { invalidateLandingCache } from '../landingCache.ts';
+// External CPA network products are admin-only: never offered to our partners
+import { getExternalCpaProductIds } from '../cpaNetworkService.ts';
 
 const router = Router();
 
@@ -287,7 +289,7 @@ router.get('/dashboard', requirePartnerAuth, async (req: PartnerAuthRequest, res
 // GET /api/partner/offers (Only published products with cpaEnabled === true; strictly sanitized — NO vendor PII or internal admin data)
 router.get('/offers', requirePartnerAuth, async (req: PartnerAuthRequest, res) => {
   try {
-    const [cpaProducts, vendorRows, leadStatsRows, creativeRows] = await Promise.all([
+    const [cpaProductsAll, vendorRows, leadStatsRows, creativeRows, externalIds] = await Promise.all([
       db
         .select()
         .from(products)
@@ -309,7 +311,9 @@ router.get('/offers', requirePartnerAuth, async (req: PartnerAuthRequest, res) =
         })
         .from(leads),
       db.select().from(productCreatives).orderBy(desc(productCreatives.createdAt)),
+      getExternalCpaProductIds(),
     ]);
+    const cpaProducts = cpaProductsAll.filter(p => !externalIds.has(p.id));
 
     const vendorMap = new Map(vendorRows.map(v => [v.id, v]));
     const creativesMap = new Map<number, (typeof productCreatives.$inferSelect)[]>();
@@ -431,7 +435,13 @@ router.get('/creatives/:creativeId/download', requirePartnerAuth, async (req: Pa
       .where(eq(products.id, creative.productId))
       .limit(1);
 
-    if (prodRows.length === 0 || !prodRows[0].isPublished || !prodRows[0].cpaEnabled || prodRows[0].productType === 'catalog') {
+    if (
+      prodRows.length === 0 ||
+      !prodRows[0].isPublished ||
+      !prodRows[0].cpaEnabled ||
+      prodRows[0].productType === 'catalog' ||
+      (await getExternalCpaProductIds()).has(prodRows[0].id)
+    ) {
       return res.status(403).json({ error: 'Ushbu kreativ hozirda hamkorlar uchun faol emas.' });
     }
 
@@ -478,7 +488,7 @@ router.get('/streams', requirePartnerAuth, async (req: PartnerAuthRequest, res) 
   try {
     const partnerId = req.partner!.id;
 
-    const [streamRows, prodRows, partnerLeads] = await Promise.all([
+    const [streamRowsAll, prodRows, partnerLeads, externalIds] = await Promise.all([
       db
         .select()
         .from(affiliateStreams)
@@ -503,7 +513,9 @@ router.get('/streams', requirePartnerAuth, async (req: PartnerAuthRequest, res) 
         })
         .from(leads)
         .where(and(eq(leads.affiliateId, partnerId), eq(leads.sourceType, 'affiliate'))),
+      getExternalCpaProductIds(),
     ]);
+    const streamRows = streamRowsAll.filter(st => !externalIds.has(st.productId));
 
     const prodMap = new Map(prodRows.map(p => [p.id, p]));
     const streamAggMap = new Map<
@@ -588,7 +600,7 @@ router.post('/streams', requirePartnerAuth, async (req: PartnerAuthRequest, res)
       )
       .limit(1);
 
-    if (prodRows.length === 0) {
+    if (prodRows.length === 0 || (await getExternalCpaProductIds()).has(prodRows[0].id)) {
       return res.status(404).json({ error: 'Tanlangan CPA taklif faol emas yoki topilmadi.' });
     }
 

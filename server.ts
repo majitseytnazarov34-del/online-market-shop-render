@@ -16,6 +16,8 @@ import affiliateAdminRoutes from './src/server/routes/affiliateAdminRoutes.ts';
 import partnerRoutes from './src/server/routes/partnerRoutes.ts';
 import vendorRoutes from './src/server/routes/vendorRoutes.ts';
 import ownerStreamRoutes from './src/server/routes/ownerStreamRoutes.ts';
+import cpaNetworkRoutes from './src/server/routes/cpaNetworkRoutes.ts';
+import cpaPostbackRoutes from './src/server/routes/cpaPostbackRoutes.ts';
 import { syncSuperAdminFromEnv } from './src/server/auth.ts';
 import { ensureCatalogPermissions, ensureSchemaExtensions } from './src/db/seed.ts';
 import { getSiteSettings } from './src/server/siteSettings.ts';
@@ -166,6 +168,9 @@ async function startServer() {
   app.use('/api/partner', partnerRoutes);
   app.use('/api/vendors', vendorRoutes);
   app.use('/api/owner-streams', ownerStreamRoutes);
+  // External CPA networks: admin-only management + public S2S postback (secret-protected)
+  app.use('/api/cpa-networks', cpaNetworkRoutes);
+  app.use('/api/cpa', cpaPostbackRoutes);
 
   // Subdomain / Hosting routing documentation endpoint
   app.get('/api/infrastructure/domains', (req, res) => {

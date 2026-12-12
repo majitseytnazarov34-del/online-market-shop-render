@@ -24,6 +24,13 @@ import {
 } from 'lucide-react';
 import { normalizeOtpChannel, OTP_CHANNELS, type OtpChannel } from '../../../lib/phoneSecurity.ts';
 import { Product, ProductCreative, ProductVariant, VendorOption } from '../../../types/index.ts';
+import {
+  EMPTY_EXTERNAL_CPA_STATE,
+  ExternalCpaFormState,
+  ExternalCpaProductSection,
+  saveExternalCpaConfig,
+} from './cpa/ExternalCpaProductSection.tsx';
+import { fillCpa, getCpaNetworksTexts } from '../../../i18n/cpaNetworksTexts.ts';
 import { apiRequest } from '../../../lib/api.ts';
 import { ErrorBoundary } from '../../common/ErrorBoundary.tsx';
 import { ProductLandingPage } from '../../public/ProductLandingPage.tsx';
@@ -47,7 +54,10 @@ interface ProductEditorModalProps {
   productType?: ProductType;
   isOpen: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  /** errorMessage: the product was saved but a follow-up step (external CPA link) failed */
+  onSaved: (errorMessage?: string) => void;
+  /** Site owner only: shows the "Tashqi CPA mahsulot" block (external CPA networks). */
+  canManageCpaNetworks?: boolean;
 }
 
 function safeParseArray(value: string | null | undefined, fallback: string[] = []): string[] {
@@ -84,9 +94,17 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   isOpen,
   onClose,
   onSaved,
+  canManageCpaNetworks = false,
 }) => {
   // All hooks MUST be called unconditionally before any early return
-  const { t, dateLocale } = useLanguage();
+  const { t, dateLocale, language } = useLanguage();
+  const cpaTx = getCpaNetworksTexts(language);
+  const [externalCpa, setExternalCpa] = useState<ExternalCpaFormState>(EMPTY_EXTERNAL_CPA_STATE);
+  // A fresh editor (other product / reopened) never reuses the previous product's external CPA link;
+  // the section below loads the real value right after this reset.
+  useEffect(() => {
+    setExternalCpa(EMPTY_EXTERNAL_CPA_STATE);
+  }, [product?.id, isOpen]);
   const isAdminAuthenticated =
     typeof window !== 'undefined' && Boolean(localStorage.getItem('admin_token'));
   const [title, setTitle] = useState('');
@@ -742,6 +760,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
     if (isUploadingMain || isUploadingExtra || isUploadingVideo) {
       return;
     }
+    if (canManageCpaNetworks && !isCatalogType && externalCpa.enabled && !externalCpa.networkId) {
+      setError(`${cpaTx.extSectionTitle}: ${cpaTx.extChooseNetwork}`);
+      return;
+    }
 
     if (!title.trim() || title.trim().length < 2) {
       showFormError(t.productEditor.errTitleMin);
@@ -876,19 +898,31 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         isPublished,
       };
 
+      let savedProductId: number | null = product ? product.id : null;
       if (product) {
         await apiRequest(`/api/products/${product.id}`, {
           method: 'PUT',
           body: JSON.stringify(payload),
         });
       } else {
-        await apiRequest('/api/products', {
+        const created = await apiRequest<{ product?: { id: number } }>('/api/products', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
+        savedProductId = created?.product?.id ?? null;
       }
 
-      onSaved();
+      // Site owner only: link / update / unlink the external CPA network (separate admin-only API)
+      let followUpError: string | undefined;
+      if (canManageCpaNetworks && !isCatalogType && savedProductId) {
+        try {
+          await saveExternalCpaConfig(savedProductId, externalCpa);
+        } catch (cpaErr: any) {
+          followUpError = fillCpa(cpaTx.extErrSave, { error: cpaErr?.message || cpaTx.errSave });
+        }
+      }
+
+      onSaved(followUpError);
       onClose();
     } catch (err: any) {
       setError(err.message || t.productEditor.errSave);
@@ -1813,6 +1847,16 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                   )}
                 </div>
               </div>
+
+              {/* Site owner only: product fulfilled by an external CPA network (100k.uz, Alijahon.uz, ...) */}
+              {canManageCpaNetworks && !isCatalogType && isOpen && (
+                <ExternalCpaProductSection
+                  productId={product ? product.id : null}
+                  salePriceLabel={`${Number(discountPrice || 0).toLocaleString(dateLocale)} ${currency === "so'm" ? t.common.currency : currency}`}
+                  state={externalCpa}
+                  onChange={setExternalCpa}
+                />
+              )}
 
               {/* Section 3C: CPA / Affiliate Program Terms (CPA products only) */}
               {!isCatalogType && (

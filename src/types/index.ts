@@ -500,3 +500,90 @@ export interface MetaEffectiveTracking {
   capiStatus: 'live' | 'demo_mode' | 'no_pixel' | 'no_token';
   envPresent: { pixelId: boolean; capiToken: boolean; testEventCode: boolean };
 }
+
+// ---------------------------------------------------------------- External CPA networks (admin only)
+export type CpaNetworkMode = 'api' | 'redirect';
+
+export interface CpaNetwork {
+  id: number;
+  slug: string;
+  name: string;
+  isEnabled: boolean;
+  mode: CpaNetworkMode;
+  apiUrl: string;
+  httpMethod: 'POST' | 'GET';
+  bodyFormat: 'json' | 'form';
+  authHeaderName: string;
+  /** Always empty from the server; authTokenHint shows "••••abcd" when a token is stored. */
+  authToken: string;
+  authTokenHint: string;
+  fieldMapping: Record<string, string>;
+  extraParams: Record<string, string>;
+  phoneFormat: 'plus998' | '998' | 'local9';
+  responseIdPath: string;
+  redirectUrlTemplate: string;
+  clickIdParam: string;
+  notes: string;
+  postbackUrl: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ExternalCpaProduct {
+  productId: number;
+  networkId: number;
+  networkName: string;
+  networkSlug: string;
+  networkMode: CpaNetworkMode;
+  networkEnabled: boolean;
+  offerId: string;
+  streamUrl: string;
+  expectedPayout: number;
+  title: string;
+  slug: string;
+  discountPrice: number;
+  originalPrice: number;
+  currency: string;
+}
+
+export interface CpaDelivery {
+  id: number;
+  leadId: number;
+  networkId: number | null;
+  networkName: string | null;
+  mode: CpaNetworkMode;
+  status: 'pending' | 'sent' | 'failed' | 'redirected';
+  attempts: number;
+  httpStatus: number | null;
+  requestSummary: string;
+  responseBody: string;
+  errorMessage: string;
+  externalOrderId: string | null;
+  lastAttemptAt: string | null;
+  createdAt: string;
+  leadUuid: string;
+  clickId: string | null;
+  customerName: string;
+  phoneNumber: string;
+  productTitle: string;
+  leadStatus: string;
+  cpaStatus: string;
+  cpaPayout: number;
+  cpaExpectedPayout: number;
+  utmSource: string | null;
+  utmCampaign: string | null;
+}
+
+export interface CpaNetworkStatsRow {
+  networkId: number;
+  name: string;
+  slug: string;
+  isEnabled: boolean;
+  totalLeads: number;
+  approved: number;
+  pending: number;
+  cancelled: number;
+  failed: number;
+  netIncome: number;
+  expectedIncome: number;
+}

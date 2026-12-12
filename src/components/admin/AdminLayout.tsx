@@ -21,6 +21,7 @@ import {
   Store,
   Link2,
   LayoutGrid,
+  Network,
 } from 'lucide-react';
 import { AdminUser } from '../../types/index.ts';
 import { apiRequest } from '../../lib/api.ts';
@@ -36,6 +37,8 @@ import { AdminsView } from './views/AdminsView.tsx';
 import { MetaIntegrationView } from './views/MetaIntegrationView.tsx';
 import { SettingsView } from './views/SettingsView.tsx';
 import { AuditLogsView } from './views/AuditLogsView.tsx';
+import { CpaNetworksView } from './views/CpaNetworksView.tsx';
+import { canManageCpaNetworksClient, getCpaNetworksTexts } from '../../i18n/cpaNetworksTexts.ts';
 import { useLanguage } from '../../i18n/LanguageContext.tsx';
 import { useBrand } from '../../brand/BrandContext.tsx';
 import { LanguageSwitcher } from '../common/LanguageSwitcher.tsx';
@@ -57,8 +60,11 @@ interface AdminLayoutProps {
 }
 
 export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpenStore }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { brandName } = useBrand();
+  // External CPA networks: site owner only (SUPER_ADMIN or the cpa_networks.manage permission)
+  const canManageCpaNetworks = canManageCpaNetworksClient(user);
+  const cpaTx = getCpaNetworksTexts(language);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [telegramStatus, setTelegramStatus] = useState<TelegramStatus | null>(null);
@@ -95,6 +101,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
     { id: 'vendors', label: t.nav.vendors, icon: Store },
     { id: 'affiliates', label: t.nav.affiliates, icon: Handshake },
     { id: 'owner-streams', label: t.nav.ownerStreams, icon: Link2 },
+    ...(canManageCpaNetworks ? [{ id: 'cpa-networks', label: cpaTx.navTitle, icon: Network }] : []),
     { id: 'campaigns', label: t.nav.campaigns, icon: Megaphone },
     { id: 'analytics', label: t.nav.analytics, icon: BarChart3 },
     { id: 'admins', label: t.nav.admins, icon: Users },
@@ -325,12 +332,14 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
             productType="cpa"
             onOpenProduct={slug => onOpenStore(slug)}
             userRole={user.role}
+            canManageCpaNetworks={canManageCpaNetworks}
           />
         )}
         {activeTab === 'leads' && <LeadsView userRole={user.role} />}
         {activeTab === 'vendors' && <VendorsView />}
         {activeTab === 'affiliates' && <AffiliatesView />}
         {activeTab === 'owner-streams' && <OwnerStreamsView />}
+        {activeTab === 'cpa-networks' && canManageCpaNetworks && <CpaNetworksView />}
         {activeTab === 'campaigns' && <CampaignsView />}
         {activeTab === 'analytics' && <AnalyticsView />}
         {activeTab === 'admins' && <AdminsView />}

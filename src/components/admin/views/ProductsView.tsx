@@ -36,6 +36,9 @@ import { Product, ProductSortMode, VendorOption } from '../../../types/index.ts'
 import { apiRequest } from '../../../lib/api.ts';
 import { filterAndSortCatalogItems } from '../../../lib/productCatalog.ts';
 import { ProductEditorModal } from './ProductEditorModal.tsx';
+import { ExternalCpaPricingEditor } from './cpa/ExternalCpaPricingEditor.tsx';
+import { getCpaNetworksTexts } from '../../../i18n/cpaNetworksTexts.ts';
+import type { ExternalCpaProduct } from '../../../types/index.ts';
 import { ResetDataModal } from './ResetDataModal.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import { promoUrl, displayPromoLabel, catalogProductUrl, displayCatalogLabel } from '../../../lib/siteLinks.ts';
@@ -66,6 +69,8 @@ interface ProductsViewProps {
   onOpenProduct: (slug: string) => void;
   refreshKey?: number;
   userRole?: string;
+  /** Site owner only: external CPA network badges + inline price / commission edit */
+  canManageCpaNetworks?: boolean;
 }
 
 function isCopiedProduct(p: Product): boolean {
@@ -108,8 +113,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   onOpenProduct,
   refreshKey = 0,
   userRole = 'ADMIN',
+  canManageCpaNetworks = false,
 }) => {
-  const { t, dateLocale } = useLanguage();
+  const { t, dateLocale, language } = useLanguage();
+  const cpaTx = getCpaNetworksTexts(language);
+  const [externalCpaMap, setExternalCpaMap] = useState<Map<number, ExternalCpaProduct>>(new Map());
   const isCatalogList = productType === 'catalog';
   // Public page of a product in this list: catalog page or CPA target landing
   const productUrl = (slug: string) => (isCatalogList ? catalogProductUrl(slug) : promoUrl(slug));
@@ -175,6 +183,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       }
       if (vendorRes.status === 'fulfilled') {
         setVendorOptions(vendorRes.value.vendors || []);
+      }
+      if (canManageCpaNetworks && productType === 'cpa') {
+        apiRequest<{ products: ExternalCpaProduct[] }>('/api/cpa-networks/products')
+          .then(res => setExternalCpaMap(new Map((res.products || []).map(e => [e.productId, e]))))
+          .catch(() => setExternalCpaMap(new Map()));
       }
     } catch (err: any) {
       showBanner('error', err.message || t.products.errLoad);
@@ -303,6 +316,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
   const renderCatalogMetaBadges = (p: Product) => (
     <div className="flex flex-wrap items-center gap-1 mt-1">
+      {externalCpaMap.has(p.id) && (
+        <span
+          data-testid={`external-cpa-badge-${p.id}`}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/35 text-[10px] font-bold"
+        >
+          {cpaTx.badgeExternal}: {externalCpaMap.get(p.id)!.networkName}
+        </span>
+      )}
       {p.vendorName && (
         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 dark:bg-[#222227] dark:text-zinc-300 dark:border-[#32343d] text-[10px] font-semibold">
           <Store className="w-2.5 h-2.5 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -725,13 +746,47 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           </td>
 
                           <td className="py-3 px-4 whitespace-nowrap tabular-nums">
-                            <div className="font-black text-emerald-600 dark:text-emerald-400">
-                              {p.discountPrice.toLocaleString(dateLocale)} {displayCurrency}
-                            </div>
-                            {p.originalPrice > p.discountPrice && (
-                              <div className="text-[10px] text-slate-400 dark:text-zinc-500 line-through">
-                                {p.originalPrice.toLocaleString(dateLocale)} {displayCurrency}
-                              </div>
+                            {externalCpaMap.has(p.id) ? (
+                              <ExternalCpaPricingEditor
+                                productId={p.id}
+                                currencyLabel={displayCurrency}
+                                values={{
+                                  discountPrice: p.discountPrice,
+                                  originalPrice: p.originalPrice,
+                                  expectedPayout: externalCpaMap.get(p.id)!.expectedPayout,
+                                }}
+                                onSaved={saved => {
+                                  setProducts(prev =>
+                                    prev.map(item =>
+                                      item.id === p.id
+                                        ? {
+                                            ...item,
+                                            discountPrice: saved.discountPrice,
+                                            originalPrice: saved.originalPrice,
+                                            discountPercent: saved.discountPercent ?? item.discountPercent,
+                                          }
+                                        : item
+                                    )
+                                  );
+                                  setExternalCpaMap(prev => {
+                                    const next = new Map(prev);
+                                    const cur = next.get(p.id);
+                                    if (cur) next.set(p.id, { ...cur, ...saved });
+                                    return next;
+                                  });
+                                }}
+                              />
+                            ) : (
+                              <>
+                                <div className="font-black text-emerald-600 dark:text-emerald-400">
+                                  {p.discountPrice.toLocaleString(dateLocale)} {displayCurrency}
+                                </div>
+                                {p.originalPrice > p.discountPrice && (
+                                  <div className="text-[10px] text-slate-400 dark:text-zinc-500 line-through">
+                                    {p.originalPrice.toLocaleString(dateLocale)} {displayCurrency}
+                                  </div>
+                                )}
+                              </>
                             )}
                           </td>
 
@@ -1216,8 +1271,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         product={selectedProductForEdit}
         isOpen={isEditorOpen}
         onClose={() => setIsEditorOpen(false)}
-        onSaved={() => {
-          showBanner('success', selectedProductForEdit ? t.products.bannerUpdated : t.products.bannerCreated);
+        canManageCpaNetworks={canManageCpaNetworks}
+        onSaved={errorMessage => {
+          if (errorMessage) showBanner('error', errorMessage);
+          else showBanner('success', selectedProductForEdit ? t.products.bannerUpdated : t.products.bannerCreated);
           loadProducts();
         }}
       />

@@ -117,6 +117,20 @@ interface ProductLandingPageProps {
   landingLanguage?: LandingLanguage;
 }
 
+
+/** Delay before sending the buyer to an external CPA network link (lets the Pixel "Lead" event leave). */
+const CPA_REDIRECT_DELAY_MS = 1500;
+
+function safeHttpUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   product,
   variant = 'promo',
@@ -577,6 +591,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         region?: string | null;
         sourceType?: 'direct' | 'affiliate';
         ownerStreamCta?: OwnerStreamCta | null;
+        /** External CPA network in redirect mode: the order is saved, then the buyer continues there */
+        cpaRedirectUrl?: string | null;
         message: string;
       }>('/api/leads/submit', {
         method: 'POST',
@@ -630,6 +646,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         sourceType: response.sourceType ?? 'direct',
         ownerStreamCta: response.ownerStreamCta ?? null,
       });
+
+      // External CPA network (redirect mode): give the Pixel "Lead" a moment to leave, then redirect
+      const cpaRedirect = safeHttpUrl(response.cpaRedirectUrl);
+      if (cpaRedirect) {
+        window.setTimeout(() => window.location.assign(cpaRedirect), CPA_REDIRECT_DELAY_MS);
+      }
     } catch (err: any) {
       const rawMessage = err?.message || '';
       setErrorMessage(

@@ -66,6 +66,9 @@ export const PERMISSION_LIST = [
   { code: 'vendors.create', category: 'Do‘kon egalari', description: 'Yangi do‘kon egasi ro‘yxatdan o‘tkazish' },
   { code: 'vendors.edit', category: 'Do‘kon egalari', description: 'Do‘kon egasi ma\'lumotlari va holatini tahrirlash' },
   { code: 'vendors.delete', category: 'Do‘kon egalari', description: 'Do‘kon egasini o‘chirish' },
+
+  // External CPA networks (site owner only; SUPER_ADMIN always has it)
+  { code: 'cpa_networks.manage', category: 'Tashqi CPA tarmoqlar', description: 'Tashqi CPA tarmoqlar, ularning mahsulotlari, komissiyasi va statistikasini boshqarish' },
 ];
 
 export async function ensureCatalogPermissions(): Promise<void> {
@@ -122,6 +125,72 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS auto_redirect_enabled boolean NOT NULL DEFAULT false,
         ADD COLUMN IF NOT EXISTS auto_redirect_seconds integer NOT NULL DEFAULT 7;
     `);
+    // External CPA networks (admin-only module)
+    await pool.query(`
+      ALTER TABLE leads
+        ADD COLUMN IF NOT EXISTS click_id text,
+        ADD COLUMN IF NOT EXISTS cpa_network_id integer,
+        ADD COLUMN IF NOT EXISTS cpa_status text NOT NULL DEFAULT 'none',
+        ADD COLUMN IF NOT EXISTS cpa_expected_payout double precision NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cpa_payout double precision NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cpa_external_order_id text,
+        ADD COLUMN IF NOT EXISTS cpa_postback_at timestamp;
+    `);
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS leads_click_id_unique ON leads (click_id);`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS cpa_networks (
+        id serial PRIMARY KEY,
+        slug text NOT NULL UNIQUE,
+        name text NOT NULL,
+        is_enabled boolean NOT NULL DEFAULT true,
+        mode text NOT NULL DEFAULT 'api',
+        api_url text NOT NULL DEFAULT '',
+        http_method text NOT NULL DEFAULT 'POST',
+        body_format text NOT NULL DEFAULT 'json',
+        auth_header_name text NOT NULL DEFAULT '',
+        auth_token text NOT NULL DEFAULT '',
+        field_mapping text NOT NULL DEFAULT '{}',
+        extra_params text NOT NULL DEFAULT '{}',
+        phone_format text NOT NULL DEFAULT 'plus998',
+        response_id_path text NOT NULL DEFAULT '',
+        redirect_url_template text NOT NULL DEFAULT '',
+        click_id_param text NOT NULL DEFAULT 'click_id',
+        postback_secret text NOT NULL,
+        notes text NOT NULL DEFAULT '',
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS external_cpa_products (
+        product_id integer PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+        network_id integer NOT NULL REFERENCES cpa_networks(id) ON DELETE CASCADE,
+        offer_id text NOT NULL DEFAULT '',
+        stream_url text NOT NULL DEFAULT '',
+        expected_payout double precision NOT NULL DEFAULT 0,
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS cpa_deliveries (
+        id serial PRIMARY KEY,
+        lead_id integer NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+        network_id integer REFERENCES cpa_networks(id) ON DELETE SET NULL,
+        mode text NOT NULL,
+        status text NOT NULL DEFAULT 'pending',
+        attempts integer NOT NULL DEFAULT 0,
+        http_status integer,
+        request_summary text NOT NULL DEFAULT '',
+        response_body text NOT NULL DEFAULT '',
+        error_message text NOT NULL DEFAULT '',
+        external_order_id text,
+        last_attempt_at timestamp,
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS cpa_deliveries_lead_idx ON cpa_deliveries (lead_id);`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS leads_cpa_network_idx ON leads (cpa_network_id);`);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS site_settings (
         key text PRIMARY KEY,
