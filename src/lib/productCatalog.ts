@@ -467,6 +467,81 @@ export function isSizeUnavailable(size: string, unavailable: string[]): boolean 
   return unavailable.some(s => s.toLowerCase() === key);
 }
 
+/**
+ * Per-size settings on the catalog product page: own price (0 = use the variant / product price),
+ * optional old price (discount only when it is greater than the price) and availability.
+ */
+export interface SafeSizeOption {
+  label: string;
+  /** Current price in so'm; 0 = not set (the chosen variant's or the product's price is used) */
+  price: number;
+  /** Old price for the discount; 0 = no discount on this size */
+  oldPrice: number;
+  available: boolean;
+}
+
+const toMoney = (v: unknown): number => {
+  const n = Math.round(Number(typeof v === 'string' ? v.replace(/\s+/g, '') : v) || 0);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 1_000_000_000) : 0;
+};
+
+/**
+ * One entry per size of the product (the `sizes` list stays the source of truth for which sizes exist).
+ * `rawOptions` is the stored JSON ([{label, price, oldPrice, available}]; `name` / `old_price` /
+ * `is_available` are accepted too); sizes listed in `unavailableSizes` are sold out as well.
+ */
+export function normalizeSizeOptions(rawOptions: unknown, sizes: string[], unavailableSizes: unknown = []): SafeSizeOption[] {
+  let parsed: unknown = rawOptions;
+  if (typeof rawOptions === 'string') {
+    try {
+      parsed = JSON.parse(rawOptions);
+    } catch {
+      parsed = [];
+    }
+  }
+  const byLabel = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const label = String(rec.label ?? rec.name ?? '').trim().toLowerCase();
+      if (label && !byLabel.has(label)) byLabel.set(label, rec);
+    }
+  }
+  const soldOut = parseUnavailableSizes(unavailableSizes);
+  return sizes.map(size => {
+    const rec = byLabel.get(size.trim().toLowerCase());
+    const price = rec ? toMoney(rec.price) : 0;
+    const rawOld = rec ? toMoney(rec.oldPrice ?? rec.old_price) : 0;
+    const flag = rec ? rec.available ?? rec.isAvailable ?? rec.is_available : undefined;
+    const flaggedOff = flag === false || flag === 'false' || flag === 0;
+    return {
+      label: size,
+      price,
+      oldPrice: price > 0 && rawOld > price ? rawOld : 0,
+      available: !flaggedOff && !isSizeUnavailable(size, soldOut),
+    };
+  });
+}
+
+/**
+ * Catalog price of the buyer's choice. A size with its own price wins, then the chosen variant, then the
+ * product. `oldPrice` equals `price` when that choice has no discount (no badge, no crossed-out price).
+ */
+export function resolveCatalogUnitPrice(
+  base: { originalPrice: number; discountPrice: number },
+  variant: Pick<SafeProductVariant, 'originalPrice' | 'discountPrice'> | null | undefined,
+  size: SafeSizeOption | null | undefined
+): { price: number; oldPrice: number } {
+  if (size && size.price > 0) {
+    return { price: size.price, oldPrice: size.oldPrice > size.price ? size.oldPrice : size.price };
+  }
+  const src = variant ?? base;
+  const price = Math.max(0, Math.round(Number(src.discountPrice) || 0));
+  const old = Math.max(0, Math.round(Number(src.originalPrice) || 0));
+  return { price, oldPrice: old > price ? old : price };
+}
+
 /** First variant the buyer can order (catalog page default selection). */
 export function firstAvailableVariant(variants: SafeProductVariant[]): SafeProductVariant | null {
   return variants.find(v => v.available) ?? null;

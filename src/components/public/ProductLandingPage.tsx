@@ -70,8 +70,9 @@ import {
   getVideoThumbnailUrl,
   isSizeUnavailable,
   normalizeProductVariants,
+  normalizeSizeOptions,
   parseProductVideoUrl,
-  parseUnavailableSizes,
+  resolveCatalogUnitPrice,
   resolveProductTrustBadges,
 } from '../../lib/productCatalog.ts';
 import { useBrand, useDocumentTitle } from '../../brand/BrandContext.tsx';
@@ -188,9 +189,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     }
     return list;
   }, [isCatalog, product.variants, product.variantsJson, product.originalPrice, product.discountPrice, product.allowSizeSelection, parsedSizes]);
+  // Catalog only: each size may have its own price, old price (discount) and stock status
+  const catalogSizeOptions = React.useMemo(
+    () => (isCatalog ? normalizeSizeOptions(product.sizeOptions, parsedSizes, product.unavailableSizes) : []),
+    [isCatalog, product.sizeOptions, product.unavailableSizes, parsedSizes]
+  );
   const unavailableSizes = React.useMemo(
-    () => (isCatalog ? parseUnavailableSizes(product.unavailableSizes) : []),
-    [isCatalog, product.unavailableSizes]
+    () => catalogSizeOptions.filter(o => !o.available).map(o => o.label),
+    [catalogSizeOptions]
   );
   const [selectedVariantLabel, setSelectedVariantLabel] = useState<string>('');
   const selectedVariant = catalogVariants.find(v => v.label === selectedVariantLabel) ?? null;
@@ -350,8 +356,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const showSizeSelector = Boolean(product.allowSizeSelection && parsedSizes.length > 0);
   const effectiveQuantity = showQtySelector ? quantity : 1;
   // Unit price: the chosen variant's price on the catalog page, the product price everywhere else
-  const unitPrice = selectedVariant ? selectedVariant.discountPrice : Number(product.discountPrice || 0);
-  const unitOriginalPrice = selectedVariant ? selectedVariant.originalPrice : Number(product.originalPrice || 0);
+  // Catalog: the chosen size's own price wins, then the chosen variant's, then the product's
+  const catalogPrice = resolveCatalogUnitPrice(
+    { originalPrice: Number(product.originalPrice || 0), discountPrice: Number(product.discountPrice || 0) },
+    selectedVariant,
+    isCatalog && selectedSize ? catalogSizeOptions.find(o => o.label === selectedSize) : null
+  );
+  const unitPrice = isCatalog ? catalogPrice.price : Number(product.discountPrice || 0);
+  const unitOriginalPrice = isCatalog ? catalogPrice.oldPrice : Number(product.originalPrice || 0);
   const totalAmount = unitPrice * effectiveQuantity;
   const deliveryFee = isCatalog ? catalogDeliveryFee : 0;
 

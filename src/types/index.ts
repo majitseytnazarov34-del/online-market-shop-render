@@ -69,6 +69,8 @@ export interface Product {
   otpChannel?: 'none' | 'sms' | 'telegram' | 'hybrid' | string;
   /** JSON array of sold-out size labels */
   unavailableSizes?: string;
+  /** JSON [{label, price, oldPrice, available}] per size */
+  sizeOptions?: string;
   /** 'catalog' (storefront only) or 'cpa' (partner offers + target landing only). Missing = 'cpa' */
   productType?: ProductType;
   creatives?: ProductCreative[];

@@ -97,7 +97,8 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS product_type text NOT NULL DEFAULT 'cpa',
         ADD COLUMN IF NOT EXISTS require_phone_otp boolean NOT NULL DEFAULT false,
         ADD COLUMN IF NOT EXISTS otp_channel text NOT NULL DEFAULT 'sms',
-        ADD COLUMN IF NOT EXISTS unavailable_sizes text NOT NULL DEFAULT '[]';
+        ADD COLUMN IF NOT EXISTS unavailable_sizes text NOT NULL DEFAULT '[]',
+        ADD COLUMN IF NOT EXISTS size_options text NOT NULL DEFAULT '[]';
     `);
     await pool.query(`
       ALTER TABLE leads

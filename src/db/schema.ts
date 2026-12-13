@@ -156,6 +156,8 @@ export const products = pgTable('products', {
   otpChannel: text('otp_channel').notNull().default('sms'),
   // JSON array of size labels that are sold out (shown greyed out / disabled on the catalog page)
   unavailableSizes: text('unavailable_sizes').notNull().default('[]'),
+  // JSON [{label, price, oldPrice, available}]: per-size price / old price (discount) on the catalog page
+  sizeOptions: text('size_options').notNull().default('[]'),
   deactivatedAt: timestamp('deactivated_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

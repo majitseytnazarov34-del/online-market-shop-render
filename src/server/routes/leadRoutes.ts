@@ -10,7 +10,7 @@ import { NotificationService } from '../telegramService.ts';
 import { getSiteSettings } from '../siteSettings.ts';
 import { consumeOtpToken, requestOtp, verifyOtp } from '../otpService.ts';
 import { uz as uzTexts } from '../../i18n/translations/uz.ts';
-import { isSizeUnavailable, normalizeProductVariants, parseUnavailableSizes } from '../../lib/productCatalog.ts';
+import { normalizeProductVariants, normalizeSizeOptions, resolveCatalogUnitPrice } from '../../lib/productCatalog.ts';
 import {
   checkCustomerPhone,
   fillOperatorCodes,
@@ -501,6 +501,7 @@ router.post('/submit', async (req, res) => {
 
     // 5c. Validate & compute size, quantity, totalAmount, and region
     const allowedSizes = productRow.allowSizeSelection ? parseProductSizes(productRow.sizes) : [];
+    const sizeOptions = normalizeSizeOptions(productRow.sizeOptions, allowedSizes, productRow.unavailableSizes);
     let finalSelectedSize: string | null = null;
     if (productRow.allowSizeSelection && allowedSizes.length > 0) {
       const incomingSize = typeof selectedSize === 'string' ? selectedSize.trim() : '';
@@ -513,7 +514,7 @@ router.post('/submit', async (req, res) => {
           return res.status(400).json({ error: 'Tanlangan o‘lcham mavjud emas.' });
         }
         finalSelectedSize = matchedSize;
-        if (isSizeUnavailable(matchedSize, parseUnavailableSizes(productRow.unavailableSizes))) {
+        if (sizeOptions.find(o => o.label === matchedSize)?.available === false) {
           return res.status(400).json({ error: 'Tanlangan o‘lcham tugagan. Iltimos, boshqa o‘lchamni tanlang.', code: 'OUT_OF_STOCK' });
         }
       }
@@ -542,8 +543,19 @@ router.post('/submit', async (req, res) => {
         return res.status(400).json({ error: 'Tanlangan tur tugagan. Iltimos, boshqasini tanlang.', code: 'OUT_OF_STOCK' });
       }
     }
-    const unitPrice = matchedVariant ? matchedVariant.discountPrice : Number(productRow.discountPrice);
-    const unitOriginalPrice = matchedVariant ? matchedVariant.originalPrice : Number(productRow.originalPrice);
+    // Per-size prices apply on the catalog product page only (the ad landings keep their single price)
+    const fromCatalogPage = leadSource === 'organic_catalog';
+    const matchedSizeOption =
+      fromCatalogPage && finalSelectedSize ? sizeOptions.find(o => o.label === finalSelectedSize) ?? null : null;
+    const resolvedPrice = resolveCatalogUnitPrice(
+      { originalPrice: Number(productRow.originalPrice), discountPrice: Number(productRow.discountPrice) },
+      matchedVariant,
+      matchedSizeOption
+    );
+    // No variant / size price chosen: exactly the product's own prices, as before
+    const usesOptionPrice = Boolean(matchedVariant || (matchedSizeOption && matchedSizeOption.price > 0));
+    const unitPrice = usesOptionPrice ? resolvedPrice.price : Number(productRow.discountPrice);
+    const unitOriginalPrice = usesOptionPrice ? resolvedPrice.oldPrice : Number(productRow.originalPrice);
 
     const totalAmount = unitPrice * finalQuantity;
     // Region select may be hidden for this product (or globally): then never store a region

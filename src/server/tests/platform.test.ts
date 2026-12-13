@@ -63,6 +63,8 @@ import { isLandingLocation } from '../../components/public/LandingSkeleton.tsx';
 import {
   firstAvailableVariant,
   formatDiscountBadge,
+  normalizeSizeOptions,
+  resolveCatalogUnitPrice,
   isSizeUnavailable,
   normalizeDiscountBadgeText,
   parseUnavailableSizes,
@@ -3411,6 +3413,48 @@ async function runTests() {
           agg.statuses.map(x => x.status).join('|') === 'Yangi|Tasdiqlandi|Bekor qilindi' &&
           v1 && !v2 && v3 && !!liveRow && liveRow.views === 2 && liveRow.leads === 1 && liveRow.topOption === 'GREEN',
         'Test 91: organic stats count deduplicated catalog views and organic_catalog leads only (KPIs, daily, top products)'
+      );
+    }
+
+
+    // 92. Per-variant / per-size price and optional old price (discount only when old > price)
+    {
+      const sizes = ['39', '40', '41', '42'];
+      const opts = normalizeSizeOptions(
+        JSON.stringify([
+          { label: '39', price: 300000, oldPrice: 400000, available: true },
+          { name: '40', price: 320000, old_price: null },
+          { label: '41', price: 330000, oldPrice: 300000, is_available: false },
+          { label: 'XX', price: 1 },
+        ]),
+        sizes,
+        '["42"]'
+      );
+      const o = (l: string) => opts.find(x => x.label === l)!;
+      const base = { originalPrice: 500000, discountPrice: 350000 };
+      const [electrolux, green] = normalizeProductVariants(
+        [
+          { label: 'ELECTROLUX', discountPrice: 409000, originalPrice: 620000 },
+          { label: 'GREEN', discountPrice: 380000, originalPrice: 0 },
+        ],
+        base
+      );
+      const r1 = resolveCatalogUnitPrice(base, electrolux, null);
+      const r2 = resolveCatalogUnitPrice(base, green, null);
+      const r3 = resolveCatalogUnitPrice(base, green, o('39'));
+      const r4 = resolveCatalogUnitPrice(base, electrolux, o('40'));
+      const r5 = resolveCatalogUnitPrice(base, electrolux, o('42'));
+      const r6 = resolveCatalogUnitPrice(base, null, null);
+      assert(
+        opts.length === 4 && o('39').oldPrice === 400000 && o('40').oldPrice === 0 &&
+          o('41').oldPrice === 0 && !o('41').available && !o('42').available && o('42').price === 0 &&
+          r1.price === 409000 && r1.oldPrice === 620000 &&
+          r2.price === 380000 && r2.oldPrice === 380000 &&
+          r3.price === 300000 && r3.oldPrice === 400000 &&
+          r4.price === 320000 && r4.oldPrice === 320000 &&
+          r5.price === 409000 && r5.oldPrice === 620000 &&
+          r6.price === 350000 && r6.oldPrice === 500000,
+        'Test 92: each variant / size has its own price and optional old price; a discount shows only when old price > price'
       );
     }
 

@@ -19,8 +19,26 @@ import {
   normalizeDiscountBadgeText,
   normalizeProductTrustBadges,
   normalizeProductVariants,
+  normalizeSizeOptions,
   parseUnavailableSizes,
 } from '../../lib/productCatalog.ts';
+
+/** Per-size prices + availability for the saved size list; also returns the derived sold-out list. */
+function buildSizeColumns(
+  body: Record<string, any>,
+  sizes: string[],
+  existing?: { sizeOptions: string; unavailableSizes: string }
+): { sizeOptions: string; unavailableSizes: string } {
+  const sizeOptionsInput = body.sizeOptions !== undefined ? body.sizeOptions : existing?.sizeOptions ?? '[]';
+  // Explicit sold-out list wins only when no per-size rows were sent (older admin clients)
+  const unavailableInput =
+    body.sizeOptions !== undefined ? [] : body.unavailableSizes !== undefined ? body.unavailableSizes : existing?.unavailableSizes ?? '[]';
+  const options = normalizeSizeOptions(sizeOptionsInput, sizes, unavailableInput);
+  return {
+    sizeOptions: JSON.stringify(options.map(o => ({ label: o.label, price: o.price, oldPrice: o.oldPrice, available: o.available }))),
+    unavailableSizes: JSON.stringify(options.filter(o => !o.available).map(o => o.label)),
+  };
+}
 import { saveUploadedFile } from '../storage.ts';
 import {
   isValidStreamCode,
@@ -581,11 +599,7 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       expiredMessage: body.expiredMessage !== undefined ? body.expiredMessage : 'Ushbu taklif muddati tugadi!',
       promoBadge: body.promoBadge !== undefined ? body.promoBadge : '50% CHEGIRMA',
       discountBadgeText: normalizeDiscountBadgeText(body.discountBadgeText),
-      unavailableSizes: JSON.stringify(
-        parseUnavailableSizes(body.unavailableSizes).filter(s =>
-          normalizedSizes.some(size => size.toLowerCase() === s.toLowerCase())
-        )
-      ),
+      ...buildSizeColumns(body, normalizedSizes),
       orderButtonText: body.orderButtonText || '🛒 BUYURTMA BERISH',
       subButtonText: body.subButtonText !== undefined ? body.subButtonText : '💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz',
       nameFieldRequired: body.nameFieldRequired !== false,
@@ -838,14 +852,7 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
         body.discountBadgeText !== undefined
           ? normalizeDiscountBadgeText(body.discountBadgeText)
           : existingRows[0].discountBadgeText,
-      unavailableSizes:
-        body.unavailableSizes !== undefined
-          ? JSON.stringify(
-              parseUnavailableSizes(body.unavailableSizes).filter(s =>
-                parseProductSizes(nextSizes).some(size => size.toLowerCase() === s.toLowerCase())
-              )
-            )
-          : existingRows[0].unavailableSizes,
+      ...buildSizeColumns(body, parseProductSizes(nextSizes), existingRows[0]),
       orderButtonText: body.orderButtonText !== undefined ? body.orderButtonText : existingRows[0].orderButtonText,
       subButtonText: body.subButtonText !== undefined ? body.subButtonText : existingRows[0].subButtonText,
       nameFieldRequired: body.nameFieldRequired !== undefined ? Boolean(body.nameFieldRequired) : existingRows[0].nameFieldRequired,

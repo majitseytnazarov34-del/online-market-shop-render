@@ -482,6 +482,10 @@ export interface TranslationDictionary {
     variantStatusSoldOut: string;
     variantPriceHint: string;
     sizeStockHint: string;
+    sizeColName: string;
+    sizeColStatus: string;
+    sizePriceFallback: string;
+    sizeOldPriceNone: string;
     variantsSubtitle: string;
     variantAddBtn: string;
     variantLabelPlaceholder: string;

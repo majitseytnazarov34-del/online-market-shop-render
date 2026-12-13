@@ -44,8 +44,7 @@ import {
   buildPreviewProductFromEditorState,
   formatDiscountBadge,
   normalizeProductVariants,
-  parseUnavailableSizes,
-  isSizeUnavailable,
+  normalizeSizeOptions,
 } from '../../../lib/productCatalog.ts';
 import { promoUrl, catalogProductUrl } from '../../../lib/siteLinks.ts';
 import { normalizeProductType } from '../../../lib/productType.ts';
@@ -162,8 +161,11 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [defaultQuantity, setDefaultQuantity] = useState('1');
   const [allowSizeSelection, setAllowSizeSelection] = useState(false);
   const [sizes, setSizes] = useState<string[]>([]);
-  // Sold-out sizes: shown greyed out / disabled on the catalog product page
-  const [unavailableSizes, setUnavailableSizes] = useState<string[]>([]);
+  // Per-size catalog settings: own price (empty = variant / product price), old price (discount), stock status
+  const [sizeMeta, setSizeMeta] = useState<Record<string, { price: string; oldPrice: string; available: boolean }>>({});
+  const sizeMetaOf = (label: string) => sizeMeta[label.trim().toLowerCase()] ?? { price: '', oldPrice: '', available: true };
+  const patchSizeMeta = (label: string, patch: Partial<{ price: string; oldPrice: string; available: boolean }>) =>
+    setSizeMeta(prev => ({ ...prev, [label.trim().toLowerCase()]: { ...sizeMetaOf(label), ...patch } }));
   const [sizeInput, setSizeInput] = useState('');
   const [sizeRequired, setSizeRequired] = useState(true);
   const [trustBadges, setTrustBadges] = useState('');
@@ -234,7 +236,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
           sizes: product.sizes,
           originalPrice: product.originalPrice,
           discountPrice: product.discountPrice,
-        })
+        }).map(v => ({ ...v, originalPrice: v.originalPrice > v.discountPrice ? v.originalPrice : 0 }))
       );
       setCreatives(Array.isArray(product.creatives) ? product.creatives : []);
       setCreativeTitle('');
@@ -267,7 +269,14 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setDefaultQuantity(String(product.defaultQuantity ?? 1));
       setAllowSizeSelection(Boolean(product.allowSizeSelection));
       setSizes(parseProductSizes(product.sizes));
-      setUnavailableSizes(parseUnavailableSizes(product.unavailableSizes));
+      setSizeMeta(
+        Object.fromEntries(
+          normalizeSizeOptions(product.sizeOptions, parseProductSizes(product.sizes), product.unavailableSizes).map(o => [
+            o.label.toLowerCase(),
+            { price: o.price ? String(o.price) : '', oldPrice: o.oldPrice ? String(o.oldPrice) : '', available: o.available },
+          ])
+        )
+      );
       setSizeInput('');
       setSizeRequired(product.sizeRequired ?? true);
       setTrustBadges(safeParseArray(product.trustBadges).join('\n'));
@@ -323,7 +332,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setDefaultQuantity('1');
       setAllowSizeSelection(false);
       setSizes([]);
-      setUnavailableSizes([]);
+      setSizeMeta({});
       setSizeInput('');
       setSizeRequired(true);
       setTrustBadges('');
@@ -902,7 +911,15 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         defaultQuantity: parsedDefQty,
         allowSizeSelection,
         sizes: finalSizes,
-        unavailableSizes: unavailableSizes.filter(u => finalSizes.some(sz => sz.toLowerCase() === u.toLowerCase())),
+        sizeOptions: finalSizes.map(label => {
+          const meta = sizeMetaOf(label);
+          return {
+            label,
+            price: Math.max(0, Math.round(Number(meta.price) || 0)),
+            oldPrice: Math.max(0, Math.round(Number(meta.oldPrice) || 0)),
+            available: meta.available !== false,
+          };
+        }),
         sizeRequired,
         cpaEnabled: isCatalogType ? false : cpaEnabled,
         cpaModel,
@@ -1876,31 +1893,15 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                             <span
                               key={sz}
                               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold ${
-                                isSizeUnavailable(sz, unavailableSizes)
+                                !sizeMetaOf(sz).available
                                   ? 'bg-slate-100 border-slate-300 text-slate-400 dark:bg-white/[0.04] dark:border-white/[0.12] dark:text-zinc-500'
                                   : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-500/15 dark:border-amber-500/40 dark:text-amber-200'
                               }`}
                             >
-                              <button
-                                type="button"
-                                data-testid="size-stock-toggle"
-                                onClick={() =>
-                                  setUnavailableSizes(prev =>
-                                    isSizeUnavailable(sz, prev)
-                                      ? prev.filter(u => u.toLowerCase() !== sz.toLowerCase())
-                                      : [...prev, sz]
-                                  )
-                                }
-                                title={
-                                  isSizeUnavailable(sz, unavailableSizes)
-                                    ? t.productEditor.variantStatusSoldOut
-                                    : t.productEditor.variantStatusAvailable
-                                }
-                                className="cursor-pointer leading-none"
-                              >
-                                {isSizeUnavailable(sz, unavailableSizes) ? '🚫' : '✅'}
-                              </button>
-                              <span className={isSizeUnavailable(sz, unavailableSizes) ? 'line-through' : ''}>{sz}</span>
+                              <span className={!sizeMetaOf(sz).available ? 'line-through' : ''}>
+                                {!sizeMetaOf(sz).available ? '🚫 ' : ''}
+                                {sz}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => removeSizeChip(sz)}
@@ -1915,7 +1916,60 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                       )}
 
                       {sizes.length > 0 && (
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">{t.productEditor.sizeStockHint}</p>
+                        <div className="space-y-2" data-testid="size-price-rows">
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400">{t.productEditor.sizeStockHint}</p>
+                          <div className="hidden sm:grid grid-cols-12 gap-2 px-2.5 text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+                            <span className="col-span-2">{t.productEditor.sizeColName}</span>
+                            <span className="col-span-3">{t.productEditor.variantDiscPricePlaceholder}</span>
+                            <span className="col-span-4">{t.productEditor.variantOrigPricePlaceholder}</span>
+                            <span className="col-span-3">{t.productEditor.sizeColStatus}</span>
+                          </div>
+                          {sizes.map(sz => {
+                            const meta = sizeMetaOf(sz);
+                            return (
+                              <div
+                                key={sz}
+                                data-testid="size-price-row"
+                                className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center bg-white dark:bg-[#141417] border border-slate-200 dark:border-[#32343d] rounded-xl p-2.5"
+                              >
+                                <span className="col-span-2 sm:col-span-2 text-sm font-black text-slate-900 dark:text-white">{sz}</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={meta.price}
+                                  data-testid="size-price-input"
+                                  onChange={e => patchSizeMeta(sz, { price: e.target.value })}
+                                  placeholder={t.productEditor.sizePriceFallback}
+                                  title={t.productEditor.variantDiscPricePlaceholder}
+                                  className="sm:col-span-3 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums focus:outline-none focus:border-amber-500"
+                                />
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={meta.oldPrice}
+                                  data-testid="size-old-price-input"
+                                  onChange={e => patchSizeMeta(sz, { oldPrice: e.target.value })}
+                                  placeholder={t.productEditor.sizeOldPriceNone}
+                                  title={t.productEditor.variantOrigPricePlaceholder}
+                                  className="sm:col-span-4 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs font-mono text-slate-700 dark:text-zinc-300 tabular-nums focus:outline-none focus:border-amber-500"
+                                />
+                                <select
+                                  value={meta.available ? 'available' : 'soldout'}
+                                  data-testid="size-stock-select"
+                                  onChange={e => patchSizeMeta(sz, { available: e.target.value !== 'soldout' })}
+                                  className={`col-span-2 sm:col-span-3 border rounded-lg px-2 py-2 text-xs font-bold focus:outline-none focus:border-amber-500 cursor-pointer ${
+                                    !meta.available
+                                      ? 'bg-slate-100 dark:bg-white/[0.04] border-slate-300 dark:border-[#3a3c46] text-slate-500 dark:text-zinc-400'
+                                      : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  <option value="available">✅ {t.productEditor.variantStatusAvailable}</option>
+                                  <option value="soldout">🚫 {t.productEditor.variantStatusSoldOut}</option>
+                                </select>
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
 
                       <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-300 cursor-pointer pt-1">
@@ -2277,8 +2331,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                         {
                           label: '',
                           sku: '',
-                          originalPrice: Number(originalPrice) || 0,
+                          // Empty old price = no discount on this variant
+                          originalPrice: 0,
                           discountPrice: Number(discountPrice) || 0,
+                          available: true,
                         },
                       ])
                     }
@@ -2322,23 +2378,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                           className="sm:col-span-2 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                         />
                         <input
+                          data-testid="variant-price-input"
                           type="number"
-                          min="0"
-                          value={vr.originalPrice}
-                          onChange={e =>
-                            setVariants(prev =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, originalPrice: Number(e.target.value) || 0 } : item
-                              )
-                            )
-                          }
-                          placeholder={t.productEditor.variantOrigPricePlaceholder}
-                          title={t.productEditor.variantOrigPricePlaceholder}
-                          className="sm:col-span-2 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs font-mono text-slate-700 dark:text-zinc-300 tabular-nums focus:outline-none focus:border-amber-500"
-                        />
-                        <input
-                          type="number"
-                          min="0"
+                          min="1"
+                          required={vr.label.trim().length > 0}
                           value={vr.discountPrice || ''}
                           onChange={e =>
                             setVariants(prev =>
@@ -2350,6 +2393,22 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                           placeholder={t.productEditor.variantDiscPricePlaceholder}
                           title={t.productEditor.variantDiscPricePlaceholder}
                           className="sm:col-span-2 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums focus:outline-none focus:border-amber-500"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          data-testid="variant-old-price-input"
+                          value={vr.originalPrice || ''}
+                          onChange={e =>
+                            setVariants(prev =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, originalPrice: Number(e.target.value) || 0 } : item
+                              )
+                            )
+                          }
+                          placeholder={t.productEditor.variantOrigPricePlaceholder}
+                          title={t.productEditor.variantOrigPricePlaceholder}
+                          className="sm:col-span-2 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs font-mono text-slate-700 dark:text-zinc-300 tabular-nums focus:outline-none focus:border-amber-500"
                         />
                         <select
                           value={vr.available === false ? 'soldout' : 'available'}
