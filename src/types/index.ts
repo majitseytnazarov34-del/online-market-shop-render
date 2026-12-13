@@ -18,6 +18,8 @@ export interface Product {
   evergreenTimerEnabled?: boolean;
   expiredMessage: string;
   promoBadge: string;
+  /** Optional manual discount badge on the ad landing (empty = no badge). */
+  discountBadgeText?: string;
   orderButtonText: string;
   subButtonText: string;
   nameFieldRequired: boolean;

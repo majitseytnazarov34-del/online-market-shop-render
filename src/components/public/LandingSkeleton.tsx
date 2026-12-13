@@ -15,9 +15,6 @@ export const LandingSkeleton: React.FC = () => (
       <div className="h-[52px] border-b border-slate-200 dark:border-white/[0.08] px-3 flex items-center">
         <div className="h-6 w-32 rounded-md bg-slate-200 dark:bg-white/10 animate-pulse" />
       </div>
-      <div className="px-3 py-2 border-b border-slate-200 dark:border-white/[0.08]">
-        <div className="h-11 rounded-xl bg-brand-700/80 animate-pulse" />
-      </div>
       <div className="aspect-square w-full bg-slate-200 dark:bg-white/[0.06] animate-pulse" />
       <div className="px-3.5 pt-4 space-y-3">
         <div className="h-24 rounded-2xl bg-slate-100 dark:bg-white/[0.05] animate-pulse" />

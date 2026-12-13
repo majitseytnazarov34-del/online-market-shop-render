@@ -42,6 +42,7 @@ import {
 } from '../../../lib/leadValidation.ts';
 import {
   buildPreviewProductFromEditorState,
+  formatDiscountBadge,
   normalizeProductVariants,
 } from '../../../lib/productCatalog.ts';
 import { promoUrl, catalogProductUrl } from '../../../lib/siteLinks.ts';
@@ -138,6 +139,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [evergreenTimerEnabled, setEvergreenTimerEnabled] = useState(false);
   const [expiredMessage, setExpiredMessage] = useState('Ushbu aksiya muddati tugadi!');
   const [promoBadge, setPromoBadge] = useState('50% CHEGIRMA — AKSIYA');
+  const [discountBadgeText, setDiscountBadgeText] = useState('');
   const [nameFieldRequired, setNameFieldRequired] = useState(true);
   const [phoneFieldRequired, setPhoneFieldRequired] = useState(true);
   // Order form "Viloyat / Hudud" select for this product: inherit global setting / show / hide
@@ -245,6 +247,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setEvergreenTimerEnabled(Boolean(product.evergreenTimerEnabled));
       setExpiredMessage(product.expiredMessage ?? 'Ushbu aksiya muddati tugadi!');
       setPromoBadge(product.promoBadge ?? '');
+      setDiscountBadgeText(product.discountBadgeText ?? '');
       setNameFieldRequired(product.nameFieldRequired ?? true);
       setPhoneFieldRequired(product.phoneFieldRequired ?? true);
       setRegionFieldMode(normalizeRegionFieldMode(product.regionFieldMode));
@@ -301,6 +304,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setEvergreenTimerEnabled(false);
       setExpiredMessage('Ushbu aksiya muddati tugadi!');
       setPromoBadge('50% CHEGIRMA — AKSIYA');
+      setDiscountBadgeText('');
       setNameFieldRequired(true);
       setPhoneFieldRequired(true);
       setRegionFieldMode('inherit');
@@ -370,6 +374,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         evergreenTimerEnabled,
         expiredMessage,
         promoBadge,
+        discountBadgeText,
         orderButtonText,
         subButtonText,
         nameFieldRequired,
@@ -410,6 +415,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       evergreenTimerEnabled,
       expiredMessage,
       promoBadge,
+      discountBadgeText,
       orderButtonText,
       subButtonText,
       nameFieldRequired,
@@ -870,6 +876,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         evergreenTimerEnabled,
         expiredMessage,
         promoBadge,
+        discountBadgeText: discountBadgeText.trim(),
         orderButtonText: orderButtonText.trim() || '🛒 BUYURTMA BERISH',
         subButtonText,
         nameFieldRequired,
@@ -1521,6 +1528,46 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                       {t.productEditor.noDiscountLabel}
                     </span>
                   )}
+                </div>
+
+                {/* Manual landing discount badge (optional). The calculator above stays as a helper. */}
+                <div className="mt-3 px-3.5 py-3 rounded-xl bg-white dark:bg-[#18181c] border border-slate-200 dark:border-[#32343d]" data-testid="discount-badge-settings">
+                  <label htmlFor="discount-badge-text" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    {t.productEditor.discountBadgeManualLabel}
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="discount-badge-text"
+                      type="text"
+                      maxLength={16}
+                      value={discountBadgeText}
+                      onChange={e => setDiscountBadgeText(e.target.value)}
+                      placeholder={t.productEditor.discountBadgeManualPlaceholder}
+                      data-testid="discount-badge-input"
+                      className="flex-1 min-w-0 bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+                    />
+                    {liveDiscountPercent > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDiscountBadgeText(`-${liveDiscountPercent}%`)}
+                        data-testid="discount-badge-use-calculated"
+                        className="shrink-0 px-3 py-2.5 rounded-xl border border-slate-300 dark:border-[#32343d] text-xs font-bold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-[#222227] cursor-pointer"
+                      >
+                        {t.productEditor.discountBadgeUseCalculated} (-{liveDiscountPercent}%)
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                    <span>{t.productEditor.discountBadgePreviewLabel}</span>
+                    {formatDiscountBadge(discountBadgeText) ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-gradient-to-r from-brand-700 to-brand-600 text-white text-xs font-black tabular-nums">
+                        {formatDiscountBadge(discountBadgeText)}
+                      </span>
+                    ) : (
+                      <span className="font-semibold">{t.productEditor.discountBadgeHidden}</span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-zinc-500 mt-1 leading-snug">{t.productEditor.discountBadgeManualHint}</p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 pt-4 border-t border-slate-200 dark:border-[#32343d]">

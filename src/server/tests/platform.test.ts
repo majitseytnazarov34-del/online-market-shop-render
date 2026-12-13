@@ -60,6 +60,7 @@ import {
   validateCpaNetworkInput,
 } from '../cpaNetworkService.ts';
 import { isLandingLocation } from '../../components/public/LandingSkeleton.tsx';
+import { formatDiscountBadge, normalizeDiscountBadgeText } from '../../lib/productCatalog.ts';
 import { kaaLanding, translateServerErrorToKaa, translateStandardLineToKaa } from '../../i18n/landing/kaa.ts';
 import { eq, desc, and, sql } from 'drizzle-orm';
 import {
@@ -3237,6 +3238,29 @@ async function runTests() {
           isLandingLocation('/', '?stream=abc') && !isLandingLocation('/admin', '') && !isLandingLocation('/partner', '') &&
           !isLandingLocation('/shop/product/x', ''),
         'Test 86: order quantity from the SONI selector is kept (1..max), Telegram shows "Soni: 5 dona" with the total, kaa "(majburiy)", gallery hint, landing skeleton routes'
+      );
+    }
+
+    // 87. Manual landing discount badge: optional, shown as typed ("30" → "-30%"), empty = no badge; stored on products
+    {
+      const [bp] = await db.insert(products).values({
+        uuid: `prod-badge-${crypto.randomUUID()}`, title: 'Badge test', slug: `badge-${crypto.randomBytes(3).toString('hex')}`,
+        description: 'x', mainImage: '', originalPrice: 137000, discountPrice: 100000,
+      } as any).returning();
+      const defaultEmpty = bp.discountBadgeText === '';
+      await db.update(products).set({ discountBadgeText: normalizeDiscountBadgeText('  -30%  ') }).where(eq(products.id, bp.id));
+      const [reloaded] = await db.select().from(products).where(eq(products.id, bp.id));
+      const publicHasIt = 'discountBadgeText' in publicProductColumns;
+      await db.delete(products).where(eq(products.id, bp.id));
+      assert(
+        defaultEmpty && reloaded.discountBadgeText === '-30%' && publicHasIt &&
+          formatDiscountBadge('30') === '-30%' && formatDiscountBadge('30%') === '-30%' &&
+          formatDiscountBadge('-30%') === '-30%' && formatDiscountBadge('−45 %') === '-45%' &&
+          formatDiscountBadge('') === '' && formatDiscountBadge('   ') === '' && formatDiscountBadge(null) === '' &&
+          formatDiscountBadge('0') === '' && formatDiscountBadge('HIT') === 'HIT' &&
+          normalizeDiscountBadgeText('x'.repeat(40)).length === 16 &&
+          calculateDiscountPercent(137000, 100000) === 27,
+        'Test 87: optional manual landing discount badge ("30" → "-30%", text as typed, empty → hidden) is saved on products; calculator unchanged'
       );
     }
 

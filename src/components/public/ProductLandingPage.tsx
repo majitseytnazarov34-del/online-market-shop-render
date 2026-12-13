@@ -64,6 +64,7 @@ import {
 } from '../../lib/leadValidation.ts';
 import {
   buildGallerySlides,
+  formatDiscountBadge,
   getVideoThumbnailUrl,
   parseProductVideoUrl,
   resolveProductTrustBadges,
@@ -294,11 +295,18 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       ? t.public.footerDefaultNote.replace('Online Market Shop', brandName)
       : product.footerText;
 
-  // Discount percentage calculation (use saved discountPercent or compute live)
+  // Discount badge next to the old price.
+  // Ad landing: only the admin's hand-written value ("-30%", "HIT"); empty field = no badge.
+  // Catalog product page: the calculated percentage, as before.
   const discountPercent =
     product.originalPrice > product.discountPrice
       ? calculateDiscountPercent(product.originalPrice, product.discountPrice)
       : 0;
+  const discountBadge = isCatalog
+    ? discountPercent > 0
+      ? `-${discountPercent}%`
+      : ''
+    : formatDiscountBadge(product.discountBadgeText);
 
   const showSizeSelector = Boolean(product.allowSizeSelection && parsedSizes.length > 0);
   const effectiveQuantity = showQtySelector ? quantity : 1;
@@ -597,7 +605,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
   const headerBlock = (
     <>
-        {/* Sticky Brand Header + Smart Quick Checkout Bar */}
+        {/* Sticky Brand Header (the order button lives only in the order form) */}
         <header className="sticky top-0 z-40 select-none w-full">
           <div className="relative z-30 bg-white/95 dark:bg-[#19191F]/95 backdrop-blur-md border-b border-slate-200 dark:border-white/[0.08] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
@@ -612,25 +620,6 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             )}
           </div>
 
-          {/* Sticky Top Quick Checkout Bar (auto-hides via fade-out when order form is visible) */}
-          <div
-            aria-hidden={isOrderFormVisible}
-            className={`absolute top-full left-0 right-0 z-10 bg-white/95 dark:bg-[#1e1f24]/95 backdrop-blur-lg border-b border-slate-200 dark:border-white/[0.08] px-3.5 sm:px-4 py-2 shadow-md dark:shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-all duration-300 ease-out ${
-              isOrderFormVisible
-                ? 'opacity-0 -translate-y-2 pointer-events-none'
-                : 'opacity-100 translate-y-0 pointer-events-auto'
-            }`}
-          >
-            <button
-              type="button"
-              tabIndex={isOrderFormVisible ? -1 : 0}
-              onClick={scrollToOrderForm}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-brand-600 to-brand-800 hover:from-brand-500 hover:to-brand-700 text-white font-black text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-brand-800/30 border border-brand-500/40 dark:border-brand-400/30 active:scale-[0.98] transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer group"
-            >
-              <span className="truncate">{displayOrderBtn}</span>
-              <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-            </button>
-          </div>
         </header>
     </>
   );
@@ -785,7 +774,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               </div>
             )}
             {gallerySlides.length > 0 && (selectedImage || parsedVideo) && (
-              <p data-testid="gallery-hint" className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400 text-center leading-snug">
+              <p data-testid="gallery-hint" className="mt-2 text-left text-sm sm:text-[15px] font-semibold text-brand-700 dark:text-brand-300 leading-snug">
                 {t.video.galleryHint}
               </p>
             )}
@@ -818,9 +807,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       {t.public.oldPriceLabel}
                     </span>
                   )}
-                  {discountPercent > 0 && (
-                    <span className="inline-flex items-center px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl bg-gradient-to-r from-brand-700 to-brand-600 text-white text-sm sm:text-base font-black tracking-wider shadow-md shadow-brand-800/30 border border-brand-300/40 tabular-nums">
-                      -{discountPercent}%
+                  {discountBadge && (
+                    <span
+                      data-testid="discount-badge"
+                      className="inline-flex items-center px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl bg-gradient-to-r from-brand-700 to-brand-600 text-white text-sm sm:text-base font-black tracking-wider shadow-md shadow-brand-800/30 border border-brand-300/40 tabular-nums whitespace-nowrap"
+                    >
+                      {discountBadge}
                     </span>
                   )}
                 </div>
@@ -1152,10 +1144,6 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 )}
               </button>
 
-              <p className="text-[11px] sm:text-xs text-center text-slate-500 dark:text-zinc-400 leading-snug pt-0.5 px-2">
-                {t.public.consentMicroText}
-              </p>
-
               {requiresOtp && (
                 <p
                   data-testid="otp-age-notice"
@@ -1413,8 +1401,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       >
         {headerBlock}
 
-        {/* Product Visual Presentation (top spacing reserves clean room for the sticky top CTA bar on load) */}
-        <div className="px-3.5 sm:px-5 pb-3.5 sm:pb-5 pt-[60px] sm:pt-[74px]">
+        {/* Product Visual Presentation (hero image starts right under the sticky header) */}
+        <div className="px-3.5 sm:px-5 pb-3.5 sm:pb-5 pt-0 sm:pt-5">
           <h1 className="sr-only">{product.title || t.productEditor.namePlaceholder}</h1>
 
           {galleryBlock}

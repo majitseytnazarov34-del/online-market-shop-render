@@ -838,6 +838,7 @@ export interface ProductEditorPreviewInput {
   evergreenTimerEnabled: boolean;
   expiredMessage: string;
   promoBadge: string;
+  discountBadgeText?: string;
   orderButtonText: string;
   subButtonText: string;
   nameFieldRequired: boolean;
@@ -861,6 +862,26 @@ export interface ProductEditorPreviewInput {
   otpChannel?: string;
   /** Global "show region on order form" site setting (for 'inherit' mode preview) */
   globalRegionFieldEnabled?: boolean;
+}
+
+/** Stored form of the manual discount badge: trimmed, single line, max 16 characters. */
+export function normalizeDiscountBadgeText(raw: unknown): string {
+  return typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, 16) : '';
+}
+
+/**
+ * Text shown in the landing's discount badge. A number ("30", "30%", "-30%", "−30 %") is shown as "-30%";
+ * any other text ("HIT", "-50% AKSIYA") as typed. Empty = no badge.
+ */
+export function formatDiscountBadge(raw: unknown): string {
+  const text = normalizeDiscountBadgeText(raw);
+  if (!text) return '';
+  const m = /^[-−–]?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*%?$/.exec(text);
+  if (m) {
+    const n = Number(m[1].replace(',', '.'));
+    return n > 0 ? `-${n}%` : '';
+  }
+  return text;
 }
 
 export function buildPreviewProductFromEditorState(input: ProductEditorPreviewInput): Product {
@@ -906,6 +927,7 @@ export function buildPreviewProductFromEditorState(input: ProductEditorPreviewIn
     evergreenTimerEnabled: Boolean(input.evergreenTimerEnabled),
     expiredMessage: input.expiredMessage || '',
     promoBadge: input.promoBadge || '',
+    discountBadgeText: normalizeDiscountBadgeText(input.discountBadgeText),
     orderButtonText: input.orderButtonText || '',
     subButtonText: input.subButtonText || '',
     nameFieldRequired: Boolean(input.nameFieldRequired),

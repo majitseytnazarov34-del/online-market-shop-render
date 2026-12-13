@@ -429,6 +429,12 @@ export interface TranslationDictionary {
     errOriginalPriceInvalid: string;
     discountPercentBadgeLabel: string;
     noDiscountLabel: string;
+    discountBadgeManualLabel: string;
+    discountBadgeManualHint: string;
+    discountBadgeManualPlaceholder: string;
+    discountBadgeUseCalculated: string;
+    discountBadgePreviewLabel: string;
+    discountBadgeHidden: string;
     orderParamsTitle: string;
     qtyToggleLabel: string;
     qtyToggleDesc: string;

@@ -15,7 +15,7 @@ import {
   normalizeRegionFieldMode,
 } from '../../lib/leadValidation.ts';
 import { normalizeCpaModel, normalizeCpaTargetStatus } from '../../lib/affiliateCommission.ts';
-import { normalizeProductTrustBadges, normalizeProductVariants } from '../../lib/productCatalog.ts';
+import { normalizeDiscountBadgeText, normalizeProductTrustBadges, normalizeProductVariants } from '../../lib/productCatalog.ts';
 import { saveUploadedFile } from '../storage.ts';
 import {
   isValidStreamCode,
@@ -575,6 +575,7 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       evergreenTimerEnabled: Boolean(body.evergreenTimerEnabled),
       expiredMessage: body.expiredMessage !== undefined ? body.expiredMessage : 'Ushbu taklif muddati tugadi!',
       promoBadge: body.promoBadge !== undefined ? body.promoBadge : '50% CHEGIRMA',
+      discountBadgeText: normalizeDiscountBadgeText(body.discountBadgeText),
       orderButtonText: body.orderButtonText || '🛒 BUYURTMA BERISH',
       subButtonText: body.subButtonText !== undefined ? body.subButtonText : '💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz',
       nameFieldRequired: body.nameFieldRequired !== false,
@@ -823,6 +824,10 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
       evergreenTimerEnabled: body.evergreenTimerEnabled !== undefined ? Boolean(body.evergreenTimerEnabled) : existingRows[0].evergreenTimerEnabled,
       expiredMessage: body.expiredMessage !== undefined ? body.expiredMessage : existingRows[0].expiredMessage,
       promoBadge: body.promoBadge !== undefined ? body.promoBadge : existingRows[0].promoBadge,
+      discountBadgeText:
+        body.discountBadgeText !== undefined
+          ? normalizeDiscountBadgeText(body.discountBadgeText)
+          : existingRows[0].discountBadgeText,
       orderButtonText: body.orderButtonText !== undefined ? body.orderButtonText : existingRows[0].orderButtonText,
       subButtonText: body.subButtonText !== undefined ? body.subButtonText : existingRows[0].subButtonText,
       nameFieldRequired: body.nameFieldRequired !== undefined ? Boolean(body.nameFieldRequired) : existingRows[0].nameFieldRequired,

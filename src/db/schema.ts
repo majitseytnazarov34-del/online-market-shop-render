@@ -108,6 +108,8 @@ export const products = pgTable('products', {
   evergreenTimerEnabled: boolean('evergreen_timer_enabled').notNull().default(false),
   expiredMessage: text('expired_message').notNull().default("Ushbu taklif muddati tugadi!"),
   promoBadge: text('promo_badge').notNull().default("50% CHEGIRMA"),
+  // Optional hand-written discount badge for the ad landing ("-30%", "30", "HIT"). Empty = no badge.
+  discountBadgeText: text('discount_badge_text').notNull().default(''),
   orderButtonText: text('order_button_text').notNull().default("🛒 BUYURTMA BERISH"),
   subButtonText: text('sub_button_text').notNull().default("💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz"),
   nameFieldRequired: boolean('name_field_required').notNull().default(true),
