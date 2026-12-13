@@ -26,48 +26,96 @@ export type CpaPostbackStatus = 'approved' | 'hold' | 'cancelled';
 
 export const CPA_NETWORKS_PERMISSION = 'cpa_networks.manage';
 
-/** Site owner check: SUPER_ADMIN always, other admins only with the dedicated permission. */
+/** Site owner check: the whole module (UI + every API) is SUPER_ADMIN only — no grantable permission. */
 export function canManageCpaNetworks(user: { role?: string; permissions?: string[] } | null | undefined): boolean {
-  if (!user) return false;
-  if (user.role === 'SUPER_ADMIN') return true;
-  return Array.isArray(user.permissions) && user.permissions.includes(CPA_NETWORKS_PERMISSION);
+  return Boolean(user && user.role === 'SUPER_ADMIN');
+}
+
+export const CPA_AUTH_TYPES = ['none', 'api_key', 'bearer', 'custom_header', 'query_param'] as const;
+export type CpaAuthType = (typeof CPA_AUTH_TYPES)[number];
+
+/** Rows saved before auth_type existed: a header name meant "send the token in that header". */
+export function resolveCpaAuthType(n: { authType?: string | null; authHeaderName?: string | null }): CpaAuthType {
+  const t = String(n.authType || '');
+  if ((CPA_AUTH_TYPES as readonly string[]).includes(t)) return t as CpaAuthType;
+  return (n.authHeaderName || '').trim() ? 'custom_header' : 'none';
+}
+
+export type CpaDeliveryStatus = 'pending' | 'sent' | 'failed' | 'redirected' | 'skipped';
+export const CPA_DELIVERY_STATUSES: CpaDeliveryStatus[] = ['pending', 'sent', 'failed', 'redirected', 'skipped'];
+
+export function cpaIdempotencyKey(leadId: number, networkId: number): string {
+  return `${leadId}:${networkId}`;
 }
 
 /** Our order fields that can be mapped to a network's parameter names. */
 export const CPA_CANONICAL_FIELDS = [
+  'order_id',
   'name',
   'phone',
   'region',
+  'address',
   'offer_id',
+  'external_product_id',
+  'flow_id',
   'click_id',
   'quantity',
   'price',
   'total',
   'product_title',
+  'sku',
+  'stream',
   'ip',
   'user_agent',
   'utm_source',
   'utm_medium',
   'utm_campaign',
+  'utm_content',
+  'utm_term',
 ] as const;
+
+/** Optional fields are left out of the request when the order has no value for them. */
+const OPTIONAL_CANONICAL_FIELDS = new Set<string>([
+  'address', 'external_product_id', 'flow_id', 'sku', 'stream', 'ip', 'user_agent',
+  'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
+]);
 export type CpaCanonicalField = (typeof CPA_CANONICAL_FIELDS)[number];
 
+/** Mapping a new network starts with (every order detail the networks usually expect). */
 export const DEFAULT_FIELD_MAPPING: Record<string, string> = {
+  order_id: 'order_id',
   name: 'name',
   phone: 'phone',
   region: 'region',
   offer_id: 'offer_id',
+  external_product_id: 'product_id',
+  flow_id: 'flow_id',
   click_id: 'click_id',
+  quantity: 'quantity',
+  total: 'total',
+  product_title: 'product_name',
+  sku: 'sku',
+  stream: 'stream',
+  utm_source: 'utm_source',
+  utm_campaign: 'utm_campaign',
 };
 
 export const PHONE_FORMATS = ['plus998', '998', 'local9'] as const;
 export type PhoneFormat = (typeof PHONE_FORMATS)[number];
 
 export interface CpaOrderContext {
+  /** Our order id (lead UUID) — stable across retries */
+  orderId?: string;
   name: string;
   phone: string; // normalized +998XXXXXXXXX
   region?: string | null;
+  address?: string | null;
   offerId: string;
+  externalProductId?: string | null;
+  flowId?: string | null;
+  sku?: string | null;
+  /** Stream / UTM source code the order came from */
+  stream?: string | null;
   clickId: string;
   quantity: number;
   price: number;
@@ -78,6 +126,8 @@ export interface CpaOrderContext {
   utmSource?: string | null;
   utmMedium?: string | null;
   utmCampaign?: string | null;
+  utmContent?: string | null;
+  utmTerm?: string | null;
 }
 
 // ------------------------------------------------------------------------------------------
@@ -135,6 +185,9 @@ function placeholderValues(ctx: CpaOrderContext, extras: Record<string, string> 
     click_id: ctx.clickId,
     sub_id: ctx.clickId,
     offer_id: ctx.offerId,
+    order_id: ctx.orderId || '',
+    product_id: ctx.externalProductId || '',
+    flow_id: ctx.flowId || '',
     utm_source: ctx.utmSource || '',
     utm_medium: ctx.utmMedium || '',
     utm_campaign: ctx.utmCampaign || '',
@@ -173,14 +226,26 @@ export function isAllowedOutboundUrl(raw: string, production = process.env.NODE_
 
 export function canonicalFieldValue(field: string, ctx: CpaOrderContext, phoneFormat: string): string {
   switch (field) {
+    case 'order_id':
+      return ctx.orderId || '';
     case 'name':
       return ctx.name;
     case 'phone':
       return formatPhoneForNetwork(ctx.phone, phoneFormat);
     case 'region':
       return ctx.region || '';
+    case 'address':
+      return ctx.address || ctx.region || '';
     case 'offer_id':
       return ctx.offerId;
+    case 'external_product_id':
+      return ctx.externalProductId || '';
+    case 'flow_id':
+      return ctx.flowId || '';
+    case 'sku':
+      return ctx.sku || '';
+    case 'stream':
+      return ctx.stream || '';
     case 'click_id':
       return ctx.clickId;
     case 'quantity':
@@ -201,6 +266,10 @@ export function canonicalFieldValue(field: string, ctx: CpaOrderContext, phoneFo
       return ctx.utmMedium || '';
     case 'utm_campaign':
       return ctx.utmCampaign || '';
+    case 'utm_content':
+      return ctx.utmContent || '';
+    case 'utm_term':
+      return ctx.utmTerm || '';
     default:
       return '';
   }
@@ -219,8 +288,9 @@ export function buildCpaApiRequest(
   network: Pick<
     CpaNetworkRow,
     'apiUrl' | 'httpMethod' | 'bodyFormat' | 'authHeaderName' | 'authToken' | 'fieldMapping' | 'extraParams' | 'phoneFormat'
-  >,
-  ctx: CpaOrderContext
+  > & { authType?: string | null },
+  ctx: CpaOrderContext,
+  options: { extraPayload?: string | Record<string, unknown> | null; idempotencyKey?: string | null } = {}
 ): BuiltCpaRequest {
   const token = network.authToken || '';
   const values = placeholderValues(ctx, { api_key: token, token });
@@ -230,20 +300,48 @@ export function buildCpaApiRequest(
   for (const field of CPA_CANONICAL_FIELDS) {
     const target = (mapping[field] || '').trim();
     if (!target) continue;
-    params[target] = canonicalFieldValue(field, ctx, network.phoneFormat);
+    const value = canonicalFieldValue(field, ctx, network.phoneFormat);
+    if (value === '' && OPTIONAL_CANONICAL_FIELDS.has(field)) continue;
+    params[target] = value;
   }
   for (const [key, template] of Object.entries(safeJsonObject(network.extraParams))) {
+    params[key] = renderCpaTemplate(template, values);
+  }
+  // product binding parameters override the network-wide ones
+  for (const [key, template] of Object.entries(safeJsonObject(options.extraPayload ?? '{}'))) {
     params[key] = renderCpaTemplate(template, values);
   }
 
   const method: 'GET' | 'POST' = network.httpMethod === 'GET' ? 'GET' : 'POST';
   const headers: Record<string, string> = { Accept: 'application/json, text/plain, */*' };
-  const headerName = (network.authHeaderName || '').trim();
-  if (headerName && token && /^[A-Za-z0-9-]{1,64}$/.test(headerName)) {
-    headers[headerName] = token;
+  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
+
+  const authType = resolveCpaAuthType(network);
+  const keyName = (network.authHeaderName || '').trim();
+  const secretHeaders = new Set<string>();
+  let queryAuth: [string, string] | null = null;
+  if (token) {
+    if (authType === 'bearer') {
+      headers.Authorization = /^bearer\s/i.test(token) ? token : `Bearer ${token}`;
+      secretHeaders.add('Authorization');
+    } else if (authType === 'api_key' || authType === 'custom_header') {
+      const name = keyName && /^[A-Za-z0-9-]{1,64}$/.test(keyName) ? keyName : authType === 'api_key' ? 'X-Api-Key' : '';
+      if (name) {
+        headers[name] = token;
+        secretHeaders.add(name);
+      }
+    } else if (authType === 'query_param') {
+      const name = keyName && /^[A-Za-z0-9_.-]{1,64}$/.test(keyName) ? keyName : 'api_key';
+      queryAuth = [name, token];
+    }
   }
 
   let url = renderCpaTemplate(network.apiUrl, values, true);
+  if (queryAuth) {
+    const u = new URL(url);
+    u.searchParams.set(queryAuth[0], queryAuth[1]);
+    url = u.toString();
+  }
   let body: string | undefined;
   if (method === 'GET') {
     const u = new URL(url);
@@ -257,8 +355,11 @@ export function buildCpaApiRequest(
     body = JSON.stringify(params);
   }
 
-  const mask = (s: string) => (token && token.length >= 4 ? s.split(token).join('***') : s);
-  const shownHeaders = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, k === headerName ? '***' : v]));
+  const secrets = token && token.length >= 4
+    ? Array.from(new Set([token, encodeURIComponent(token), new URLSearchParams({ t: token }).toString().slice(2)]))
+    : [];
+  const mask = (text: string) => secrets.reduce((acc, sec) => acc.split(sec).join('***'), text);
+  const shownHeaders = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, secretHeaders.has(k) ? '***' : v]));
   const summary = mask(`${method} ${url}\n${JSON.stringify(shownHeaders)}${body ? `\n${body}` : ''}`).slice(0, 4000);
 
   return { url, method, headers, body, summary };
@@ -366,8 +467,14 @@ export function validateCpaNetworkInput(body: any, existing?: CpaNetworkRow | nu
   const name = body?.name !== undefined ? str(body.name, 80) : existing?.name || '';
   if (name.length < 2) return { error: 'Tarmoq nomini kiriting (kamida 2 belgi).' };
 
-  const slug = body?.slug !== undefined ? normalizeCpaSlug(body.slug) : existing?.slug || normalizeCpaSlug(name);
-  if (slug.length < 2) return { error: 'Tarmoq kodi (slug) faqat lotin harflari, raqam va "-" dan iborat bo‘lishi kerak.' };
+  // An empty slug field means "keep / derive automatically" (the form always sends the field)
+  const typedSlug = body?.slug !== undefined ? normalizeCpaSlug(body.slug) : '';
+  const rawSlugTyped = typeof body?.slug === 'string' && body.slug.trim() !== '';
+  if (rawSlugTyped && typedSlug.length < 2) {
+    return { error: 'Tarmoq kodi (slug) faqat lotin harflari, raqam va "-" dan iborat bo‘lishi kerak.' };
+  }
+  let slug = typedSlug || existing?.slug || normalizeCpaSlug(name);
+  if (slug.length < 2) slug = `network-${Date.now().toString(36)}`; // e.g. a Cyrillic-only name
 
   const mode: CpaMode = (body?.mode ?? existing?.mode) === 'redirect' ? 'redirect' : 'api';
   const apiUrl = body?.apiUrl !== undefined ? str(body.apiUrl, 1000) : existing?.apiUrl || '';
@@ -388,9 +495,30 @@ export function validateCpaNetworkInput(body: any, existing?: CpaNetworkRow | nu
   const bodyFormat = (body?.bodyFormat ?? existing?.bodyFormat) === 'form' ? 'form' : 'json';
   const phoneFormatRaw = String(body?.phoneFormat ?? existing?.phoneFormat ?? 'plus998');
   const phoneFormat = (PHONE_FORMATS as readonly string[]).includes(phoneFormatRaw) ? phoneFormatRaw : 'plus998';
-  const authHeaderName = body?.authHeaderName !== undefined ? str(body.authHeaderName, 64) : existing?.authHeaderName || '';
-  if (authHeaderName && !/^[A-Za-z0-9-]{1,64}$/.test(authHeaderName)) {
-    return { error: 'Auth header nomi faqat lotin harflari, raqam va "-" dan iborat bo‘lishi kerak (masalan Authorization yoki X-Api-Key).' };
+  const authTypeRaw = body?.authType !== undefined ? String(body.authType) : existing ? resolveCpaAuthType(existing) : undefined;
+  let authType: CpaAuthType;
+  if (authTypeRaw === undefined) {
+    // old clients without the selector: keep the former "header name ⇒ custom header" behaviour
+    authType = resolveCpaAuthType({ authHeaderName: typeof body?.authHeaderName === 'string' ? body.authHeaderName : '' });
+  } else if ((CPA_AUTH_TYPES as readonly string[]).includes(authTypeRaw)) {
+    authType = authTypeRaw as CpaAuthType;
+  } else {
+    return { error: 'Autentifikatsiya turi noto‘g‘ri.' };
+  }
+  let authHeaderName = body?.authHeaderName !== undefined ? str(body.authHeaderName, 64) : existing?.authHeaderName || '';
+  if (authType === 'none' || authType === 'bearer') authHeaderName = '';
+  if (authType === 'api_key' && !authHeaderName) authHeaderName = 'X-Api-Key';
+  if (authType === 'query_param' && !authHeaderName) authHeaderName = 'api_key';
+  if (authType === 'custom_header' && !authHeaderName) return { error: 'Header nomini kiriting (masalan X-Api-Key).' };
+  if ((authType === 'api_key' || authType === 'custom_header') && !/^[A-Za-z0-9-]{1,64}$/.test(authHeaderName)) {
+    return { error: 'Header nomi faqat lotin harflari, raqam va "-" dan iborat bo‘lishi kerak (masalan Authorization yoki X-Api-Key).' };
+  }
+  if (authType === 'query_param' && !/^[A-Za-z0-9_.-]{1,64}$/.test(authHeaderName)) {
+    return { error: 'Query parametr nomi faqat lotin harflari, raqam, "_", "." va "-" dan iborat bo‘lishi kerak.' };
+  }
+  const authToken = nextSecretValue(body?.authToken, existing?.authToken || '');
+  if (mode === 'api' && authType !== 'none' && !authToken) {
+    return { error: 'Tanlangan autentifikatsiya turi uchun API kalit / token kiriting.' };
   }
 
   const parseObj = (raw: unknown, label: string): Record<string, string> | string => {
@@ -439,8 +567,9 @@ export function validateCpaNetworkInput(body: any, existing?: CpaNetworkRow | nu
       apiUrl,
       httpMethod,
       bodyFormat,
+      authType,
       authHeaderName,
-      authToken: nextSecretValue(body?.authToken, existing?.authToken || ''),
+      authToken,
       fieldMapping,
       extraParams,
       phoneFormat,
@@ -463,6 +592,7 @@ export function serializeCpaNetwork(n: CpaNetworkRow, baseUrl: string | null) {
     apiUrl: n.apiUrl,
     httpMethod: n.httpMethod,
     bodyFormat: n.bodyFormat,
+    authType: resolveCpaAuthType(n),
     authHeaderName: n.authHeaderName,
     authToken: '',
     authTokenHint: secretHint(n.authToken),
@@ -506,25 +636,51 @@ export async function getExternalCpaProductIds(): Promise<Set<number>> {
   return new Set(rows.map(r => r.productId));
 }
 
+/** Variant SKU when the buyer picked a variant that has one, otherwise the product slug. */
+function resolveLeadSku(lead: typeof leads.$inferSelect, product: { slug: string; variantsJson?: string | null } | null): string {
+  const label = (lead.selectedVariant || '').trim().toLowerCase();
+  if (label && product?.variantsJson) {
+    try {
+      const variants = JSON.parse(product.variantsJson);
+      if (Array.isArray(variants)) {
+        const match = variants.find((v: any) => String(v?.label || v?.name || '').trim().toLowerCase() === label);
+        if (match && typeof match.sku === 'string' && match.sku.trim()) return match.sku.trim().slice(0, 120);
+      }
+    } catch {
+      /* malformed variants: fall back to the slug */
+    }
+  }
+  return product?.slug || lead.productSubdomain || '';
+}
+
 function leadToContext(
   lead: typeof leads.$inferSelect,
-  link: ExternalCpaProductRow | null
+  link: ExternalCpaProductRow | null,
+  product: { slug: string; variantsJson?: string | null } | null = null
 ): CpaOrderContext {
   return {
+    orderId: lead.leadUuid,
     name: lead.customerName,
     phone: lead.phoneNumber,
     region: lead.region,
+    address: lead.region,
     offerId: link?.offerId || '',
+    externalProductId: link?.externalProductId || '',
+    flowId: link?.externalFlowId || '',
+    sku: resolveLeadSku(lead, product),
+    stream: lead.streamCode || '',
     clickId: lead.clickId || '',
     quantity: lead.quantity || 1,
     price: lead.discountPriceSnapshot,
     total: lead.totalAmount || lead.discountPriceSnapshot,
-    productTitle: lead.productTitleSnapshot,
+    productTitle: lead.selectedVariant ? `${lead.productTitleSnapshot} (${lead.selectedVariant})` : lead.productTitleSnapshot,
     ip: lead.ipAddress,
     userAgent: lead.userAgent,
     utmSource: lead.utmSource,
     utmMedium: lead.utmMedium,
     utmCampaign: lead.utmCampaign,
+    utmContent: lead.utmContent,
+    utmTerm: lead.utmTerm,
   };
 }
 
@@ -536,42 +692,114 @@ async function ensureClickId(lead: typeof leads.$inferSelect): Promise<typeof le
   return { ...lead, clickId };
 }
 
-async function upsertDelivery(
-  leadId: number,
-  networkId: number,
-  mode: CpaMode,
-  patch: Partial<typeof cpaDeliveries.$inferInsert>
-): Promise<number> {
-  const existing = await db
-    .select({ id: cpaDeliveries.id })
-    .from(cpaDeliveries)
-    .where(eq(cpaDeliveries.leadId, leadId))
-    .orderBy(desc(cpaDeliveries.id))
-    .limit(1);
-  if (existing.length > 0) {
-    await db
-      .update(cpaDeliveries)
-      .set({ ...patch, networkId, mode, updatedAt: new Date() })
-      .where(eq(cpaDeliveries.id, existing[0].id));
-    return existing[0].id;
-  }
-  const inserted = await db
-    .insert(cpaDeliveries)
-    // "attempts + 1" can only be evaluated in UPDATE; a fresh row starts at 1 (or 0 for a pending log)
-    .values({ leadId, networkId, mode, ...patch, attempts: patch.attempts === undefined ? 0 : 1 })
-    .returning({ id: cpaDeliveries.id });
-  return inserted[0].id;
+type DeliveryPatch = Partial<typeof cpaDeliveries.$inferInsert> & { countAttempt?: boolean };
+
+interface AttemptLogEntry {
+  at: string;
+  status: string;
+  httpStatus: number | null;
+  error: string;
 }
 
-export interface CpaDispatchResult {
-  status: 'sent' | 'failed' | 'redirected';
-  redirectUrl?: string | null;
-  error?: string;
+function appendAttempt(raw: string | null | undefined, entry: AttemptLogEntry): string {
+  let list: AttemptLogEntry[] = [];
+  try {
+    const parsed = JSON.parse(raw || '[]');
+    if (Array.isArray(parsed)) list = parsed;
+  } catch {
+    list = [];
+  }
+  list.push(entry);
+  return JSON.stringify(list.slice(-20));
+}
+
+/** One delivery row per (order, network): created on first use, updated on every later attempt. */
+async function upsertDelivery(leadId: number, networkId: number, mode: CpaMode, patch: DeliveryPatch): Promise<number> {
+  const key = cpaIdempotencyKey(leadId, networkId);
+  const { countAttempt, ...values } = patch;
+  const [existing] = await db
+    .select({ id: cpaDeliveries.id, attemptLog: cpaDeliveries.attemptLog })
+    .from(cpaDeliveries)
+    .where(eq(cpaDeliveries.idempotencyKey, key))
+    .limit(1);
+  const now = new Date();
+  const attemptLog = countAttempt
+    ? appendAttempt(existing?.attemptLog, {
+        at: now.toISOString(),
+        status: String(values.status || ''),
+        httpStatus: (values.httpStatus as number | null | undefined) ?? null,
+        error: String(values.errorMessage || '').slice(0, 300),
+      })
+    : undefined;
+
+  if (existing) {
+    await db
+      .update(cpaDeliveries)
+      .set({
+        ...values,
+        networkId,
+        mode,
+        ...(countAttempt ? { attempts: sql`${cpaDeliveries.attempts} + 1` as unknown as number, attemptLog } : {}),
+        updatedAt: now,
+      })
+      .where(eq(cpaDeliveries.id, existing.id));
+    return existing.id;
+  }
+  const [inserted] = await db
+    .insert(cpaDeliveries)
+    .values({
+      leadId,
+      networkId,
+      mode,
+      ...values,
+      idempotencyKey: key,
+      attempts: countAttempt ? 1 : 0,
+      attemptLog: attemptLog || '[]',
+    })
+    .onConflictDoUpdate({
+      target: cpaDeliveries.idempotencyKey,
+      set: { ...values, networkId, mode, updatedAt: now },
+    })
+    .returning({ id: cpaDeliveries.id });
+  return inserted.id;
 }
 
 /**
+ * Duplicate-send guard: atomically marks the (order, network) delivery as "pending" unless it was
+ * already sent or another attempt started less than 60 s ago. Returns false when the caller must not send.
+ */
+async function claimApiDelivery(leadId: number, networkId: number, requestSummary: string): Promise<boolean> {
+  const key = cpaIdempotencyKey(leadId, networkId);
+  const now = new Date();
+  const res: any = await db.execute(sql`
+    INSERT INTO cpa_deliveries (lead_id, network_id, mode, status, attempts, request_summary, last_attempt_at, idempotency_key, attempt_log)
+    VALUES (${leadId}, ${networkId}, 'api', 'pending', 0, ${requestSummary}, ${now}, ${key}, '[]')
+    ON CONFLICT (idempotency_key) DO UPDATE
+      SET status = 'pending', mode = 'api', network_id = EXCLUDED.network_id,
+          request_summary = EXCLUDED.request_summary, last_attempt_at = EXCLUDED.last_attempt_at, updated_at = now()
+      WHERE cpa_deliveries.status <> 'sent'
+        AND NOT (cpa_deliveries.status = 'pending' AND cpa_deliveries.last_attempt_at > now() - interval '60 seconds')
+    RETURNING id
+  `);
+  const rows = Array.isArray(res) ? res : res?.rows;
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+export interface CpaDispatchResult {
+  status: CpaDeliveryStatus;
+  redirectUrl?: string | null;
+  error?: string;
+  /** true when nothing was sent because this order was already delivered / is being delivered */
+  duplicate?: boolean;
+}
+
+const LEAD_CPA_OPEN_STATUSES = ['none', 'pending', 'failed', 'sent', 'redirected', 'skipped'];
+
+/**
  * Hands one saved order to its network. API mode performs the HTTP call (10 s timeout);
- * redirect mode only builds the link. Everything is logged in cpa_deliveries.
+ * redirect mode only builds the link. Everything is logged in cpa_deliveries (one row per order
+ * and network, every attempt counted). Never throws for network problems: the order itself,
+ * Telegram and the buyer's response never depend on the external network.
  */
 export async function dispatchLeadToCpaNetwork(
   leadId: number,
@@ -580,63 +808,114 @@ export async function dispatchLeadToCpaNetwork(
   const leadRows = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
   if (leadRows.length === 0) return { status: 'failed', error: 'Buyurtma topilmadi.' };
   let lead = leadRows[0];
-  if (!lead.productId) return { status: 'failed', error: 'Buyurtmada mahsulot yo‘q.' };
+  const productId = lead.productId;
+  if (!productId) return { status: 'failed', error: 'Buyurtmada mahsulot yo‘q.' };
 
-  const ext = await loadExternalCpaForProduct(lead.productId);
-  const network = ext?.network || null;
-  if (!ext || !network) return { status: 'failed', error: 'Mahsulot hech qaysi CPA tarmoqqa ulanmagan.' };
+  const ext = await loadExternalCpaForProduct(productId);
+  const now = new Date();
+
+  if (!ext) {
+    // The binding was removed after the order arrived: keep a clear trace for the order's network
+    if (lead.cpaNetworkId) {
+      const [net] = await db.select().from(cpaNetworks).where(eq(cpaNetworks.id, lead.cpaNetworkId)).limit(1);
+      if (net) {
+        const error = 'Mahsulot ↔ tarmoq bog‘lamasi o‘chirilgan — buyurtma tarmoqqa yuborilmadi. Bog‘lamani qayta qo‘shib, “Qayta yuborish”ni bosing.';
+        await upsertDelivery(lead.id, net.id, net.mode === 'redirect' ? 'redirect' : 'api', {
+          status: 'skipped',
+          errorMessage: error,
+          lastAttemptAt: now,
+          countAttempt: true,
+        });
+        await db
+          .update(leads)
+          .set({ cpaStatus: 'skipped', updatedAt: now })
+          .where(and(eq(leads.id, lead.id), inArray(leads.cpaStatus, ['none', 'pending', 'failed', 'skipped'])));
+        return { status: 'skipped', error };
+      }
+    }
+    return { status: 'failed', error: 'Mahsulot hech qaysi CPA tarmoqqa ulanmagan.' };
+  }
+
+  const network = ext.network;
   lead = await ensureClickId(lead);
   const mode: CpaMode = network.mode === 'redirect' ? 'redirect' : 'api';
-  const now = new Date();
+  const key = cpaIdempotencyKey(lead.id, network.id);
+
+  // Already delivered to this network: never send the same order twice
+  const [prior] = await db
+    .select({ status: cpaDeliveries.status })
+    .from(cpaDeliveries)
+    .where(eq(cpaDeliveries.idempotencyKey, key))
+    .limit(1);
+  if (prior?.status === 'sent') return { status: 'sent', duplicate: true };
+
+  const setLeadCpa = async (cpaStatus: string, allowed: string[], extra: Partial<typeof leads.$inferInsert> = {}) => {
+    await db
+      .update(leads)
+      .set({ cpaNetworkId: network.id, cpaStatus, updatedAt: now, ...extra })
+      // a postback may already have arrived (approved / hold / cancelled): never overwrite it
+      .where(and(eq(leads.id, lead.id), inArray(leads.cpaStatus, allowed)));
+  };
+
+  const skip = async (error: string) => {
+    await upsertDelivery(lead.id, network.id, mode, { status: 'skipped', errorMessage: error, lastAttemptAt: now, countAttempt: true });
+    await setLeadCpa('skipped', ['none', 'pending', 'failed', 'skipped']);
+    console.warn(`[CPA] ${network.slug} lead=${lead.leadUuid} yuborilmadi: ${error}`);
+    return { status: 'skipped' as const, error };
+  };
 
   const fail = async (error: string, extra: Partial<typeof cpaDeliveries.$inferInsert> = {}) => {
     await upsertDelivery(lead.id, network.id, mode, {
       status: 'failed',
-      attempts: sql`${cpaDeliveries.attempts} + 1` as unknown as number,
       errorMessage: error.slice(0, 1000),
       lastAttemptAt: now,
       ...extra,
+      countAttempt: true,
     });
-    await db
-      .update(leads)
-      .set({ cpaNetworkId: network.id, cpaStatus: 'failed', updatedAt: now })
-      .where(and(eq(leads.id, lead.id), inArray(leads.cpaStatus, ['none', 'pending', 'failed', 'sent', 'redirected'])));
+    await setLeadCpa('failed', LEAD_CPA_OPEN_STATUSES);
     console.warn(`[CPA] ${network.slug} lead=${lead.leadUuid} click_id=${lead.clickId} xato: ${error}`);
     return { status: 'failed' as const, error };
   };
 
-  if (!network.isEnabled) return fail(`"${network.name}" tarmog‘i o‘chirilgan.`);
+  if (!ext.link.isActive) return skip('Mahsulot ↔ tarmoq bog‘lamasi nofaol — buyurtma tarmoqqa yuborilmadi.');
+  if (!network.isEnabled) return skip(`"${network.name}" tarmog‘i o‘chirilgan (nofaol) — buyurtma tarmoqqa yuborilmadi.`);
 
-  const ctx = leadToContext(lead, ext.link);
+  const [productRow] = await db
+    .select({ slug: products.slug, variantsJson: products.variantsJson })
+    .from(products)
+    .where(eq(products.id, productId))
+    .limit(1);
+  const ctx = leadToContext(lead, ext.link, productRow || null);
 
   if (mode === 'redirect') {
     const url = buildCpaRedirectUrl(ext.link.streamUrl || network.redirectUrlTemplate, ctx, network.clickIdParam);
     if (!url) return fail('Redirect havolasi sozlanmagan (mahsulot yoki tarmoq sozlamasida oqim havolasini kiriting).');
     await upsertDelivery(lead.id, network.id, mode, {
       status: 'redirected',
-      attempts: sql`${cpaDeliveries.attempts} + 1` as unknown as number,
       requestSummary: `REDIRECT ${url}`,
       responseBody: '',
       errorMessage: '',
       httpStatus: null,
       lastAttemptAt: now,
+      countAttempt: true,
     });
-    await db
-      .update(leads)
-      .set({ cpaNetworkId: network.id, cpaStatus: 'redirected', updatedAt: now })
-      .where(and(eq(leads.id, lead.id), inArray(leads.cpaStatus, ['none', 'pending', 'failed', 'redirected'])));
+    await setLeadCpa('redirected', ['none', 'pending', 'failed', 'redirected', 'skipped']);
     return { status: 'redirected', redirectUrl: url };
   }
 
   let request: BuiltCpaRequest;
   try {
-    request = buildCpaApiRequest(network, ctx);
+    request = buildCpaApiRequest(network, ctx, { extraPayload: ext.link.extraPayload, idempotencyKey: `${lead.leadUuid}:${network.slug}` });
   } catch (err) {
     return fail(`So‘rovni tayyorlab bo‘lmadi: ${(err as Error).message}`);
   }
   if (!isAllowedOutboundUrl(request.url)) return fail('API URL ruxsat etilmagan manzilga qaratilgan.');
 
-  await upsertDelivery(lead.id, network.id, mode, { status: 'pending', requestSummary: request.summary, lastAttemptAt: now });
+  const claimed = await claimApiDelivery(lead.id, network.id, request.summary);
+  if (!claimed) {
+    console.log(`[CPA] ${network.slug} lead=${lead.leadUuid}: dublikat yuborish to‘xtatildi (allaqachon yuborilgan yoki yuborilmoqda)`);
+    return { status: prior?.status === 'sent' ? 'sent' : 'pending', duplicate: true };
+  }
 
   try {
     const response = await fetchImpl(request.url, {
@@ -658,30 +937,104 @@ export async function dispatchLeadToCpaNetwork(
     }
     await upsertDelivery(lead.id, network.id, mode, {
       status: 'sent',
-      attempts: sql`${cpaDeliveries.attempts} + 1` as unknown as number,
       httpStatus: response.status,
       responseBody: text,
       requestSummary: request.summary,
       errorMessage: '',
       externalOrderId: verdict.externalId,
       lastAttemptAt: now,
+      countAttempt: true,
     });
-    await db
-      .update(leads)
-      .set({
-        cpaNetworkId: network.id,
-        cpaStatus: 'sent',
-        cpaExternalOrderId: verdict.externalId,
-        updatedAt: now,
-      })
-      // a postback may already have arrived (approved / hold / cancelled): never overwrite it
-      .where(and(eq(leads.id, lead.id), inArray(leads.cpaStatus, ['none', 'pending', 'failed', 'sent'])));
+    await setLeadCpa('sent', ['none', 'pending', 'failed', 'sent', 'skipped'], { cpaExternalOrderId: verdict.externalId });
     console.log(`[CPA] ${network.slug} lead=${lead.leadUuid} click_id=${lead.clickId} yuborildi (HTTP ${response.status})`);
     return { status: 'sent' };
   } catch (err) {
     const e = err as Error;
     const reason = e?.name === 'TimeoutError' ? 'Tarmoq 10 soniyada javob bermadi (timeout).' : `Ulanish xatosi: ${e?.message || e}`;
-    return fail(reason, { requestSummary: request.summary });
+    return fail(reason, { requestSummary: request.summary, httpStatus: null, responseBody: '' });
+  }
+}
+
+// ------------------------------------------------------------------------------------------
+// "Test request" from the network form: a sample order is sent with the (unsaved) settings
+// ------------------------------------------------------------------------------------------
+
+export interface CpaTestResult {
+  ok: boolean;
+  httpStatus: number | null;
+  durationMs: number;
+  request: string;
+  response: string;
+  error: string;
+  externalId: string | null;
+}
+
+export function sampleCpaOrderContext(offerId = 'TEST-OFFER'): CpaOrderContext {
+  const stamp = Date.now().toString(36);
+  return {
+    orderId: `test-${stamp}`,
+    name: 'TEST Buyurtma',
+    phone: '+998900000000',
+    region: 'Toshkent shahri',
+    address: 'Toshkent shahri',
+    offerId,
+    externalProductId: '',
+    flowId: '',
+    sku: 'TEST-SKU',
+    stream: 'test',
+    clickId: `cktest${stamp}`,
+    quantity: 1,
+    price: 1000,
+    total: 1000,
+    productTitle: 'TEST mahsulot (ulanishni tekshirish)',
+    utmSource: 'test',
+    utmCampaign: 'connection_check',
+  };
+}
+
+export async function testCpaNetworkConnection(
+  network: Parameters<typeof buildCpaApiRequest>[0] & Pick<CpaNetworkRow, 'mode' | 'redirectUrlTemplate' | 'clickIdParam' | 'responseIdPath'>,
+  offerId: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<CpaTestResult> {
+  const started = Date.now();
+  const ctx = sampleCpaOrderContext(offerId || 'TEST-OFFER');
+  const done = (r: Omit<CpaTestResult, 'durationMs'>): CpaTestResult => ({ ...r, durationMs: Date.now() - started });
+
+  let request: { url: string; method: 'GET' | 'POST'; headers: Record<string, string>; body?: string; summary: string };
+  if (network.mode === 'redirect') {
+    const url = buildCpaRedirectUrl(network.redirectUrlTemplate, ctx, network.clickIdParam);
+    if (!url) return done({ ok: false, httpStatus: null, request: '', response: '', error: 'Oqim havolasi kiritilmagan yoki noto‘g‘ri.', externalId: null });
+    request = { url, method: 'GET', headers: { Accept: 'text/html,*/*' }, summary: `GET ${url}` };
+  } else {
+    try {
+      request = buildCpaApiRequest(network, ctx, { idempotencyKey: ctx.orderId });
+    } catch (err) {
+      return done({ ok: false, httpStatus: null, request: '', response: '', error: `So‘rovni tayyorlab bo‘lmadi: ${(err as Error).message}`, externalId: null });
+    }
+  }
+  if (!isAllowedOutboundUrl(request.url)) {
+    return done({ ok: false, httpStatus: null, request: request.summary, response: '', error: 'URL ruxsat etilmagan manzilga qaratilgan (faqat ochiq http/https).', externalId: null });
+  }
+  try {
+    const response = await fetchImpl(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.body,
+      signal: AbortSignal.timeout(10_000),
+      redirect: network.mode === 'redirect' ? 'manual' : 'follow',
+    });
+    const text = (await response.text().catch(() => '')).slice(0, 3000);
+    if (network.mode === 'redirect') {
+      const ok = response.status < 400 || response.status === 0;
+      return done({ ok, httpStatus: response.status, request: request.summary, response: text.slice(0, 600), error: ok ? '' : `HTTP ${response.status}`, externalId: null });
+    }
+    const verdict = interpretCpaApiResponse(response.status, text, network.responseIdPath);
+    return done({ ok: verdict.ok, httpStatus: response.status, request: request.summary, response: text, error: verdict.reason, externalId: verdict.externalId });
+  } catch (err) {
+    const e = err as Error;
+    const reason = e?.name === 'TimeoutError' ? 'Tarmoq 10 soniyada javob bermadi (timeout).' : `Ulanish xatosi: ${e?.message || e}`;
+    return done({ ok: false, httpStatus: null, request: request.summary, response: '', error: reason, externalId: null });
   }
 }
 
@@ -746,21 +1099,54 @@ export async function applyCpaPostback(input: CpaPostbackInput): Promise<CpaPost
 }
 
 export interface CpaNetworkStats {
-  networkId: number;
+  networkId: number | null;
   name: string;
   slug: string;
   isEnabled: boolean;
+  // ---- delivery log (cpa_deliveries): what was actually handed to the network
+  sentTotal: number;
+  delivered: number;
+  failed: number;
+  inProgress: number;
+  skipped: number;
+  successRate: number;
+  failRate: number;
+  // ---- network decisions (postbacks) on our orders
   totalLeads: number;
   approved: number;
   pending: number;
   cancelled: number;
-  failed: number;
   netIncome: number;
   expectedIncome: number;
 }
 
+const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
+
+export function summarizeCpaStats(rows: CpaNetworkStats[]) {
+  const sum = (k: keyof CpaNetworkStats) => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
+  const sentTotal = sum('sentTotal');
+  const delivered = sum('delivered');
+  const failed = sum('failed');
+  return {
+    sentTotal,
+    delivered,
+    failed,
+    inProgress: sum('inProgress'),
+    skipped: sum('skipped'),
+    successRate: pct(delivered, sentTotal),
+    failRate: pct(failed, sentTotal),
+    totalLeads: sum('totalLeads'),
+    approved: sum('approved'),
+    pending: sum('pending'),
+    cancelled: sum('cancelled'),
+    netIncome: Math.round(sum('netIncome') * 100) / 100,
+    expectedIncome: Math.round(sum('expectedIncome') * 100) / 100,
+  };
+}
+
+/** Every number comes from real rows: cpa_deliveries (sending) and leads (postback decisions / payout). */
 export async function getCpaNetworkStats(): Promise<CpaNetworkStats[]> {
-  const [networks, rows] = await Promise.all([
+  const [networks, leadRows, deliveryRows] = await Promise.all([
     db.select().from(cpaNetworks).orderBy(cpaNetworks.name),
     db
       .select({
@@ -773,32 +1159,58 @@ export async function getCpaNetworkStats(): Promise<CpaNetworkStats[]> {
       .from(leads)
       .where(sql`${leads.cpaNetworkId} is not null`)
       .groupBy(leads.cpaNetworkId, leads.cpaStatus),
+    db
+      .select({
+        networkId: cpaDeliveries.networkId,
+        status: cpaDeliveries.status,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(cpaDeliveries)
+      .groupBy(cpaDeliveries.networkId, cpaDeliveries.status),
   ]);
 
-  return networks.map(n => {
-    const mine = rows.filter(r => r.networkId === n.id);
-    const sum = (statuses: string[]) => mine.filter(r => statuses.includes(r.cpaStatus)).reduce((a, r) => a + Number(r.count), 0);
+  const build = (networkId: number | null, name: string, slug: string, isEnabled: boolean): CpaNetworkStats => {
+    const mine = leadRows.filter(r => r.networkId === networkId);
+    const dels = deliveryRows.filter(r => r.networkId === networkId);
+    const cnt = (statuses: string[]) => dels.filter(r => statuses.includes(r.status)).reduce((a, r) => a + Number(r.count), 0);
+    const leadCnt = (statuses: string[]) => mine.filter(r => statuses.includes(r.cpaStatus)).reduce((a, r) => a + Number(r.count), 0);
+    const delivered = cnt(['sent', 'redirected']);
+    const failed = cnt(['failed']);
+    const inProgress = cnt(['pending']);
+    const skipped = cnt(['skipped']);
+    const sentTotal = delivered + failed + inProgress;
     const approvedRows = mine.filter(r => r.cpaStatus === 'approved');
     const openRows = mine.filter(r => ['pending', 'sent', 'redirected', 'hold'].includes(r.cpaStatus));
     return {
-      networkId: n.id,
-      name: n.name,
-      slug: n.slug,
-      isEnabled: n.isEnabled,
+      networkId,
+      name,
+      slug,
+      isEnabled,
+      sentTotal,
+      delivered,
+      failed,
+      inProgress,
+      skipped,
+      successRate: pct(delivered, sentTotal),
+      failRate: pct(failed, sentTotal),
       totalLeads: mine.reduce((a, r) => a + Number(r.count), 0),
-      approved: sum(['approved']),
-      pending: sum(['pending', 'sent', 'redirected', 'hold']),
-      cancelled: sum(['cancelled']),
-      failed: sum(['failed']),
+      approved: leadCnt(['approved']),
+      pending: leadCnt(['pending', 'sent', 'redirected', 'hold']),
+      cancelled: leadCnt(['cancelled']),
       netIncome: Math.round(approvedRows.reduce((a, r) => a + Number(r.payout), 0) * 100) / 100,
       expectedIncome: Math.round(openRows.reduce((a, r) => a + Number(r.expected), 0) * 100) / 100,
     };
-  });
+  };
+
+  const out = networks.map(n => build(n.id, n.name, n.slug, n.isEnabled));
+  // deliveries whose network was deleted afterwards still count in the totals
+  if (deliveryRows.some(r => r.networkId === null)) out.push(build(null, '—', '', false));
+  return out;
 }
 
-/** Admin products table: external CPA settings per product with the product's current prices. */
+/** Product ↔ network bindings with the product's current prices (admin "Mahsulotlar" tab). */
 export async function listExternalCpaProducts() {
-  return db
+  const rows = await db
     .select({
       productId: externalCpaProducts.productId,
       networkId: externalCpaProducts.networkId,
@@ -807,18 +1219,25 @@ export async function listExternalCpaProducts() {
       networkMode: cpaNetworks.mode,
       networkEnabled: cpaNetworks.isEnabled,
       offerId: externalCpaProducts.offerId,
+      externalProductId: externalCpaProducts.externalProductId,
+      externalFlowId: externalCpaProducts.externalFlowId,
+      isActive: externalCpaProducts.isActive,
+      extraPayload: externalCpaProducts.extraPayload,
       streamUrl: externalCpaProducts.streamUrl,
       expectedPayout: externalCpaProducts.expectedPayout,
       updatedAt: externalCpaProducts.updatedAt,
       title: products.title,
       slug: products.slug,
+      isPublished: products.isPublished,
       discountPrice: products.discountPrice,
       originalPrice: products.originalPrice,
       currency: products.currency,
     })
     .from(externalCpaProducts)
     .innerJoin(cpaNetworks, eq(externalCpaProducts.networkId, cpaNetworks.id))
-    .innerJoin(products, eq(externalCpaProducts.productId, products.id));
+    .innerJoin(products, eq(externalCpaProducts.productId, products.id))
+    .orderBy(desc(externalCpaProducts.updatedAt));
+  return rows.map(r => ({ ...r, extraPayload: safeJsonObject(r.extraPayload) }));
 }
 
 /** Fields of a lead row that only the site owner may see. */

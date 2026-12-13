@@ -67,8 +67,7 @@ export const PERMISSION_LIST = [
   { code: 'vendors.edit', category: 'Do‘kon egalari', description: 'Do‘kon egasi ma\'lumotlari va holatini tahrirlash' },
   { code: 'vendors.delete', category: 'Do‘kon egalari', description: 'Do‘kon egasini o‘chirish' },
 
-  // External CPA networks (site owner only; SUPER_ADMIN always has it)
-  { code: 'cpa_networks.manage', category: 'Tashqi CPA tarmoqlar', description: 'Tashqi CPA tarmoqlar, ularning mahsulotlari, komissiyasi va statistikasini boshqarish' },
+  // External CPA networks: SUPER_ADMIN only — deliberately no grantable permission.
 ];
 
 export async function ensureCatalogPermissions(): Promise<void> {
@@ -208,6 +207,32 @@ export async function ensureSchemaExtensions(): Promise<void> {
     `);
     await pool.query(`CREATE INDEX IF NOT EXISTS cpa_deliveries_lead_idx ON cpa_deliveries (lead_id);`);
     await pool.query(`CREATE INDEX IF NOT EXISTS leads_cpa_network_idx ON leads (cpa_network_id);`);
+    // CPA networks audit: auth type, richer product bindings, one delivery per (order, network)
+    await pool.query(`ALTER TABLE cpa_networks ADD COLUMN IF NOT EXISTS auth_type text NOT NULL DEFAULT 'none';`);
+    // legacy rows: a header name meant "send the token in that header"
+    await pool.query(`UPDATE cpa_networks SET auth_type = 'custom_header' WHERE auth_type = 'none' AND auth_header_name <> '';`);
+    await pool.query(`
+      ALTER TABLE external_cpa_products
+        ADD COLUMN IF NOT EXISTS external_product_id text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS external_flow_id text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true,
+        ADD COLUMN IF NOT EXISTS extra_payload text NOT NULL DEFAULT '{}';
+    `);
+    await pool.query(`
+      ALTER TABLE cpa_deliveries
+        ADD COLUMN IF NOT EXISTS idempotency_key text,
+        ADD COLUMN IF NOT EXISTS attempt_log text NOT NULL DEFAULT '[]';
+    `);
+    // older logs could hold several rows per order: keep the newest, then key every row
+    await pool.query(`
+      DELETE FROM cpa_deliveries d USING cpa_deliveries d2
+      WHERE d.idempotency_key IS NULL AND d2.idempotency_key IS NULL
+        AND d.lead_id = d2.lead_id AND d.network_id IS NOT DISTINCT FROM d2.network_id AND d.id < d2.id;
+    `);
+    await pool.query(`UPDATE cpa_deliveries SET idempotency_key = lead_id || ':' || coalesce(network_id, 0) WHERE idempotency_key IS NULL;`);
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS cpa_deliveries_idempotency_key_unique ON cpa_deliveries (idempotency_key);`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS cpa_deliveries_network_status_idx ON cpa_deliveries (network_id, status);`);
+    await pool.query(`DELETE FROM permissions WHERE code = 'cpa_networks.manage';`);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS site_settings (
         key text PRIMARY KEY,

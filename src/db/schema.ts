@@ -610,6 +610,9 @@ export const cpaNetworks = pgTable('cpa_networks', {
   apiUrl: text('api_url').notNull().default(''),
   httpMethod: text('http_method').notNull().default('POST'), // POST | GET
   bodyFormat: text('body_format').notNull().default('json'), // json | form
+  /** none | api_key | bearer | custom_header | query_param */
+  authType: text('auth_type').notNull().default('none'),
+  /** Header name (api_key / custom_header) or query parameter name (query_param) */
   authHeaderName: text('auth_header_name').notNull().default(''),
   /** Secret: never returned to the browser (only a "••••abcd" hint). Also available as {api_key}. */
   authToken: text('auth_token').notNull().default(''),
@@ -640,6 +643,14 @@ export const externalCpaProducts = pgTable('external_cpa_products', {
     .references(() => cpaNetworks.id, { onDelete: 'cascade' })
     .notNull(),
   offerId: text('offer_id').notNull().default(''),
+  /** Product id in the network's catalogue (optional, some networks use it instead of / with offer_id) */
+  externalProductId: text('external_product_id').notNull().default(''),
+  /** Network flow / stream id (optional) */
+  externalFlowId: text('external_flow_id').notNull().default(''),
+  /** Inactive binding: orders are saved as usual but NOT sent to the network (logged as "skipped") */
+  isActive: boolean('is_active').notNull().default(true),
+  /** JSON: extra parameters added to this product's requests (override the network's extra params) */
+  extraPayload: text('extra_payload').notNull().default('{}'),
   /** Stream / affiliate link for redirect mode (overrides the network default) */
   streamUrl: text('stream_url').notNull().default(''),
   /** Commission the admin expects per approved order (before the postback reports the real payout) */
@@ -655,7 +666,11 @@ export const cpaDeliveries = pgTable('cpa_deliveries', {
     .notNull(),
   networkId: integer('network_id').references(() => cpaNetworks.id, { onDelete: 'set null' }),
   mode: text('mode').notNull(), // api | redirect
-  status: text('status').notNull().default('pending'), // pending | sent | failed | redirected
+  status: text('status').notNull().default('pending'), // pending | sent | failed | redirected | skipped
+  /** "<lead id>:<network id>" — one delivery per order and network (duplicate send protection) */
+  idempotencyKey: text('idempotency_key').unique(),
+  /** JSON array of the last attempts: [{at, status, httpStatus, error}] */
+  attemptLog: text('attempt_log').notNull().default('[]'),
   attempts: integer('attempts').notNull().default(0),
   httpStatus: integer('http_status'),
   requestSummary: text('request_summary').notNull().default(''),

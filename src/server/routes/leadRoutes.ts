@@ -372,7 +372,7 @@ router.post('/submit', async (req, res) => {
         sourceType: dupLead.sourceType === 'affiliate' ? 'affiliate' : 'direct',
         ownerStreamCta: dupOwnerStreamCta,
         cpaRedirectUrl:
-          externalCpa && externalCpa.network.isEnabled && externalCpa.network.mode === 'redirect' && dupLead.clickId
+          externalCpa && externalCpa.network.isEnabled && externalCpa.link.isActive && externalCpa.network.mode === 'redirect' && dupLead.clickId
             ? buildCpaRedirectUrl(
                 externalCpa.link.streamUrl || externalCpa.network.redirectUrlTemplate,
                 {
@@ -751,6 +751,7 @@ router.post('/submit', async (req, res) => {
     // 8. External CPA network: the order is already saved and Pixel / CAPI "Lead" is on its way.
     //    redirect mode → the buyer is sent to the network stream link (click_id appended);
     //    api mode → the order is handed to the network API in the background (log + retry in admin).
+    //    An inactive binding / disabled network is logged as "skipped" — the order itself is never affected.
     let cpaRedirectUrl: string | null = null;
     if (externalCpa && newLead[0]) {
       if (externalCpa.network.mode === 'redirect') {

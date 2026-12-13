@@ -57,6 +57,8 @@ import {
   parseCpaPayout,
   serializeCpaNetwork,
   stripCpaLeadFields,
+  summarizeCpaStats,
+  testCpaNetworkConnection,
   validateCpaNetworkInput,
 } from '../cpaNetworkService.ts';
 import { isLandingLocation } from '../../components/public/LandingSkeleton.tsx';
@@ -80,7 +82,7 @@ import { normalizeSupportTelegram } from '../siteSettings.ts';
 import { formatUzbekPhoneMasked } from '../../lib/leadValidation.ts';
 import { catalogProductViews } from '../../db/schema.ts';
 import { kaaLanding, translateServerErrorToKaa, translateStandardLineToKaa } from '../../i18n/landing/kaa.ts';
-import { eq, desc, and, sql } from 'drizzle-orm';
+import { eq, desc, and, sql, inArray } from 'drizzle-orm';
 import {
   createSession,
   getUserWithPermissions,
@@ -3111,7 +3113,7 @@ async function runTests() {
       );
     }
 
-    // 83. External CPA access: only SUPER_ADMIN / cpa_networks.manage; network input validation; token never serialized
+    // 83. External CPA access: SUPER_ADMIN only; network input validation; token never serialized
     {
       const v1 = validateCpaNetworkInput({ name: '100k.uz', mode: 'api', apiUrl: '' });
       const v2 = validateCpaNetworkInput({ name: '100k.uz', mode: 'api', apiUrl: 'https://api.100k.uz/order', authToken: 'tok-abcdef', fieldMapping: { name: 'bad name!' } });
@@ -3121,7 +3123,7 @@ async function runTests() {
       const stripped = stripCpaLeadFields({ id: 1, customerName: 'A', clickId: 'ck1', cpaPayout: 5, cpaStatus: 'approved' } as any);
       assert(
         canManageCpaNetworks({ role: 'SUPER_ADMIN', permissions: [] }) &&
-          canManageCpaNetworks({ role: 'ADMIN', permissions: ['cpa_networks.manage'] }) &&
+          !canManageCpaNetworks({ role: 'ADMIN', permissions: ['cpa_networks.manage'] }) &&
           !canManageCpaNetworks({ role: 'ADMIN', permissions: ['leads.view', 'products.manage'] }) &&
           !canManageCpaNetworks({ role: 'OPERATOR', permissions: [] }) &&
           !canManageCpaNetworks(null) &&
@@ -3131,7 +3133,7 @@ async function runTests() {
           ser.postbackUrl.startsWith('https://shop.example/api/cpa/postback?network=100k-uz&secret=sec123') &&
           ser.postbackUrl.includes('click_id={click_id}') && ser.postbackUrl.includes('status={status}') && ser.postbackUrl.includes('payout={payout}') &&
           !('clickId' in stripped) && !('cpaPayout' in stripped) && stripped.customerName === 'A',
-        'Test 83: CPA networks only for SUPER_ADMIN / cpa_networks.manage; input validated; auth token never sent to the browser; CPA lead fields stripped for others'
+        'Test 83: CPA networks only for SUPER_ADMIN; input validated; auth token never sent to the browser; CPA lead fields stripped for others'
       );
     }
 
@@ -3455,6 +3457,128 @@ async function runTests() {
           r5.price === 409000 && r5.oldPrice === 620000 &&
           r6.price === 350000 && r6.oldPrice === 500000,
         'Test 92: each variant / size has its own price and optional old price; a discount shows only when old price > price'
+      );
+    }
+
+    // 93. CPA networks audit: auth types, order payload, duplicate-send guard, inactive / removed binding log,
+    //     retry after failure, test request, delivery-based stats
+    {
+      const ctx: any = {
+        orderId: 'lead-uuid-1', name: 'Ali', phone: '+998901234567', region: 'Samarqand', offerId: 'OF-9', externalProductId: 'P-77',
+        flowId: '', sku: 'SKU-1', stream: 'abc123', clickId: 'ck1', quantity: 2, price: 100, total: 200, productTitle: 'Soat',
+        utmSource: 'fb', utmCampaign: 'spring',
+      };
+      const base: any = {
+        apiUrl: 'https://api.net.example/orders', httpMethod: 'POST', bodyFormat: 'json', authHeaderName: '', authToken: 'TOKEN-abcdef',
+        fieldMapping: JSON.stringify({
+          order_id: 'order_id', name: 'name', phone: 'phone', region: 'region', offer_id: 'offer_id', external_product_id: 'product_id',
+          flow_id: 'flow_id', quantity: 'qty', total: 'sum', sku: 'sku', stream: 'stream', utm_source: 'utm_source',
+        }),
+        extraParams: JSON.stringify({ source: 'shop', sub2: 'net' }), phoneFormat: 'plus998',
+      };
+      const bearer = buildCpaApiRequest({ ...base, authType: 'bearer' }, ctx, { extraPayload: '{"sub2":"product"}', idempotencyKey: 'k1' });
+      const apiKey = buildCpaApiRequest({ ...base, authType: 'api_key' }, ctx);
+      const custom = buildCpaApiRequest({ ...base, authType: 'custom_header', authHeaderName: 'X-Token' }, ctx);
+      const query = buildCpaApiRequest({ ...base, authType: 'query_param', authHeaderName: 'key' }, ctx);
+      const none = buildCpaApiRequest({ ...base, authType: 'none' }, ctx);
+      const body = JSON.parse(bearer.body || '{}');
+      const noType = validateCpaNetworkInput({ name: 'Net', mode: 'api', apiUrl: 'https://api.net.example/x', authType: 'bearer' });
+      const badType = validateCpaNetworkInput({ name: 'Net', mode: 'api', apiUrl: 'https://api.net.example/x', authType: 'magic', authToken: 't' });
+      const emptySlug = validateCpaNetworkInput({ name: 'Sotuvchi.com', slug: '', mode: 'api', apiUrl: 'https://api.sotuvchi.example/x' });
+      const badSlug = validateCpaNetworkInput({ name: 'Net', slug: '!!!', mode: 'api', apiUrl: 'https://api.sotuvchi.example/x' });
+      const customNoName = validateCpaNetworkInput({ name: 'Net', mode: 'api', apiUrl: 'https://api.net.example/x', authType: 'custom_header', authToken: 't' });
+      const existingNet: any = { ...(validateCpaNetworkInput({ name: 'Net', mode: 'api', apiUrl: 'https://api.net.example/x', authType: 'bearer', authToken: 'keep-me-123' }).values), id: 5 };
+      const editKeep = validateCpaNetworkInput({ name: 'Net 2' }, existingNet);
+      const ftCalls: any[] = [];
+      const probe = await testCpaNetworkConnection({ ...base, authType: 'bearer', mode: 'api', redirectUrlTemplate: '', clickIdParam: 'click_id', responseIdPath: 'id' } as any, 'OF-T',
+        (async (url: any, init: any) => { ftCalls.push({ url, init }); return new Response('{"ok":true,"id":"T-1"}', { status: 201 }); }) as any);
+      const probeFail = await testCpaNetworkConnection({ ...base, authType: 'none', mode: 'api', redirectUrlTemplate: '', clickIdParam: 'click_id', responseIdPath: '' } as any, '',
+        (async () => new Response('Unauthorized', { status: 401 })) as any);
+      const rates = summarizeCpaStats([
+        { networkId: 1, name: 'A', slug: 'a', isEnabled: true, sentTotal: 4, delivered: 3, failed: 1, inProgress: 0, skipped: 1, successRate: 75, failRate: 25, totalLeads: 5, approved: 1, pending: 2, cancelled: 0, netIncome: 10, expectedIncome: 5 },
+        { networkId: 2, name: 'B', slug: 'b', isEnabled: true, sentTotal: 6, delivered: 3, failed: 3, inProgress: 0, skipped: 0, successRate: 50, failRate: 50, totalLeads: 6, approved: 0, pending: 3, cancelled: 1, netIncome: 0, expectedIncome: 0 },
+      ]);
+
+      // ---- DB flow
+      const suffix = crypto.randomBytes(3).toString('hex');
+      const [net] = await db.insert(cpaNetworks).values({
+        slug: `t-audit-${suffix}`, name: 'Audit Net', mode: 'api', isEnabled: true, apiUrl: 'https://api.net.example/orders',
+        httpMethod: 'POST', bodyFormat: 'json', authType: 'bearer', authHeaderName: '', authToken: 'zzz-secret-1',
+        fieldMapping: JSON.stringify({ order_id: 'order_id', name: 'name', phone: 'phone', offer_id: 'offer_id', external_product_id: 'product_id', quantity: 'qty', total: 'sum', sku: 'sku' }),
+        extraParams: '{}', phoneFormat: 'plus998', responseIdPath: 'id', postbackSecret: generatePostbackSecret(),
+      } as any).returning();
+      const [prod] = await db.insert(products).values({
+        uuid: `prod-audit-${crypto.randomUUID()}`, title: 'Audit CPA', slug: `audit-cpa-${suffix}`, description: 'x', mainImage: '',
+        originalPrice: 300000, discountPrice: 200000, productType: 'cpa',
+        variantsJson: JSON.stringify([{ label: 'Qora', sku: 'AUD-BLK', price: 200000 }]),
+      } as any).returning();
+      await db.insert(externalCpaProducts).values({ productId: prod.id, networkId: net.id, offerId: 'OF-A', externalProductId: 'EP-1', isActive: false, extraPayload: '{"sub3":"x"}' } as any);
+      const mkLead = async (n: number) => (await db.insert(leads).values({
+        leadUuid: `audit-${suffix}-${n}`, customerName: 'Audit', phoneNumber: '+998901112233', productId: prod.id, productTitleSnapshot: prod.title,
+        productSubdomain: prod.slug, originalPriceSnapshot: 300000, discountPriceSnapshot: 200000, quantity: 2, totalAmount: 400000,
+        selectedVariant: 'Qora', status: 'Yangi', clickId: `ckaudit${suffix}${n}`, cpaNetworkId: net.id, cpaStatus: 'pending',
+      } as any).returning())[0];
+      const lead = await mkLead(1);
+      let calls = 0;
+      const bodies: any[] = [];
+      const slowOk = (async (_u: any, init: any) => {
+        calls++;
+        bodies.push({ body: JSON.parse(init.body), headers: init.headers });
+        await new Promise(r => setTimeout(r, 80));
+        return new Response('{"id":"EXT-1"}', { status: 200 });
+      }) as any;
+
+      const inactive = await dispatchLeadToCpaNetwork(lead.id, slowOk);
+      const [skippedRow] = await db.select().from(cpaDeliveries).where(eq(cpaDeliveries.leadId, lead.id));
+      await db.update(externalCpaProducts).set({ isActive: true }).where(eq(externalCpaProducts.productId, prod.id));
+      const failOnce = await dispatchLeadToCpaNetwork(lead.id, (async () => new Response('{"success":false,"message":"limit"}', { status: 200 })) as any);
+      const [parallelA, parallelB] = await Promise.all([dispatchLeadToCpaNetwork(lead.id, slowOk), dispatchLeadToCpaNetwork(lead.id, slowOk)]);
+      const again = await dispatchLeadToCpaNetwork(lead.id, slowOk);
+      const rowsAfter = await db.select().from(cpaDeliveries).where(eq(cpaDeliveries.leadId, lead.id));
+      const [leadAfter] = await db.select().from(leads).where(eq(leads.id, lead.id));
+
+      // a binding removed after the order arrived is logged with a clear reason
+      const lead2 = await mkLead(2);
+      await db.delete(externalCpaProducts).where(eq(externalCpaProducts.productId, prod.id));
+      const removed = await dispatchLeadToCpaNetwork(lead2.id, slowOk);
+      const [removedRow] = await db.select().from(cpaDeliveries).where(eq(cpaDeliveries.leadId, lead2.id));
+      const stats = (await getCpaNetworkStats()).find(x => x.networkId === net.id);
+
+      await db.delete(leads).where(inArray(leads.id, [lead.id, lead2.id]));
+      await db.delete(products).where(eq(products.id, prod.id));
+      await db.delete(cpaNetworks).where(eq(cpaNetworks.id, net.id));
+
+      const sent = bodies[0] || { body: {}, headers: {} };
+      assert(
+        bearer.headers.Authorization === 'Bearer TOKEN-abcdef' && bearer.headers['Idempotency-Key'] === 'k1' &&
+          !bearer.summary.includes('TOKEN-abcdef') &&
+          body.order_id === 'lead-uuid-1' && body.product_id === 'P-77' && body.qty === '2' && body.sum === '200' && body.sku === 'SKU-1' &&
+          body.stream === 'abc123' && body.region === 'Samarqand' && body.utm_source === 'fb' && !('flow_id' in body) &&
+          body.source === 'shop' && body.sub2 === 'product' &&
+          apiKey.headers['X-Api-Key'] === 'TOKEN-abcdef' && custom.headers['X-Token'] === 'TOKEN-abcdef' &&
+          new URL(query.url).searchParams.get('key') === 'TOKEN-abcdef' && !query.summary.includes('TOKEN-abcdef') &&
+          !none.headers.Authorization && !Object.values(none.headers).includes('TOKEN-abcdef') && !none.url.includes('TOKEN') &&
+          Boolean(noType.error) && Boolean(badType.error) && Boolean(customNoName.error) &&
+          emptySlug.values?.slug === 'sotuvchi-com' && Boolean(badSlug.error) &&
+          editKeep.values?.authToken === 'keep-me-123' && editKeep.values?.authType === 'bearer' &&
+          probe.ok && probe.httpStatus === 201 && probe.externalId === 'T-1' && ftCalls.length === 1 &&
+          JSON.parse(ftCalls[0].init.body).offer_id === 'OF-T' && !probe.request.includes('TOKEN-abcdef') &&
+          !probeFail.ok && probeFail.httpStatus === 401 && probeFail.error === 'HTTP 401' &&
+          rates.sentTotal === 10 && rates.delivered === 6 && rates.failed === 4 && rates.successRate === 60 && rates.failRate === 40 && rates.skipped === 1 &&
+          inactive.status === 'skipped' && skippedRow.status === 'skipped' && skippedRow.errorMessage.includes('nofaol') &&
+          failOnce.status === 'failed' &&
+          [parallelA, parallelB].filter(x => x.status === 'sent' && !x.duplicate).length === 1 &&
+          [parallelA, parallelB].filter(x => x.duplicate).length === 1 &&
+          again.status === 'sent' && again.duplicate === true && calls === 1 &&
+          rowsAfter.length === 1 && rowsAfter[0].status === 'sent' && rowsAfter[0].attempts === 3 &&
+          rowsAfter[0].idempotencyKey === `${lead.id}:${net.id}` && JSON.parse(rowsAfter[0].attemptLog).length === 3 &&
+          sent.body.order_id === `audit-${suffix}-1` && sent.body.offer_id === 'OF-A' && sent.body.product_id === 'EP-1' &&
+          sent.body.qty === '2' && sent.body.sum === '400000' && sent.body.sku === 'AUD-BLK' && sent.body.sub3 === 'x' &&
+          sent.headers.Authorization === 'Bearer zzz-secret-1' &&
+          leadAfter.cpaStatus === 'sent' && leadAfter.cpaExternalOrderId === 'EXT-1' &&
+          removed.status === 'skipped' && removedRow?.status === 'skipped' && removedRow.errorMessage.includes('o‘chirilgan') &&
+          Boolean(stats) && stats!.sentTotal === 1 && stats!.delivered === 1 && stats!.skipped === 1 && stats!.successRate === 100,
+        'Test 93: CPA auth types + full order payload; empty slug derived from the name; duplicate sends blocked (parallel + repeat); inactive / removed binding logged as skipped; test request; stats from the delivery log'
       );
     }
 

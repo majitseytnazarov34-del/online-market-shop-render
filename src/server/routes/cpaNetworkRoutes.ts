@@ -1,10 +1,9 @@
 /**
- * /api/cpa-networks — external CPA networks module. SITE OWNER ONLY:
- * SUPER_ADMIN, or an admin explicitly granted `cpa_networks.manage`.
+ * /api/cpa-networks — external CPA networks module. SUPER_ADMIN ONLY (every route answers 403 otherwise).
  * Partners (/api/partner) and merchants have their own auth and can never reach these routes.
  */
 import { Router, Response, NextFunction, Request } from 'express';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { cpaDeliveries, cpaNetworks, externalCpaProducts, leads, products } from '../../db/schema.ts';
 import { requireAuth, AuthRequest } from '../auth.ts';
@@ -15,11 +14,15 @@ import { invalidateLandingCache } from '../landingCache.ts';
 import {
   buildCpaRedirectUrl,
   canManageCpaNetworks,
+  CPA_DELIVERY_STATUSES,
   dispatchLeadToCpaNetwork,
   generatePostbackSecret,
   getCpaNetworkStats,
   listExternalCpaProducts,
+  safeJsonObject,
   serializeCpaNetwork,
+  summarizeCpaStats,
+  testCpaNetworkConnection,
   validateCpaNetworkInput,
 } from '../cpaNetworkService.ts';
 
@@ -27,7 +30,7 @@ const router = Router();
 
 function requireCpaNetworksAccess(req: AuthRequest, res: Response, next: NextFunction) {
   if (!canManageCpaNetworks(req.user)) {
-    return res.status(403).json({ error: 'Tashqi CPA tarmoqlar bo‘limi faqat sayt egasi (admin) uchun.' });
+    return res.status(403).json({ error: 'Tashqi CPA tarmoqlar bo‘limi faqat SUPER_ADMIN uchun.' });
   }
   next();
 }
@@ -83,6 +86,38 @@ router.post('/', async (req: AuthRequest, res) => {
   } catch (err) {
     console.error('[CPA] create network error:', err);
     res.status(500).json({ error: 'CPA tarmoqni saqlashda xatolik.' });
+  }
+});
+
+/**
+ * "Ulanishni tekshirish": sends one sample (TEST) order with the settings from the form — saved or not.
+ * When editing, an empty token field means "use the stored token". Nothing is saved.
+ */
+router.post('/test', async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.body?.id);
+    let existing: typeof cpaNetworks.$inferSelect | null = null;
+    if (id) {
+      [existing] = await db.select().from(cpaNetworks).where(eq(cpaNetworks.id, id)).limit(1);
+      if (!existing) return res.status(404).json({ error: 'Tarmoq topilmadi.' });
+    }
+    const parsed = validateCpaNetworkInput(req.body, existing);
+    if (parsed.error || !parsed.values) return res.status(400).json({ error: parsed.error });
+    const offerId = typeof req.body?.testOfferId === 'string' ? req.body.testOfferId.trim().slice(0, 120) : '';
+    const result = await testCpaNetworkConnection(parsed.values as any, offerId);
+    await logAudit(
+      req.user!.fullName,
+      req.user!.id,
+      'TEST_CPA_NETWORK',
+      'CPA_NETWORK',
+      String(id || 0),
+      `${parsed.values.name}: test so‘rov → ${result.ok ? 'OK' : 'XATO'}${result.httpStatus ? ` (HTTP ${result.httpStatus})` : ''}`,
+      req
+    );
+    res.json({ result });
+  } catch (err) {
+    console.error('[CPA] test request error:', err);
+    res.status(500).json({ error: 'Test so‘rovini yuborishda xatolik.' });
   }
 });
 
@@ -177,7 +212,31 @@ router.get('/products', async (_req: AuthRequest, res) => {
   }
 });
 
-/** Link a CPA product to a network (or update the link). */
+/** Local CPA products (promo / landing pages) that can be bound to a network. */
+router.get('/local-products', async (_req: AuthRequest, res) => {
+  try {
+    const rows = await db
+      .select({
+        id: products.id,
+        title: products.title,
+        slug: products.slug,
+        isPublished: products.isPublished,
+        productType: products.productType,
+        linkedNetworkId: externalCpaProducts.networkId,
+      })
+      .from(products)
+      .leftJoin(externalCpaProducts, eq(externalCpaProducts.productId, products.id))
+      .orderBy(products.title);
+    res.json({ products: rows.filter(p => normalizeProductType(p.productType) === 'cpa').map(({ productType, ...p }) => p) });
+  } catch (err) {
+    console.error('[CPA] local products error:', err);
+    res.status(500).json({ error: 'Mahsulotlarni yuklashda xatolik.' });
+  }
+});
+
+const cleanId = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 120) : typeof v === 'number' ? String(v) : '');
+
+/** Create / update the binding of a CPA product to a network. Fields not sent keep their saved value. */
 router.put('/products/:productId', async (req: AuthRequest, res) => {
   const productId = parseId(req.params.productId);
   if (!productId) return res.status(400).json({ error: 'Noto‘g‘ri mahsulot ID.' });
@@ -191,26 +250,53 @@ router.put('/products/:productId', async (req: AuthRequest, res) => {
     if (!networkId) return res.status(400).json({ error: 'CPA tarmoqni tanlang.' });
     const [network] = await db.select().from(cpaNetworks).where(eq(cpaNetworks.id, networkId)).limit(1);
     if (!network) return res.status(400).json({ error: 'Tanlangan CPA tarmoq topilmadi.' });
+    const [existing] = await db.select().from(externalCpaProducts).where(eq(externalCpaProducts.productId, productId)).limit(1);
 
-    const offerId = typeof req.body?.offerId === 'string' ? req.body.offerId.trim().slice(0, 120) : '';
-    const streamUrl = typeof req.body?.streamUrl === 'string' ? req.body.streamUrl.trim().slice(0, 1000) : '';
-    const expectedPayout = parseMoney(req.body?.expectedPayout);
-    if (Number.isNaN(expectedPayout)) return res.status(400).json({ error: 'Kutilayotgan komissiya noto‘g‘ri.' });
+    const pick = <T,>(key: string, parse: (v: unknown) => T, fallback: T): T =>
+      req.body?.[key] !== undefined ? parse(req.body[key]) : fallback;
+    const offerId = pick('offerId', cleanId, existing?.offerId || '');
+    const externalProductId = pick('externalProductId', cleanId, existing?.externalProductId || '');
+    const externalFlowId = pick('externalFlowId', cleanId, existing?.externalFlowId || '');
+    const streamUrl = pick('streamUrl', v => (typeof v === 'string' ? v.trim().slice(0, 1000) : ''), existing?.streamUrl || '');
+    const isActive = pick('isActive', v => Boolean(v), existing?.isActive ?? true);
+    const expectedPayoutRaw = req.body?.expectedPayout !== undefined ? parseMoney(req.body.expectedPayout) : existing?.expectedPayout ?? null;
+    if (Number.isNaN(expectedPayoutRaw)) return res.status(400).json({ error: 'Kutilayotgan komissiya noto‘g‘ri.' });
+
+    let extraPayload = existing?.extraPayload || '{}';
+    if (req.body?.extraPayload !== undefined) {
+      const raw = req.body.extraPayload;
+      if (typeof raw === 'string' && raw.trim()) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+        } catch {
+          return res.status(400).json({ error: 'Qo‘shimcha payload parametrlari JSON obyekt bo‘lishi kerak, masalan {"sub2":"abc"}.' });
+        }
+      } else if (raw !== null && typeof raw === 'object' && Array.isArray(raw)) {
+        return res.status(400).json({ error: 'Qo‘shimcha payload parametrlari JSON obyekt bo‘lishi kerak.' });
+      }
+      extraPayload = JSON.stringify(safeJsonObject(raw));
+    }
+
     if (streamUrl && !buildCpaRedirectUrl(streamUrl, { clickId: 'x', offerId: 'x' }, network.clickIdParam)) {
       return res.status(400).json({ error: 'Oqim havolasi noto‘g‘ri (http/https bo‘lishi kerak).' });
     }
     if (network.mode === 'redirect' && !streamUrl && !network.redirectUrlTemplate) {
       return res.status(400).json({ error: 'Redirect rejimidagi tarmoq uchun oqim havolasini kiriting.' });
     }
-    if (network.mode === 'api' && !offerId) {
-      return res.status(400).json({ error: 'API rejimidagi tarmoq uchun Offer ID kiriting.' });
+    if (network.mode === 'api' && !offerId && !externalProductId) {
+      return res.status(400).json({ error: 'API rejimidagi tarmoq uchun tashqi Offer ID yoki Product ID kiriting.' });
     }
 
     const values = {
       networkId,
       offerId,
+      externalProductId,
+      externalFlowId,
       streamUrl,
-      expectedPayout: expectedPayout ?? 0,
+      isActive,
+      extraPayload,
+      expectedPayout: expectedPayoutRaw ?? 0,
       updatedAt: new Date(),
     };
     await db
@@ -230,7 +316,15 @@ router.put('/products/:productId', async (req: AuthRequest, res) => {
       invalidateLandingCache('cpa product price');
     }
 
-    await logAudit(req.user!.fullName, req.user!.id, 'LINK_EXTERNAL_CPA_PRODUCT', 'PRODUCT', String(productId), `${product.title} → ${network.name} (offer: ${offerId || '-'})`, req);
+    await logAudit(
+      req.user!.fullName,
+      req.user!.id,
+      existing ? 'UPDATE_EXTERNAL_CPA_PRODUCT' : 'LINK_EXTERNAL_CPA_PRODUCT',
+      'PRODUCT',
+      String(productId),
+      `${product.title} → ${network.name} (offer: ${offerId || '-'}, product: ${externalProductId || '-'}, flow: ${externalFlowId || '-'}, ${isActive ? 'faol' : 'nofaol'})`,
+      req
+    );
     const rows = (await listExternalCpaProducts()).filter(r => r.productId === productId);
     res.json({ product: rows[0] || null });
   } catch (err) {
@@ -239,11 +333,28 @@ router.put('/products/:productId', async (req: AuthRequest, res) => {
   }
 });
 
+router.patch('/products/:productId/active', async (req: AuthRequest, res) => {
+  const productId = parseId(req.params.productId);
+  if (!productId) return res.status(400).json({ error: 'Noto‘g‘ri mahsulot ID.' });
+  try {
+    const [link] = await db.select().from(externalCpaProducts).where(eq(externalCpaProducts.productId, productId)).limit(1);
+    if (!link) return res.status(404).json({ error: 'Bog‘lama topilmadi.' });
+    const isActive = req.body?.isActive !== undefined ? Boolean(req.body.isActive) : !link.isActive;
+    await db.update(externalCpaProducts).set({ isActive, updatedAt: new Date() }).where(eq(externalCpaProducts.productId, productId));
+    await logAudit(req.user!.fullName, req.user!.id, 'TOGGLE_EXTERNAL_CPA_PRODUCT', 'PRODUCT', String(productId), `Tashqi CPA bog‘lama: ${isActive ? 'faol' : 'nofaol'}`, req);
+    const rows = (await listExternalCpaProducts()).filter(r => r.productId === productId);
+    res.json({ product: rows[0] || null });
+  } catch (err) {
+    res.status(500).json({ error: 'Holatni o‘zgartirishda xatolik.' });
+  }
+});
+
 router.delete('/products/:productId', async (req: AuthRequest, res) => {
   const productId = parseId(req.params.productId);
   if (!productId) return res.status(400).json({ error: 'Noto‘g‘ri mahsulot ID.' });
   try {
-    await db.delete(externalCpaProducts).where(eq(externalCpaProducts.productId, productId));
+    const removed = await db.delete(externalCpaProducts).where(eq(externalCpaProducts.productId, productId)).returning({ productId: externalCpaProducts.productId });
+    if (removed.length === 0) return res.status(404).json({ error: 'Bog‘lama topilmadi.' });
     await logAudit(req.user!.fullName, req.user!.id, 'UNLINK_EXTERNAL_CPA_PRODUCT', 'PRODUCT', String(productId), 'Mahsulot tashqi CPA tarmoqdan uzildi', req);
     res.json({ success: true });
   } catch (err) {
@@ -320,9 +431,24 @@ router.get('/deliveries', async (req: AuthRequest, res) => {
   try {
     const networkId = parseId(req.query.networkId);
     const status = typeof req.query.status === 'string' ? req.query.status : '';
-    const conditions = [] as any[];
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    const conditions: SQL[] = [];
     if (networkId) conditions.push(eq(cpaDeliveries.networkId, networkId));
-    if (['pending', 'sent', 'failed', 'redirected'].includes(status)) conditions.push(eq(cpaDeliveries.status, status));
+    if ((CPA_DELIVERY_STATUSES as string[]).includes(status)) conditions.push(eq(cpaDeliveries.status, status));
+    if (q) {
+      const like = `%${q.replace(/[%_\\]/g, m => `\\${m}`)}%`;
+      const textMatch = or(
+        ilike(leads.leadUuid, like),
+        ilike(leads.clickId, like),
+        ilike(leads.customerName, like),
+        ilike(leads.phoneNumber, like),
+        ilike(leads.productTitleSnapshot, like),
+        ilike(cpaDeliveries.errorMessage, like),
+        ilike(cpaDeliveries.externalOrderId, like)
+      )!;
+      const numeric = /^#?\d{1,9}$/.test(q) ? parseInt(q.replace('#', ''), 10) : null;
+      conditions.push(numeric ? or(textMatch, eq(leads.id, numeric))! : textMatch);
+    }
     const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit || '100'), 10) || 100));
 
     const rows = await db
@@ -334,6 +460,8 @@ router.get('/deliveries', async (req: AuthRequest, res) => {
         mode: cpaDeliveries.mode,
         status: cpaDeliveries.status,
         attempts: cpaDeliveries.attempts,
+        attemptLog: cpaDeliveries.attemptLog,
+        idempotencyKey: cpaDeliveries.idempotencyKey,
         httpStatus: cpaDeliveries.httpStatus,
         requestSummary: cpaDeliveries.requestSummary,
         responseBody: cpaDeliveries.responseBody,
@@ -357,9 +485,20 @@ router.get('/deliveries', async (req: AuthRequest, res) => {
       .innerJoin(leads, eq(cpaDeliveries.leadId, leads.id))
       .leftJoin(cpaNetworks, eq(cpaDeliveries.networkId, cpaNetworks.id))
       .where(conditions.length ? and(...conditions) : undefined)
-      .orderBy(desc(cpaDeliveries.id))
+      .orderBy(desc(cpaDeliveries.updatedAt), desc(cpaDeliveries.id))
       .limit(limit);
-    res.json({ deliveries: rows });
+    res.json({
+      deliveries: rows.map(r => {
+        let attemptLog: unknown[] = [];
+        try {
+          const parsed = JSON.parse(r.attemptLog || '[]');
+          if (Array.isArray(parsed)) attemptLog = parsed;
+        } catch {
+          attemptLog = [];
+        }
+        return { ...r, attemptLog };
+      }),
+    });
   } catch (err) {
     console.error('[CPA] deliveries error:', err);
     res.status(500).json({ error: 'Yuborish logini yuklashda xatolik.' });
@@ -372,8 +511,11 @@ router.post('/deliveries/:id/retry', async (req: AuthRequest, res) => {
   try {
     const [delivery] = await db.select().from(cpaDeliveries).where(eq(cpaDeliveries.id, id)).limit(1);
     if (!delivery) return res.status(404).json({ error: 'Log yozuvi topilmadi.' });
+    if (delivery.status === 'sent') {
+      return res.status(409).json({ error: 'Bu buyurtma tarmoqqa allaqachon muvaffaqiyatli yuborilgan — dublikat yuborilmaydi.' });
+    }
     const result = await dispatchLeadToCpaNetwork(delivery.leadId);
-    await logAudit(req.user!.fullName, req.user!.id, 'RETRY_CPA_DELIVERY', 'LEAD', String(delivery.leadId), `CPA qayta yuborish: ${result.status}${result.error ? ` (${result.error})` : ''}`, req);
+    await logAudit(req.user!.fullName, req.user!.id, 'RETRY_CPA_DELIVERY', 'LEAD', String(delivery.leadId), `CPA qayta yuborish: ${result.status}${result.duplicate ? ' (dublikat to‘xtatildi)' : ''}${result.error ? ` (${result.error})` : ''}`, req);
     const [fresh] = await db.select().from(cpaDeliveries).where(eq(cpaDeliveries.id, id)).limit(1);
     res.json({ result, delivery: fresh });
   } catch (err) {
@@ -387,19 +529,7 @@ router.post('/deliveries/:id/retry', async (req: AuthRequest, res) => {
 router.get('/stats', async (_req: AuthRequest, res) => {
   try {
     const networks = await getCpaNetworkStats();
-    const totals = networks.reduce(
-      (acc, n) => ({
-        totalLeads: acc.totalLeads + n.totalLeads,
-        approved: acc.approved + n.approved,
-        pending: acc.pending + n.pending,
-        cancelled: acc.cancelled + n.cancelled,
-        failed: acc.failed + n.failed,
-        netIncome: Math.round((acc.netIncome + n.netIncome) * 100) / 100,
-        expectedIncome: Math.round((acc.expectedIncome + n.expectedIncome) * 100) / 100,
-      }),
-      { totalLeads: 0, approved: 0, pending: 0, cancelled: 0, failed: 0, netIncome: 0, expectedIncome: 0 }
-    );
-    res.json({ networks, totals });
+    res.json({ networks, totals: summarizeCpaStats(networks) });
   } catch (err) {
     console.error('[CPA] stats error:', err);
     res.status(500).json({ error: 'Statistikani yuklashda xatolik.' });

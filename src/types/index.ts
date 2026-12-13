@@ -516,6 +516,8 @@ export interface MetaEffectiveTracking {
 
 // ---------------------------------------------------------------- External CPA networks (admin only)
 export type CpaNetworkMode = 'api' | 'redirect';
+export type CpaAuthType = 'none' | 'api_key' | 'bearer' | 'custom_header' | 'query_param';
+export type CpaDeliveryStatus = 'pending' | 'sent' | 'failed' | 'redirected' | 'skipped';
 
 export interface CpaNetwork {
   id: number;
@@ -526,6 +528,8 @@ export interface CpaNetwork {
   apiUrl: string;
   httpMethod: 'POST' | 'GET';
   bodyFormat: 'json' | 'form';
+  authType: CpaAuthType;
+  /** Header name (api_key / custom_header) or query parameter name (query_param) */
   authHeaderName: string;
   /** Always empty from the server; authTokenHint shows "••••abcd" when a token is stored. */
   authToken: string;
@@ -550,10 +554,15 @@ export interface ExternalCpaProduct {
   networkMode: CpaNetworkMode;
   networkEnabled: boolean;
   offerId: string;
+  externalProductId: string;
+  externalFlowId: string;
+  isActive: boolean;
+  extraPayload: Record<string, string>;
   streamUrl: string;
   expectedPayout: number;
   title: string;
   slug: string;
+  isPublished?: boolean;
   discountPrice: number;
   originalPrice: number;
   currency: string;
@@ -565,8 +574,10 @@ export interface CpaDelivery {
   networkId: number | null;
   networkName: string | null;
   mode: CpaNetworkMode;
-  status: 'pending' | 'sent' | 'failed' | 'redirected';
+  status: CpaDeliveryStatus;
   attempts: number;
+  attemptLog: { at: string; status: string; httpStatus: number | null; error: string }[];
+  idempotencyKey: string | null;
   httpStatus: number | null;
   requestSummary: string;
   responseBody: string;
@@ -588,15 +599,35 @@ export interface CpaDelivery {
 }
 
 export interface CpaNetworkStatsRow {
-  networkId: number;
+  networkId: number | null;
   name: string;
   slug: string;
   isEnabled: boolean;
+  /** delivery log: leads handed to the network (successful + failed + in progress) */
+  sentTotal: number;
+  delivered: number;
+  failed: number;
+  inProgress: number;
+  skipped: number;
+  successRate: number;
+  failRate: number;
+  /** postback decisions */
   totalLeads: number;
   approved: number;
   pending: number;
   cancelled: number;
-  failed: number;
   netIncome: number;
   expectedIncome: number;
+}
+
+export type CpaStatsTotals = Omit<CpaNetworkStatsRow, 'networkId' | 'name' | 'slug' | 'isEnabled'>;
+
+export interface CpaTestResult {
+  ok: boolean;
+  httpStatus: number | null;
+  durationMs: number;
+  request: string;
+  response: string;
+  error: string;
+  externalId: string | null;
 }
