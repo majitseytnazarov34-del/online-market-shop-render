@@ -14,6 +14,8 @@ import {
   X,
   ExternalLink,
   ChevronRight,
+  ChevronDown,
+  Search,
   ShieldCheck,
   Send,
   RefreshCw,
@@ -46,6 +48,8 @@ import { useLanguage } from '../../i18n/LanguageContext.tsx';
 import { useBrand } from '../../brand/BrandContext.tsx';
 import { LanguageSwitcher } from '../common/LanguageSwitcher.tsx';
 import { ThemeSwitcher } from '../common/ThemeSwitcher.tsx';
+
+const NAV_GROUPS_STORAGE_KEY = 'admin-nav-open-groups';
 
 interface TelegramStatus {
   configured: boolean;
@@ -97,27 +101,110 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
     checkTelegramStatus();
   }, [checkTelegramStatus]);
 
-  const navItems = [
-    { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
-    { id: 'catalog-products', label: t.nav.catalogProducts, icon: LayoutGrid },
-    { id: 'products', label: t.nav.cpaProducts, icon: Package },
-    { id: 'leads', label: t.nav.leads, icon: ShoppingBag },
-    { id: 'vendors', label: t.nav.vendors, icon: Store },
-    { id: 'affiliates', label: t.nav.affiliates, icon: Handshake },
-    { id: 'owner-streams', label: t.nav.ownerStreams, icon: Link2 },
-    ...(canManageCpaNetworks ? [{ id: 'cpa-networks', label: cpaTx.navTitle, icon: Network }] : []),
-    { id: 'campaigns', label: t.nav.campaigns, icon: Megaphone },
-    { id: 'analytics', label: t.nav.analytics, icon: BarChart3 },
-    { id: 'organic-stats', label: organicTx.navTitle, icon: Leaf },
-    { id: 'admins', label: t.nav.admins, icon: Users },
-    { id: 'meta', label: t.nav.meta, icon: Share2 },
-    { id: 'settings', label: t.nav.settings, icon: Settings },
-    { id: 'audit', label: t.nav.audit, icon: Shield },
-  ];
+  type NavItem = { id: string; label: string; icon: React.ComponentType<{ className?: string }> };
+  type NavGroup = { id: string; label: string; items: NavItem[] };
+
+  // Role-gated items are filtered out before grouping, so a group never shows
+  // an item the current admin can't open (e.g. CPA networks → SUPER_ADMIN only).
+  const navGroups: NavGroup[] = [
+    {
+      id: 'main',
+      label: t.nav.groupMain,
+      items: [
+        { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
+        { id: 'leads', label: t.nav.leads, icon: ShoppingBag },
+        { id: 'analytics', label: t.nav.analytics, icon: BarChart3 },
+      ],
+    },
+    {
+      id: 'catalog',
+      label: t.nav.groupCatalog,
+      items: [
+        { id: 'catalog-products', label: t.nav.catalogProducts, icon: LayoutGrid },
+        { id: 'products', label: t.nav.cpaProducts, icon: Package },
+        { id: 'organic-stats', label: organicTx.navTitle, icon: Leaf },
+      ],
+    },
+    {
+      id: 'partners',
+      label: t.nav.groupPartners,
+      items: [
+        { id: 'vendors', label: t.nav.vendors, icon: Store },
+        { id: 'affiliates', label: t.nav.affiliates, icon: Handshake },
+        { id: 'owner-streams', label: t.nav.ownerStreams, icon: Link2 },
+        ...(canManageCpaNetworks ? [{ id: 'cpa-networks', label: cpaTx.navTitle, icon: Network }] : []),
+        { id: 'campaigns', label: t.nav.campaigns, icon: Megaphone },
+      ],
+    },
+    {
+      id: 'system',
+      label: t.nav.groupSystem,
+      items: [
+        { id: 'admins', label: t.nav.admins, icon: Users },
+        { id: 'meta', label: t.nav.meta, icon: Share2 },
+        { id: 'audit', label: t.nav.audit, icon: Shield },
+      ],
+    },
+    {
+      id: 'settings',
+      label: t.nav.groupSettings,
+      items: [{ id: 'settings', label: t.nav.settings, icon: Settings }],
+    },
+  ].filter(group => group.items.length > 0);
+
+  const activeGroupId = navGroups.find(group => group.items.some(item => item.id === activeTab))?.id;
+
+  // Groups remember the admin's own open/closed choice (per browser, best-effort);
+  // whenever the active section changes, its group is opened automatically.
+  // The admin always lands on the dashboard, so "main" starts open.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    const fallback: Record<string, boolean> = { main: true };
+    try {
+      const raw = window.localStorage.getItem(NAV_GROUPS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' ? { ...parsed, ...fallback } : fallback;
+    } catch {
+      return fallback;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(openGroups));
+    } catch {
+      /* storage unavailable: keep in-memory state only */
+    }
+  }, [openGroups]);
+
+  useEffect(() => {
+    if (activeGroupId) setOpenGroups(prev => (prev[activeGroupId] ? prev : { ...prev, [activeGroupId]: true }));
+  }, [activeGroupId]);
+
+  const toggleGroup = (groupId: string) => {
+    setOpenGroups(prev => ({ ...prev, [groupId]: !prev[groupId] }));
+  };
+
+  const [navQuery, setNavQuery] = useState('');
+  const normalizedQuery = navQuery.trim().toLocaleLowerCase();
+  const isSearching = normalizedQuery.length > 0;
+  const visibleGroups = isSearching
+    ? navGroups
+        .map(group => {
+          const groupMatches = group.label.toLocaleLowerCase().includes(normalizedQuery);
+          return {
+            ...group,
+            items: groupMatches
+              ? group.items
+              : group.items.filter(item => item.label.toLocaleLowerCase().includes(normalizedQuery)),
+          };
+        })
+        .filter(group => group.items.length > 0)
+    : navGroups;
 
   const handleNavClick = (id: string) => {
     setActiveTab(id);
     setIsMobileMenuOpen(false);
+    setNavQuery('');
   };
 
   const isTgConnected = Boolean(telegramStatus?.connected);
@@ -177,11 +264,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
 
       {/* Main Sidebar (Desktop sticky + Mobile/Tablet Drawer) */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-50 h-[100dvh] w-72 max-w-[85vw] bg-white dark:bg-[#18181c] border-r border-slate-200 dark:border-[#2e2f36] flex flex-col justify-between gap-6 p-4 overflow-y-auto transition-transform duration-300 ease-in-out shrink-0 ${
+        className={`fixed lg:sticky top-0 left-0 z-50 h-[100dvh] w-72 max-w-[85vw] bg-white dark:bg-[#18181c] border-r border-slate-200 dark:border-[#2e2f36] flex flex-col justify-between gap-4 p-3.5 overflow-y-auto overscroll-contain transition-transform duration-300 ease-in-out shrink-0 ${
           isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        <div className="flex flex-col gap-5 shrink-0">
+        <div className="flex flex-col gap-3 shrink-0">
           {/* Logo & Platform Info */}
           <div className="px-2 py-1 flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
@@ -208,34 +295,106 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
             </button>
           </div>
 
-          {/* Navigation Items */}
-          <nav aria-label="Admin bo'limlari" className="flex flex-col gap-1.5">
-            {navItems.map(item => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
+          {/* Section search */}
+          <div className="sticky top-0 z-10 -mx-1 px-1 pb-1 bg-white dark:bg-[#18181c]">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none" />
+              <input
+                type="search"
+                value={navQuery}
+                onChange={event => setNavQuery(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Escape') setNavQuery('');
+                  if (event.key === 'Enter') {
+                    const first = visibleGroups[0]?.items[0];
+                    if (first) handleNavClick(first.id);
+                  }
+                }}
+                placeholder={t.nav.searchPlaceholder}
+                aria-label={t.nav.searchPlaceholder}
+                data-testid="admin-nav-search"
+                className="w-full h-9 pl-8 pr-8 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 dark:bg-[#222227] dark:border-[#32343d] dark:text-zinc-100 dark:placeholder:text-zinc-500 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {navQuery && (
                 <button
-                  key={item.id}
                   type="button"
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => handleNavClick(item.id)}
-                  className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20 font-bold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-[#222227]'
-                  }`}
+                  onClick={() => setNavQuery('')}
+                  aria-label={t.nav.searchClearAria}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 dark:text-zinc-500 dark:hover:text-zinc-200 dark:hover:bg-[#2c2d35] cursor-pointer"
                 >
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-black' : 'text-slate-500 dark:text-zinc-400'}`} />
-                  <span className="truncate whitespace-nowrap">{item.label}</span>
-                  {isActive && <ChevronRight className="w-3.5 h-3.5 ml-auto text-black shrink-0" />}
+                  <X className="w-3.5 h-3.5" />
                 </button>
+              )}
+            </div>
+          </div>
+
+          {/* Navigation Groups */}
+          <nav aria-label="Admin bo'limlari" className="flex flex-col gap-1" data-testid="admin-nav">
+            {visibleGroups.length === 0 && (
+              <p className="px-2.5 py-3 text-[11px] text-slate-500 dark:text-zinc-500 text-center">{t.nav.searchEmpty}</p>
+            )}
+            {visibleGroups.map(group => {
+              const containsActive = group.id === activeGroupId;
+              const isOpen = isSearching || Boolean(openGroups[group.id]);
+              const panelId = `admin-nav-group-${group.id}`;
+              return (
+                <div key={group.id} data-testid="admin-nav-group" data-group={group.id}>
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.id)}
+                    disabled={isSearching}
+                    aria-expanded={isOpen}
+                    aria-controls={panelId}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-800 hover:bg-slate-50 dark:text-zinc-500 dark:hover:text-zinc-200 dark:hover:bg-[#1f1f24] transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent"
+                  >
+                    <span className="truncate min-w-0 flex-1 text-left">{group.label}</span>
+                    {!isOpen && containsActive && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />}
+                    {!isOpen && (
+                      <span className="text-[10px] font-semibold text-slate-400 dark:text-zinc-600 tabular-nums shrink-0">{group.items.length}</span>
+                    )}
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${isOpen ? '' : '-rotate-90'}`}
+                    />
+                  </button>
+                  <div
+                    id={panelId}
+                    className={`grid transition-[grid-template-rows] duration-200 ease-out ${isOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="flex flex-col gap-0.5 pt-0.5 pb-1.5">
+                        {group.items.map(item => {
+                          const Icon = item.icon;
+                          const isActive = activeTab === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              tabIndex={isOpen ? 0 : -1}
+                              aria-current={isActive ? 'page' : undefined}
+                              onClick={() => handleNavClick(item.id)}
+                              className={`w-full min-h-[40px] lg:min-h-[36px] flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                                isActive
+                                  ? 'bg-amber-500 text-black shadow-md shadow-amber-500/20 font-bold'
+                                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-[#222227]'
+                              }`}
+                            >
+                              <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-black' : 'text-slate-500 dark:text-zinc-400'}`} />
+                              <span className="truncate whitespace-nowrap min-w-0">{item.label}</span>
+                              {isActive && <ChevronRight className="w-3.5 h-3.5 ml-auto text-black shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               );
             })}
           </nav>
         </div>
 
         {/* Bottom Telegram Status + Store Link + User Card & Logout */}
-        <div className="pt-4 border-t border-slate-200 dark:border-[#2e2f36] flex flex-col gap-2.5 shrink-0">
+        <div className="pt-3 border-t border-slate-200 dark:border-[#2e2f36] flex flex-col gap-2 shrink-0">
           {/* Telegram Bot Connection Status Indicator */}
           <div className="bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
             <button

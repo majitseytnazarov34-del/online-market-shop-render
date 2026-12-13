@@ -191,6 +191,14 @@ export interface TranslationDictionary {
     telegramDisconnected: string;
     telegramCheckError: string;
     telegramRecheckTitle: string;
+    groupMain: string;
+    groupCatalog: string;
+    groupPartners: string;
+    groupSystem: string;
+    groupSettings: string;
+    searchPlaceholder: string;
+    searchClearAria: string;
+    searchEmpty: string;
   };
   dashboard: {
     loadingText: string;
