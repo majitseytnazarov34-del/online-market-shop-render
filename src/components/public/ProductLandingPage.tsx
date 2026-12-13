@@ -992,10 +992,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   );
   const orderFormBlock = (
     <>
-          {/* ORDER FORM SECTION */}
+          {/* ORDER FORM SECTION — dark textured backdrop separates it from the rest of the page */}
+          <section
+            data-testid="order-form-backdrop"
+            className="order-form-backdrop mt-6 -mx-3.5 sm:-mx-5 px-3.5 sm:px-5 py-6 sm:py-8"
+          >
           <div
             ref={formRef}
-            className="mt-6 scroll-mt-20 rounded-3xl bg-slate-50 dark:bg-[#19191F] border-2 border-brand-700/50 dark:border-brand-500/45 p-4 sm:p-6 shadow-md dark:shadow-xl relative"
+            className="scroll-mt-20 rounded-3xl bg-slate-50 dark:bg-[#19191F] border-2 border-brand-700/50 dark:border-brand-500/45 p-4 sm:p-6 shadow-md dark:shadow-xl relative"
           >
             <div className="text-center mb-5">
               <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">{isCatalog ? CATALOG_TEXT.quickOrder : t.public.orderFormTitle}</h3>
@@ -1038,7 +1042,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     value={customerName}
                     onChange={e => setCustomerName(e.target.value)}
                     placeholder={t.public.namePlaceholder}
-                    className="w-full min-h-[44px] bg-white dark:bg-[#18181c] border border-slate-300 dark:border-[#383a44] rounded-xl px-4 py-3 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-400 focus:outline-none focus:border-brand-700 focus:ring-1 focus:ring-brand-700 transition"
+                    className="w-full min-h-[44px] bg-white dark:bg-[#18181c] border border-slate-300 dark:border-[#383a44] rounded-xl px-4 py-3 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-[#d4d4d8] placeholder:opacity-100 focus:outline-none focus:border-brand-700 focus:ring-1 focus:ring-brand-700 transition"
                   />
                 </div>
               )}
@@ -1076,7 +1080,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     onFocus={handlePhoneFocus}
                     onKeyDown={handlePhoneKeyDown}
                     placeholder="+998 90 123 45 67"
-                    className={`w-full min-h-[44px] bg-white dark:bg-[#18181c] border rounded-xl px-4 py-3 text-base sm:text-sm text-slate-900 dark:text-white font-mono tracking-wide placeholder-slate-400 dark:placeholder-zinc-400 focus:outline-none focus:ring-1 transition ${
+                    className={`w-full min-h-[44px] bg-white dark:bg-[#18181c] border rounded-xl px-4 py-3 text-base sm:text-sm font-mono tracking-wide placeholder:text-slate-500 dark:placeholder:text-[#d4d4d8] placeholder:opacity-100 focus:outline-none focus:ring-1 transition ${
+                      phoneNumber.trim() === '+998' ? 'text-slate-500 dark:text-[#d4d4d8]' : 'text-slate-900 dark:text-white'
+                    } ${
                       phoneReady
                         ? 'border-emerald-500/70 focus:border-emerald-500 focus:ring-emerald-500/40'
                         : 'border-slate-300 dark:border-[#383a44] focus:border-brand-700 focus:ring-brand-700'
@@ -1285,6 +1291,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               </div>
             </form>
           </div>
+          </section>
     </>
   );
   const footerBlock = (
