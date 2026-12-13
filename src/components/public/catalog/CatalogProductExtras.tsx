@@ -5,6 +5,7 @@
 import React, { Suspense, lazy } from 'react';
 import { ArrowUpRight, ChevronDown, Clock3, CreditCard, Headset, RotateCcw, Send, Truck } from 'lucide-react';
 import { CATALOG_TEXT } from '../../catalog/catalogText.ts';
+import { renderRichText } from '../../../lib/richText.tsx';
 import { handleSpaLinkClick } from '../../../lib/siteLinks.ts';
 
 const CatalogRecommendations = lazy(() => import('../CatalogRecommendations.tsx'));
@@ -125,7 +126,7 @@ const CatalogProductExtras: React.FC<CatalogProductExtrasProps> = ({
           <div className="rounded-2xl bg-white dark:bg-[#17171C] border border-slate-200 dark:border-white/[0.08] p-4 sm:p-6">
             <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white mb-2 break-words">{title}</p>
             <p className="text-sm sm:text-[15px] leading-relaxed text-slate-700 dark:text-zinc-300 whitespace-pre-line break-words">
-              {description}
+              {renderRichText(description, 'font-bold text-slate-900 dark:text-white')}
             </p>
           </div>
         </section>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
+import { stripRichText } from '../../../lib/richText.tsx';
 import {
   Package,
   Plus,
@@ -715,7 +716,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               </div>
                             ) : (
                               <div className="text-[11px] text-slate-500 dark:text-zinc-400 line-clamp-1 max-w-[240px]">
-                                {p.description}
+                                {stripRichText(p.description)}
                               </div>
                             )}
                             {renderCatalogMetaBadges(p)}
@@ -859,7 +860,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         </div>
 
                         {p.description && (
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">{p.description}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">{stripRichText(p.description)}</p>
                         )}
                         {renderCatalogMetaBadges(p)}
                       </div>
@@ -918,7 +919,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           {p.description && (
                             <>
                               <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">·</span>
-                              <span className="line-clamp-1 max-w-[380px]">{p.description}</span>
+                              <span className="line-clamp-1 max-w-[380px]">{stripRichText(p.description)}</span>
                             </>
                           )}
                         </div>

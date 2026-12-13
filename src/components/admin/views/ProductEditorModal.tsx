@@ -48,6 +48,19 @@ import {
 } from '../../../lib/productCatalog.ts';
 import { promoUrl, catalogProductUrl } from '../../../lib/siteLinks.ts';
 import { normalizeProductType } from '../../../lib/productType.ts';
+import {
+  TIMER_ACCENTS,
+  TIMER_MODES,
+  TIMER_STYLES,
+  DEFAULT_TIMER_ACCENT,
+  DEFAULT_TIMER_MODE,
+  DEFAULT_TIMER_STYLE,
+  normalizeTimerAccent,
+  normalizeTimerMode,
+  normalizeTimerStyle,
+} from '../../../lib/timerStyles.ts';
+import { applyRichTextStyle, renderRichText } from '../../../lib/richText.tsx';
+import { CountdownTimer } from '../../public/CountdownTimer.tsx';
 import type { ProductType } from '../../../types/index.ts';
 
 interface ProductEditorModalProps {
@@ -138,6 +151,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [countdownExpiry, setCountdownExpiry] = useState('');
   const [timerEnabled, setTimerEnabled] = useState(true);
   const [evergreenTimerEnabled, setEvergreenTimerEnabled] = useState(false);
+  const [timerStyle, setTimerStyle] = useState<string>(DEFAULT_TIMER_STYLE);
+  const [timerMode, setTimerMode] = useState<string>(DEFAULT_TIMER_MODE);
+  const [timerAccent, setTimerAccent] = useState<string>(DEFAULT_TIMER_ACCENT);
+  const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const [expiredMessage, setExpiredMessage] = useState('Ushbu aksiya muddati tugadi!');
   const [promoBadge, setPromoBadge] = useState('50% CHEGIRMA — AKSIYA');
   const [discountBadgeText, setDiscountBadgeText] = useState('');
@@ -251,6 +268,9 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setCountdownExpiry(toLocalDateTimeInput(product.countdownExpiry));
       setTimerEnabled(product.timerEnabled ?? true);
       setEvergreenTimerEnabled(Boolean(product.evergreenTimerEnabled));
+      setTimerStyle(normalizeTimerStyle(product.timerStyle));
+      setTimerMode(normalizeTimerMode(product.timerMode));
+      setTimerAccent(normalizeTimerAccent(product.timerAccent));
       setExpiredMessage(product.expiredMessage ?? 'Ushbu aksiya muddati tugadi!');
       setPromoBadge(product.promoBadge ?? '');
       setDiscountBadgeText(product.discountBadgeText ?? '');
@@ -316,6 +336,9 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setCountdownExpiry(toLocalDateTimeInput(defaultExpiry));
       setTimerEnabled(true);
       setEvergreenTimerEnabled(false);
+      setTimerStyle(DEFAULT_TIMER_STYLE);
+      setTimerMode(DEFAULT_TIMER_MODE);
+      setTimerAccent(DEFAULT_TIMER_ACCENT);
       setExpiredMessage('Ushbu aksiya muddati tugadi!');
       setPromoBadge('50% CHEGIRMA — AKSIYA');
       setDiscountBadgeText('');
@@ -387,6 +410,9 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         countdownExpiry,
         timerEnabled,
         evergreenTimerEnabled,
+        timerStyle,
+        timerMode,
+        timerAccent,
         expiredMessage,
         promoBadge,
         discountBadgeText,
@@ -428,6 +454,9 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       countdownExpiry,
       timerEnabled,
       evergreenTimerEnabled,
+      timerStyle,
+      timerMode,
+      timerAccent,
       expiredMessage,
       promoBadge,
       discountBadgeText,
@@ -892,6 +921,9 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         countdownExpiry: countdownExpiry ? new Date(countdownExpiry).toISOString() : null,
         timerEnabled,
         evergreenTimerEnabled,
+        timerStyle,
+        timerMode,
+        timerAccent,
         expiredMessage,
         promoBadge,
         discountBadgeText: discountBadgeText.trim(),
@@ -1130,13 +1162,50 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                   <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
                     {t.productEditor.descriptionLabel}
                   </label>
+                  {/* Bold / regular formatting: wraps the selected text in **…** (rendered bold on the landing) */}
+                  <div className="flex items-center gap-1.5 mb-1.5" role="toolbar" aria-label={t.productEditor.descriptionLabel}>
+                    {(['bold', 'regular'] as const).map(kind => (
+                      <button
+                        key={kind}
+                        type="button"
+                        data-testid={`desc-${kind}-btn`}
+                        onMouseDown={e => e.preventDefault()}
+                        onClick={() => {
+                          const el = descriptionRef.current;
+                          if (!el) return;
+                          const res = applyRichTextStyle(description, el.selectionStart ?? 0, el.selectionEnd ?? 0, kind);
+                          setDescription(res.value);
+                          requestAnimationFrame(() => {
+                            el.focus();
+                            el.setSelectionRange(res.start, res.end);
+                          });
+                        }}
+                        className={`px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#32343d] bg-white dark:bg-[#141417] text-xs text-slate-800 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-[#222227] cursor-pointer ${
+                          kind === 'bold' ? 'font-black' : 'font-normal'
+                        }`}
+                      >
+                        {kind === 'bold' ? `B · ${t.productEditor.descBoldBtn}` : `A · ${t.productEditor.descRegularBtn}`}
+                      </button>
+                    ))}
+                  </div>
                   <textarea
-                    rows={4}
+                    ref={descriptionRef}
+                    rows={6}
                     value={description}
                     onChange={e => setDescription(e.target.value)}
                     placeholder={t.productEditor.descriptionPlaceholder}
+                    data-testid="product-description-input"
                     className="w-full bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500"
                   />
+                  <p className="text-[10px] text-slate-500 dark:text-zinc-500 mt-1 leading-snug">{t.productEditor.descFormatHint}</p>
+                  {description.includes('**') && (
+                    <div className="mt-2 p-3 rounded-xl bg-white dark:bg-[#18181c] border border-slate-200 dark:border-[#32343d]">
+                      <div className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400 mb-1">{t.productEditor.descPreviewLabel}</div>
+                      <p data-testid="desc-format-preview" className="text-sm leading-relaxed whitespace-pre-line break-words text-slate-700 dark:text-zinc-200 font-normal">
+                        {renderRichText(description, 'font-bold text-slate-900 dark:text-white')}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {isAdminAuthenticated && (
@@ -1670,6 +1739,65 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                         }`}
                       />
                     </button>
+                  </div>
+
+                  {/* Timer look: type (11 styles), shown units (mode) and colour, with a live preview */}
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-[#18181c] border border-slate-200 dark:border-[#32343d] space-y-3" data-testid="timer-look-panel">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">{t.productEditor.timerLookTitle}</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="sm:col-span-2">
+                        <label htmlFor="timer-style-select" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                          {t.productEditor.timerStyleLabel}
+                        </label>
+                        <select id="timer-style-select" data-testid="timer-style-select" value={timerStyle} onChange={e => setTimerStyle(e.target.value)} className="w-full bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer">
+                          {TIMER_STYLES.map(id => (
+                            <option key={id} value={id}>
+                              {t.productEditor.timerStyleNames[id] ?? id}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="timer-mode-select" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                          {t.productEditor.timerModeLabel}
+                        </label>
+                        <select id="timer-mode-select" data-testid="timer-mode-select" value={timerMode} onChange={e => setTimerMode(e.target.value)} className="w-full bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer">
+                          {TIMER_MODES.map(id => (
+                            <option key={id} value={id}>
+                              {t.productEditor.timerModeNames[id] ?? id}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="timer-accent-select" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                          {t.productEditor.timerAccentLabel}
+                        </label>
+                        <select id="timer-accent-select" data-testid="timer-accent-select" value={timerAccent} onChange={e => setTimerAccent(e.target.value)} className="w-full bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer">
+                          {TIMER_ACCENTS.map(id => (
+                            <option key={id} value={id}>
+                              {t.productEditor.timerAccentNames[id] ?? id}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400 mb-1">{t.productEditor.timerPreviewLabel}</div>
+                      <div className="max-w-[420px]" data-testid="timer-look-preview">
+                        <CountdownTimer
+                          expiryDate={null}
+                          enabled
+                          evergreenEnabled
+                          expiredMessage=""
+                          productKey="editor-preview"
+                          useContextLanguage
+                          timerStyle={timerStyle}
+                          timerMode={timerMode}
+                          timerAccent={timerAccent}
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

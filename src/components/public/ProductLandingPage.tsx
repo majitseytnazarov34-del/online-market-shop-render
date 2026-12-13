@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { OwnerStreamCta, Product } from '../../types/index.ts';
 import { CountdownTimer } from './CountdownTimer.tsx';
+import { renderRichText } from '../../lib/richText.tsx';
 import { OrderModalSuccess } from './OrderModalSuccess.tsx';
 import { OrderOtpModal } from './OrderOtpModal.tsx';
 import {
@@ -950,6 +951,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             productKey={product.slug || product.id}
             useContextLanguage={Boolean(previewMode)}
             translations={kaaTranslations}
+            timerStyle={product.timerStyle}
+            timerMode={product.timerMode}
+            timerAccent={product.timerAccent}
           />
     </>
   );
@@ -961,11 +965,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               <Sparkles className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400 shrink-0" />
               <span>{t.public.productDetailsHeading}</span>
             </h2>
-            <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white mb-1.5 break-words">
-              {(product.title || '').trim() || t.productEditor.namePlaceholder}
-            </p>
-            <p className="text-slate-700 dark:text-[#E5E7EB] text-sm leading-relaxed whitespace-pre-line font-normal break-words">
-              {(product.description || '').trim() || t.productEditor.previewDescFallback}
+            {/* The product title now sits above the media (h1); this block shows only the description,
+                with the editor's **bold** / regular parts preserved. */}
+            <p data-testid="product-description" className="text-slate-700 dark:text-[#E5E7EB] text-sm leading-relaxed whitespace-pre-line font-normal break-words">
+              {renderRichText((product.description || '').trim() || t.productEditor.previewDescFallback, 'font-bold text-slate-900 dark:text-white')}
             </p>
           </div>
     </>
@@ -1526,7 +1529,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
         {/* Product Visual Presentation (hero image starts right under the sticky header) */}
         <div className="px-3.5 sm:px-5 pb-3.5 sm:pb-5 pt-0 sm:pt-5">
-          <h1 className="sr-only">{product.title || t.productEditor.namePlaceholder}</h1>
+          <h1
+            data-testid="landing-product-title"
+            className="pt-4 sm:pt-0 pb-3 sm:pb-4 text-[22px] sm:text-[28px] font-black leading-[1.15] tracking-tight text-slate-900 dark:text-white break-words"
+          >
+            {(product.title || '').trim() || t.productEditor.namePlaceholder}
+          </h1>
 
           {galleryBlock}
           {priceBlock}

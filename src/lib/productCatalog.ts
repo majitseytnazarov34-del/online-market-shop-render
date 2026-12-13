@@ -654,7 +654,7 @@ export function buildOfferPromoPostText(params: {
   link: string;
   description?: string;
 }): string {
-  const shortDesc = (params.description || '')
+  const shortDesc = (params.description || '').replace(/\*\*([\s\S]+?)\*\*/g, '$1')
     .trim()
     .split('\n')[0]
     .slice(0, 180);
@@ -963,6 +963,9 @@ export interface ProductEditorPreviewInput {
   countdownExpiry: string;
   timerEnabled: boolean;
   evergreenTimerEnabled: boolean;
+  timerStyle?: string;
+  timerMode?: string;
+  timerAccent?: string;
   expiredMessage: string;
   promoBadge: string;
   discountBadgeText?: string;
@@ -1052,6 +1055,9 @@ export function buildPreviewProductFromEditorState(input: ProductEditorPreviewIn
     countdownExpiry: isoCountdownExpiry,
     timerEnabled: Boolean(input.timerEnabled),
     evergreenTimerEnabled: Boolean(input.evergreenTimerEnabled),
+    timerStyle: input.timerStyle,
+    timerMode: input.timerMode,
+    timerAccent: input.timerAccent,
     expiredMessage: input.expiredMessage || '',
     promoBadge: input.promoBadge || '',
     discountBadgeText: normalizeDiscountBadgeText(input.discountBadgeText),
@@ -1071,7 +1077,7 @@ export function buildPreviewProductFromEditorState(input: ProductEditorPreviewIn
     trustBadges: JSON.stringify(trustBadgesArray),
     footerText: input.footerText || '',
     seoTitle: (input.seoTitle || '').trim() || (input.title || '').trim(),
-    seoDescription: (input.seoDescription || '').trim() || (input.description || '').slice(0, 160),
+    seoDescription: (input.seoDescription || '').trim() || (input.description || '').replace(/\*\*([\s\S]+?)\*\*/g, '$1').slice(0, 160),
     isPublished: Boolean(input.isPublished),
     variants: Array.isArray(input.variants) ? input.variants : [],
     regionFieldMode: normalizeRegionFieldMode(input.regionFieldMode),

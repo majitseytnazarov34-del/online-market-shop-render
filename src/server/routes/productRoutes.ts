@@ -7,6 +7,7 @@ import { db } from '../../db/index.ts';
 import { products, productCreatives, sessions, vendors, leads } from '../../db/schema.ts';
 import { eq, desc, and, gt, sql } from 'drizzle-orm';
 import { normalizeProductType } from '../../lib/productType.ts';
+import { normalizeTimerStyle, normalizeTimerMode, normalizeTimerAccent } from '../../lib/timerStyles.ts';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import {
@@ -596,6 +597,9 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       countdownExpiry: body.countdownExpiry ? new Date(body.countdownExpiry) : (body.timerEnabled === false ? null : new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)),
       timerEnabled: body.timerEnabled !== false,
       evergreenTimerEnabled: Boolean(body.evergreenTimerEnabled),
+      timerStyle: normalizeTimerStyle(body.timerStyle),
+      timerMode: normalizeTimerMode(body.timerMode),
+      timerAccent: normalizeTimerAccent(body.timerAccent),
       expiredMessage: body.expiredMessage !== undefined ? body.expiredMessage : 'Ushbu taklif muddati tugadi!',
       promoBadge: body.promoBadge !== undefined ? body.promoBadge : '50% CHEGIRMA',
       discountBadgeText: normalizeDiscountBadgeText(body.discountBadgeText),
@@ -635,7 +639,7 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       trustBadges: JSON.stringify(normalizeProductTrustBadges(body.trustBadges)),
       footerText: body.footerText !== undefined ? body.footerText : 'Online Market Shop © 2026. Barcha huquqlar himoyalangan.',
       seoTitle: body.seoTitle || body.title.trim(),
-      seoDescription: body.seoDescription || body.description?.slice(0, 160) || '',
+      seoDescription: body.seoDescription || String(body.description || '').replace(/\*\*([\s\S]+?)\*\*/g, '$1').slice(0, 160) || '',
       isPublished: isPublishedFlag,
     }).returning();
 
@@ -846,6 +850,9 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
         : existingRows[0].countdownExpiry,
       timerEnabled: body.timerEnabled !== undefined ? Boolean(body.timerEnabled) : existingRows[0].timerEnabled,
       evergreenTimerEnabled: body.evergreenTimerEnabled !== undefined ? Boolean(body.evergreenTimerEnabled) : existingRows[0].evergreenTimerEnabled,
+      timerStyle: body.timerStyle !== undefined ? normalizeTimerStyle(body.timerStyle) : existingRows[0].timerStyle,
+      timerMode: body.timerMode !== undefined ? normalizeTimerMode(body.timerMode) : existingRows[0].timerMode,
+      timerAccent: body.timerAccent !== undefined ? normalizeTimerAccent(body.timerAccent) : existingRows[0].timerAccent,
       expiredMessage: body.expiredMessage !== undefined ? body.expiredMessage : existingRows[0].expiredMessage,
       promoBadge: body.promoBadge !== undefined ? body.promoBadge : existingRows[0].promoBadge,
       discountBadgeText:

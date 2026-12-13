@@ -97,7 +97,10 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS require_phone_otp boolean NOT NULL DEFAULT false,
         ADD COLUMN IF NOT EXISTS otp_channel text NOT NULL DEFAULT 'sms',
         ADD COLUMN IF NOT EXISTS unavailable_sizes text NOT NULL DEFAULT '[]',
-        ADD COLUMN IF NOT EXISTS size_options text NOT NULL DEFAULT '[]';
+        ADD COLUMN IF NOT EXISTS size_options text NOT NULL DEFAULT '[]',
+        ADD COLUMN IF NOT EXISTS timer_style text NOT NULL DEFAULT 'promo-arrow',
+        ADD COLUMN IF NOT EXISTS timer_mode text NOT NULL DEFAULT 'dhms',
+        ADD COLUMN IF NOT EXISTS timer_accent text NOT NULL DEFAULT 'brand';
     `);
     await pool.query(`
       ALTER TABLE leads

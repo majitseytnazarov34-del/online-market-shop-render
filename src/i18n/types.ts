@@ -464,6 +464,18 @@ export interface TranslationDictionary {
     evergreenTimerLabel: string;
     evergreenTimerDesc: string;
     evergreenActiveOverrideNote: string;
+    timerLookTitle: string;
+    timerStyleLabel: string;
+    timerModeLabel: string;
+    timerAccentLabel: string;
+    timerPreviewLabel: string;
+    timerStyleNames: Record<string, string>;
+    timerModeNames: Record<string, string>;
+    timerAccentNames: Record<string, string>;
+    descBoldBtn: string;
+    descRegularBtn: string;
+    descFormatHint: string;
+    descPreviewLabel: string;
     secCpaTitle: string;
     cpaEnabledLabel: string;
     cpaEnabledDesc: string;

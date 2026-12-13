@@ -106,6 +106,10 @@ export const products = pgTable('products', {
   countdownExpiry: timestamp('countdown_expiry'),
   timerEnabled: boolean('timer_enabled').notNull().default(true),
   evergreenTimerEnabled: boolean('evergreen_timer_enabled').notNull().default(false),
+  // Landing countdown look: style id (src/lib/timerStyles.ts), shown units and accent colour
+  timerStyle: text('timer_style').notNull().default('promo-arrow'),
+  timerMode: text('timer_mode').notNull().default('dhms'),
+  timerAccent: text('timer_accent').notNull().default('brand'),
   expiredMessage: text('expired_message').notNull().default("Ushbu taklif muddati tugadi!"),
   promoBadge: text('promo_badge').notNull().default("50% CHEGIRMA"),
   // Optional hand-written discount badge for the ad landing ("-30%", "30", "HIT"). Empty = no badge.

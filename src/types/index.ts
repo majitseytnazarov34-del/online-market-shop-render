@@ -16,6 +16,12 @@ export interface Product {
   countdownExpiry: string | null;
   timerEnabled: boolean;
   evergreenTimerEnabled?: boolean;
+  /** Countdown look on the landing (see src/lib/timerStyles.ts) */
+  timerStyle?: string;
+  /** Which units the countdown shows: dh | dhm | dhms | hms | ms */
+  timerMode?: string;
+  /** Countdown accent: 'brand' (site burgundy) or 'blue' */
+  timerAccent?: string;
   expiredMessage: string;
   promoBadge: string;
   /** Optional manual discount badge on the ad landing (empty = no badge). */

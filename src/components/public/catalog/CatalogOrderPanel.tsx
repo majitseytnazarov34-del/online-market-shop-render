@@ -7,6 +7,7 @@ import { ArrowRight, Ban, CheckCircle, ChevronDown, Loader2, Phone, Truck, User 
 import type { SafeProductVariant } from '../../../lib/productCatalog.ts';
 import { isSizeUnavailable } from '../../../lib/productCatalog.ts';
 import { CATALOG_TEXT } from '../../catalog/catalogText.ts';
+import { renderRichText } from '../../../lib/richText.tsx';
 
 export interface CatalogOrderPanelProps {
   title: string;
@@ -123,7 +124,7 @@ const CatalogOrderPanel: React.FC<CatalogOrderPanelProps> = props => {
             </button>
             {infoOpen && (
               <p className="pt-1 pb-1 text-sm leading-relaxed text-slate-600 dark:text-zinc-300 whitespace-pre-line break-words">
-                {moreInfo}
+                {renderRichText(moreInfo, 'font-bold text-slate-800 dark:text-white')}
               </p>
             )}
           </div>
