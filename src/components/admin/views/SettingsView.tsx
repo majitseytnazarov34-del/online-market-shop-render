@@ -17,6 +17,7 @@ import {
 import { apiRequest } from '../../../lib/api.ts';
 import { ResetDataModal } from './ResetDataModal.tsx';
 import { BrandSettingsCard } from './BrandSettingsCard.tsx';
+import { CatalogDeliverySettingsCard } from './CatalogDeliverySettingsCard.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 
 interface TelegramStatusInfo {
@@ -269,6 +270,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Brand: site name, logo, browser title (site_settings) */}
       <BrandSettingsCard />
+
+      {/* Catalog product page: delivery fee + daily support card (site_settings) */}
+      <CatalogDeliverySettingsCard />
 
       {/* Order Form Settings: global region (viloyat) select toggle */}
       <div className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl p-4 sm:p-6 space-y-3 shadow-xs dark:shadow-xl">

@@ -15,7 +15,12 @@ import {
   normalizeRegionFieldMode,
 } from '../../lib/leadValidation.ts';
 import { normalizeCpaModel, normalizeCpaTargetStatus } from '../../lib/affiliateCommission.ts';
-import { normalizeDiscountBadgeText, normalizeProductTrustBadges, normalizeProductVariants } from '../../lib/productCatalog.ts';
+import {
+  normalizeDiscountBadgeText,
+  normalizeProductTrustBadges,
+  normalizeProductVariants,
+  parseUnavailableSizes,
+} from '../../lib/productCatalog.ts';
 import { saveUploadedFile } from '../storage.ts';
 import {
   isValidStreamCode,
@@ -576,6 +581,11 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       expiredMessage: body.expiredMessage !== undefined ? body.expiredMessage : 'Ushbu taklif muddati tugadi!',
       promoBadge: body.promoBadge !== undefined ? body.promoBadge : '50% CHEGIRMA',
       discountBadgeText: normalizeDiscountBadgeText(body.discountBadgeText),
+      unavailableSizes: JSON.stringify(
+        parseUnavailableSizes(body.unavailableSizes).filter(s =>
+          normalizedSizes.some(size => size.toLowerCase() === s.toLowerCase())
+        )
+      ),
       orderButtonText: body.orderButtonText || '🛒 BUYURTMA BERISH',
       subButtonText: body.subButtonText !== undefined ? body.subButtonText : '💰To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz',
       nameFieldRequired: body.nameFieldRequired !== false,
@@ -828,6 +838,14 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
         body.discountBadgeText !== undefined
           ? normalizeDiscountBadgeText(body.discountBadgeText)
           : existingRows[0].discountBadgeText,
+      unavailableSizes:
+        body.unavailableSizes !== undefined
+          ? JSON.stringify(
+              parseUnavailableSizes(body.unavailableSizes).filter(s =>
+                parseProductSizes(nextSizes).some(size => size.toLowerCase() === s.toLowerCase())
+              )
+            )
+          : existingRows[0].unavailableSizes,
       orderButtonText: body.orderButtonText !== undefined ? body.orderButtonText : existingRows[0].orderButtonText,
       subButtonText: body.subButtonText !== undefined ? body.subButtonText : existingRows[0].subButtonText,
       nameFieldRequired: body.nameFieldRequired !== undefined ? Boolean(body.nameFieldRequired) : existingRows[0].nameFieldRequired,

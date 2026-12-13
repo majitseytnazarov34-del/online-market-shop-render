@@ -426,6 +426,50 @@ export interface SafeProductVariant {
   sku?: string;
   originalPrice: number;
   discountPrice: number;
+  /** false = sold out (cannot be ordered) */
+  available: boolean;
+  /** Stock count, or null when not tracked */
+  stock: number | null;
+}
+
+function parseVariantAvailability(rec: Record<string, unknown>): { available: boolean; stock: number | null } {
+  const rawStock = rec.stock ?? rec.stockCount ?? rec.stock_count;
+  const stockNum = rawStock === null || rawStock === undefined || rawStock === '' ? NaN : Number(rawStock);
+  const stock = Number.isFinite(stockNum) ? Math.max(0, Math.min(1_000_000, Math.round(stockNum))) : null;
+  const flag = rec.available ?? rec.isAvailable ?? rec.is_available;
+  const flaggedOff = flag === false || flag === 'false' || flag === 0;
+  return { available: !flaggedOff && stock !== 0, stock };
+}
+
+/** Parses a JSON array (or comma list) of sold-out size labels. */
+export function parseUnavailableSizes(raw: unknown): string[] {
+  let list: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      list = JSON.parse(trimmed);
+    } catch {
+      list = trimmed.split(',');
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  const out: string[] = [];
+  for (const item of list) {
+    const label = typeof item === 'string' ? item.trim().slice(0, 120) : '';
+    if (label && !out.some(x => x.toLowerCase() === label.toLowerCase())) out.push(label);
+  }
+  return out.slice(0, 100);
+}
+
+export function isSizeUnavailable(size: string, unavailable: string[]): boolean {
+  const key = size.trim().toLowerCase();
+  return unavailable.some(s => s.toLowerCase() === key);
+}
+
+/** First variant the buyer can order (catalog page default selection). */
+export function firstAvailableVariant(variants: SafeProductVariant[]): SafeProductVariant | null {
+  return variants.find(v => v.available) ?? null;
 }
 
 export interface SafeProductCreative {
@@ -461,14 +505,20 @@ export function normalizeProductVariants(
       const rec = item as Record<string, unknown>;
       const label = typeof rec.label === 'string' ? rec.label.trim() : '';
       if (!label) continue;
-      const orig = Math.max(0, Math.round(Number(rec.originalPrice ?? fallback?.originalPrice ?? 0) || 0));
-      const disc = Math.max(0, Math.round(Number(rec.discountPrice ?? fallback?.discountPrice ?? orig) || 0));
+      // Empty / 0 price = use the product's base price
+      const rawOrig = Math.max(0, Math.round(Number(rec.originalPrice) || 0));
+      const rawDisc = Math.max(0, Math.round(Number(rec.discountPrice) || 0));
+      const baseOrig = Math.max(0, Math.round(Number(fallback?.originalPrice) || 0));
+      const baseDisc = Math.max(0, Math.round(Number(fallback?.discountPrice) || 0));
+      const disc = rawDisc > 0 ? rawDisc : baseDisc > 0 ? baseDisc : rawOrig;
+      const orig = rawOrig > 0 ? rawOrig : rawDisc > 0 ? rawDisc : baseOrig;
       const sku = typeof rec.sku === 'string' ? rec.sku.trim().slice(0, 64) : '';
       out.push({
         label: label.slice(0, 120),
         sku: sku || undefined,
         originalPrice: orig > 0 ? orig : disc,
         discountPrice: disc,
+        ...parseVariantAvailability(rec),
       });
     }
   }
@@ -492,6 +542,8 @@ export function normalizeProductVariants(
           label: label.slice(0, 120),
           originalPrice: orig > 0 ? orig : disc,
           discountPrice: disc,
+          available: true,
+          stock: null,
         });
       }
     }
@@ -501,14 +553,14 @@ export function normalizeProductVariants(
 }
 
 export function formatOfferPriceRange(
-  variants: SafeProductVariant[],
+  variants: Array<{ discountPrice: number; available?: boolean }>,
   baseDiscountPrice: number,
   currency = "so'm",
   locale = 'uz-UZ'
 ): string {
   const prices =
     variants.length > 0
-      ? variants.map(v => v.discountPrice).filter(p => Number.isFinite(p) && p > 0)
+      ? variants.filter(v => v.available !== false).map(v => v.discountPrice).filter(p => Number.isFinite(p) && p > 0)
       : [baseDiscountPrice];
   if (prices.length === 0) return `${baseDiscountPrice.toLocaleString(locale)} ${currency}`;
   const min = Math.min(...prices);

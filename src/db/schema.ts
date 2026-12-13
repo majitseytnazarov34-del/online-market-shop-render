@@ -154,6 +154,8 @@ export const products = pgTable('products', {
   requirePhoneOtp: boolean('require_phone_otp').notNull().default(false),
   /** 'none' | 'sms' | 'telegram' | 'hybrid' (only used when requirePhoneOtp is true). */
   otpChannel: text('otp_channel').notNull().default('sms'),
+  // JSON array of size labels that are sold out (shown greyed out / disabled on the catalog page)
+  unavailableSizes: text('unavailable_sizes').notNull().default('[]'),
   deactivatedAt: timestamp('deactivated_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -192,6 +194,9 @@ export const leads = pgTable('leads', {
   totalAmount: doublePrecision('total_amount').notNull().default(0),
   region: text('region'),
   /** true when the buyer confirmed the order with a 4-digit code (products with requirePhoneOtp). */
+  selectedVariant: text('selected_variant'), // catalog: chosen variant label
+  leadSource: text('lead_source').notNull().default(''), // 'organic_catalog' | '' (promo / ads / streams)
+  deliveryFee: integer('delivery_fee').notNull().default(0), // catalog delivery fee shown to the buyer
   phoneVerified: boolean('phone_verified').notNull().default(false),
   status: text('status').notNull().default('Yangi'), // Yangi, Bog‘lanildi, Tasdiqlandi, Yetkazishga berildi, Yakunlandi, Bekor qilindi
   utmSource: text('utm_source'),
@@ -307,6 +312,14 @@ export const trackingEvents = pgTable('tracking_events', {
   source: text('source').notNull(), // BROWSER, CAPI
   fbclid: text('fbclid'),
   utmCampaign: text('utm_campaign'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 10b. Organic catalog product page views (deduplicated per visitor / product / 30 min)
+export const catalogProductViews = pgTable('catalog_product_views', {
+  id: serial('id').primaryKey(),
+  productId: integer('product_id').notNull(),
+  visitorKey: text('visitor_key').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

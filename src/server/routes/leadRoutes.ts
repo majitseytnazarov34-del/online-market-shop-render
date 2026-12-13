@@ -10,6 +10,7 @@ import { NotificationService } from '../telegramService.ts';
 import { getSiteSettings } from '../siteSettings.ts';
 import { consumeOtpToken, requestOtp, verifyOtp } from '../otpService.ts';
 import { uz as uzTexts } from '../../i18n/translations/uz.ts';
+import { isSizeUnavailable, normalizeProductVariants, parseUnavailableSizes } from '../../lib/productCatalog.ts';
 import {
   checkCustomerPhone,
   fillOperatorCodes,
@@ -243,6 +244,8 @@ router.post('/submit', async (req, res) => {
       productId,
       productSubdomain,
       selectedSize,
+      selectedVariant,
+      leadSource,
       quantity,
       region,
       utmSource,
@@ -510,6 +513,9 @@ router.post('/submit', async (req, res) => {
           return res.status(400).json({ error: 'Tanlangan o‘lcham mavjud emas.' });
         }
         finalSelectedSize = matchedSize;
+        if (isSizeUnavailable(matchedSize, parseUnavailableSizes(productRow.unavailableSizes))) {
+          return res.status(400).json({ error: 'Tanlangan o‘lcham tugagan. Iltimos, boshqa o‘lchamni tanlang.', code: 'OUT_OF_STOCK' });
+        }
       }
     }
 
@@ -519,7 +525,27 @@ router.post('/submit', async (req, res) => {
     // sent as `quantity` (1 when the selector is hidden), so it is always honoured here, clamped to 1..max.
     const finalQuantity = normalizeOrderQuantity(quantity, maxAllowedQty);
 
-    const totalAmount = Number(productRow.discountPrice) * finalQuantity;
+    // Variants ("Turlar"): each may have its own price and may be sold out. The landing pages that do not
+    // show variants send nothing here and keep the product's base price, exactly as before.
+    const productVariants = normalizeProductVariants(productRow.variantsJson, {
+      originalPrice: productRow.originalPrice,
+      discountPrice: productRow.discountPrice,
+    });
+    const incomingVariant = typeof selectedVariant === 'string' ? selectedVariant.trim() : '';
+    let matchedVariant: (typeof productVariants)[number] | null = null;
+    if (incomingVariant) {
+      matchedVariant = productVariants.find(v => v.label.toLowerCase() === incomingVariant.toLowerCase()) ?? null;
+      if (!matchedVariant) {
+        return res.status(400).json({ error: 'Tanlangan tur mavjud emas. Sahifani yangilab qayta tanlang.' });
+      }
+      if (!matchedVariant.available) {
+        return res.status(400).json({ error: 'Tanlangan tur tugagan. Iltimos, boshqasini tanlang.', code: 'OUT_OF_STOCK' });
+      }
+    }
+    const unitPrice = matchedVariant ? matchedVariant.discountPrice : Number(productRow.discountPrice);
+    const unitOriginalPrice = matchedVariant ? matchedVariant.originalPrice : Number(productRow.originalPrice);
+
+    const totalAmount = unitPrice * finalQuantity;
     // Region select may be hidden for this product (or globally): then never store a region
     const regionFieldVisible = resolveRegionFieldVisibility(
       productRow.regionFieldMode,
@@ -564,6 +590,11 @@ router.post('/submit', async (req, res) => {
       (effectiveFbclid ? `fb.1.${Date.now()}.${effectiveFbclid}` : undefined);
 
     const sourceType: TrafficSourceType = matchedAffiliate ? 'affiliate' : 'direct';
+    // Organic catalog order: placed on /shop/product/:slug without any partner / stream / ad attribution
+    const isOrganicCatalog =
+      leadSource === 'organic_catalog' && !matchedAffiliate && !matchedStream && !matchedOwnerStream;
+    const finalLeadSource = isOrganicCatalog ? 'organic_catalog' : '';
+    const deliveryFee = isOrganicCatalog ? (await getSiteSettings()).catalogDeliveryFee : 0;
     const initialCommission = computeInitialAffiliateCommission({
       sourceType,
       product: productRow,
@@ -588,9 +619,12 @@ router.post('/submit', async (req, res) => {
       productId: productRow.id,
       productTitleSnapshot: productRow.title,
       productSubdomain: productRow.slug,
-      originalPriceSnapshot: productRow.originalPrice,
-      discountPriceSnapshot: productRow.discountPrice,
+      originalPriceSnapshot: unitOriginalPrice,
+      discountPriceSnapshot: unitPrice,
       selectedSize: finalSelectedSize,
+      selectedVariant: matchedVariant ? matchedVariant.label : null,
+      leadSource: finalLeadSource,
+      deliveryFee,
       quantity: finalQuantity,
       totalAmount,
       region: finalRegion,
@@ -674,10 +708,13 @@ router.post('/submit', async (req, res) => {
       customerName: trimmedName,
       phoneNumber: normalizedPhone,
       productTitle: productRow.title,
-      discountPrice: productRow.discountPrice,
+      discountPrice: unitPrice,
       quantity: finalQuantity,
       totalAmount,
       selectedSize: finalSelectedSize,
+      selectedVariant: matchedVariant ? matchedVariant.label : null,
+      leadSource: finalLeadSource,
+      deliveryFee,
       region: finalRegion,
       phoneVerified,
       currency: productRow.currency,
@@ -733,6 +770,8 @@ router.post('/submit', async (req, res) => {
       quantity: finalQuantity,
       totalAmount,
       selectedSize: finalSelectedSize,
+      selectedVariant: matchedVariant ? matchedVariant.label : null,
+      deliveryFee,
       region: finalRegion,
       sourceType,
       ownerStreamCta,

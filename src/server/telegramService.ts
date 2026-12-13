@@ -21,6 +21,12 @@ export interface NotificationPayload {
   /** Absolute product page URL on the site's current domain (optional) */
   productUrl?: string | null;
   sourceType?: 'direct' | 'affiliate';
+  /** Catalog: chosen variant ("Tur") label; its price is `discountPrice` */
+  selectedVariant?: string | null;
+  /** 'organic_catalog' for organic catalog orders */
+  leadSource?: string | null;
+  /** Catalog delivery fee shown to the buyer (so'm) */
+  deliveryFee?: number | null;
   affiliateCode?: string | null;
   affiliateName?: string | null;
   streamCode?: string | null;
@@ -85,6 +91,8 @@ export function formatNewLeadTelegramMessage(payload: NotificationPayload): stri
       .filter(Boolean)
       .join(' ');
     streamLine = `🎯 <b>Sayt egasi oqimi:</b> ${escapeHtml(label)}\n`;
+  } else if (payload.leadSource === 'organic_catalog') {
+    streamLine = `🌿 <b>Yo‘nalish:</b> Organik katalog (sayt)\n`;
   } else {
     streamLine = `🏪 <b>Yo‘nalish:</b> To‘g‘ridan-to‘g‘ri (O‘z do‘kon)\n`;
   }
@@ -95,6 +103,23 @@ export function formatNewLeadTelegramMessage(payload: NotificationPayload): stri
   const priceFormatted = `${total.toLocaleString('uz-UZ')} ${payload.currency}`;
   const unitLine =
     qty > 1 ? `💵 <b>Narxi:</b> ${escapeHtml(`${Number(payload.discountPrice || 0).toLocaleString('uz-UZ')} ${payload.currency}`)} × ${qty}\n` : '';
+  const variantLine = payload.selectedVariant
+    ? `🎨 <b>Tur / variant:</b> ${escapeHtml(payload.selectedVariant)} — ${escapeHtml(
+        `${Number(payload.discountPrice || 0).toLocaleString('uz-UZ')} ${payload.currency}`
+      )}\n`
+    : '';
+  const deliveryFee = Math.max(0, Math.round(Number(payload.deliveryFee) || 0));
+  const deliveryLines =
+    payload.leadSource === 'organic_catalog'
+      ? `🚚 <b>Yetkazib berish:</b> ${
+          deliveryFee > 0 ? escapeHtml(`${deliveryFee.toLocaleString('uz-UZ')} ${payload.currency}`) : 'Bepul'
+        }\n` +
+        (deliveryFee > 0
+          ? `🧾 <b>Yetkazib berish bilan jami:</b> ${escapeHtml(
+              `${(total + deliveryFee).toLocaleString('uz-UZ')} ${payload.currency}`
+            )}\n`
+          : '')
+      : '';
   const sizeLine = payload.selectedSize ? `📏 <b>O‘lcham:</b> ${escapeHtml(payload.selectedSize)}\n` : '';
   const qtyLine = `🔢 <b>Soni:</b> ${qty} dona\n`;
   const regionLine = payload.region ? `📍 <b>Viloyat:</b> ${escapeHtml(payload.region)}\n` : '';
@@ -102,10 +127,12 @@ export function formatNewLeadTelegramMessage(payload: NotificationPayload): stri
   return (
     `🔔 <b>YANGI BUYURTMA KELDI!</b>\n\n` +
     `🛍️ <b>Mahsulot:</b> ${escapeHtml(payload.productTitle)}\n` +
+    variantLine +
     sizeLine +
     qtyLine +
     unitLine +
     `💰 <b>Jami summa:</b> <b>${escapeHtml(priceFormatted)}</b>\n` +
+    deliveryLines +
     `👤 <b>Mijozning ismi:</b> ${escapeHtml(payload.customerName)}\n` +
     `📞 <b>Telefon raqami:</b> ${escapeHtml(payload.phoneNumber)}\n` +
     (payload.phoneVerified ? `✅ <b>Telefon tasdiqlangan</b> (kod bilan)\n` : '') +

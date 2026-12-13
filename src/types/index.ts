@@ -67,6 +67,8 @@ export interface Product {
   catalogPromoEnabled?: boolean;
   requirePhoneOtp?: boolean;
   otpChannel?: 'none' | 'sms' | 'telegram' | 'hybrid' | string;
+  /** JSON array of sold-out size labels */
+  unavailableSizes?: string;
   /** 'catalog' (storefront only) or 'cpa' (partner offers + target landing only). Missing = 'cpa' */
   productType?: ProductType;
   creatives?: ProductCreative[];
@@ -80,6 +82,10 @@ export interface ProductVariant {
   sku?: string;
   originalPrice: number;
   discountPrice: number;
+  /** false = sold out ("Tugagan"): shown greyed out, cannot be ordered. Missing = available. */
+  available?: boolean;
+  /** Optional stock count (null / missing = not tracked). 0 means sold out. */
+  stock?: number | null;
 }
 
 export interface ProductCreative {
@@ -171,6 +177,9 @@ export interface Lead {
   originalPriceSnapshot: number;
   discountPriceSnapshot: number;
   selectedSize?: string | null;
+  selectedVariant?: string | null;
+  leadSource?: string;
+  deliveryFee?: number;
   quantity?: number;
   totalAmount?: number;
   region?: string | null;

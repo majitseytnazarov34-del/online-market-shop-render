@@ -17,6 +17,12 @@ export interface PublicSiteSettings {
   siteTitle: string;
   /** SEO meta description of the catalog home page */
   siteDescription: string;
+  /** Catalog product page: delivery fee in so'm added to "Yetkazib berish bilan jami" (0 = free) */
+  catalogDeliveryFee: number;
+  /** Catalog product page: support Telegram (https://t.me/... link; empty = hidden) */
+  supportTelegram: string;
+  /** Catalog product page: support working hours text, e.g. "09:00 – 21:00" */
+  supportHours: string;
 }
 
 export const DEFAULT_BRAND_NAME = 'Online Market Shop';
@@ -27,6 +33,9 @@ const DEFAULTS: PublicSiteSettings = {
   logoUrl: '',
   siteTitle: '',
   siteDescription: '',
+  catalogDeliveryFee: 0,
+  supportTelegram: '',
+  supportHours: '09:00 – 21:00',
 };
 
 const KEYS = {
@@ -35,9 +44,36 @@ const KEYS = {
   logoUrl: 'brand_logo_url',
   siteTitle: 'brand_site_title',
   siteDescription: 'brand_site_description',
+  catalogDeliveryFee: 'catalog_delivery_fee',
+  supportTelegram: 'support_telegram',
+  supportHours: 'support_hours',
 } as const;
 
-const LIMITS = { brandName: 60, logoUrl: 1000, siteTitle: 120, siteDescription: 300 } as const;
+const LIMITS = { brandName: 60, logoUrl: 1000, siteTitle: 120, siteDescription: 300, supportHours: 60 } as const;
+export const MAX_DELIVERY_FEE = 1_000_000;
+
+/** Accepts "@username", "username", "t.me/username" or a https://t.me/... link. Empty clears it. */
+export function normalizeSupportTelegram(raw: unknown): string | null {
+  if (typeof raw !== 'string') return raw === undefined || raw === null ? '' : null;
+  const value = raw.trim();
+  if (!value) return '';
+  const handle = value.replace(/^@/, '');
+  if (/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(handle)) return `https://t.me/${handle}`;
+  const withScheme = /^t\.me\//i.test(value) ? `https://${value}` : value;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'https:' || !/^(t\.me|telegram\.me)$/i.test(parsed.hostname)) return null;
+    return parsed.toString().slice(0, 300);
+  } catch {
+    return null;
+  }
+}
+
+function parseDeliveryFee(raw: unknown): number | null {
+  const num = typeof raw === 'string' ? Number(raw.replace(/\s+/g, '')) : Number(raw);
+  if (!Number.isFinite(num) || num < 0 || num > MAX_DELIVERY_FEE) return null;
+  return Math.round(num);
+}
 
 const CACHE_TTL_MS = 30_000;
 let cache: { value: PublicSiteSettings; at: number } | null = null;
@@ -73,6 +109,9 @@ export async function getSiteSettings(): Promise<PublicSiteSettings> {
       logoUrl: (map.get(KEYS.logoUrl) || '').trim(),
       siteTitle: (map.get(KEYS.siteTitle) || '').trim(),
       siteDescription: (map.get(KEYS.siteDescription) || '').trim(),
+      catalogDeliveryFee: parseDeliveryFee(map.get(KEYS.catalogDeliveryFee) ?? '') ?? DEFAULTS.catalogDeliveryFee,
+      supportTelegram: (map.get(KEYS.supportTelegram) || '').trim(),
+      supportHours: map.has(KEYS.supportHours) ? (map.get(KEYS.supportHours) || '').trim() : DEFAULTS.supportHours,
     };
     cache = { value, at: Date.now() };
     return value;
@@ -119,6 +158,20 @@ export async function updateSiteSettings(
   }
   if (patch.siteDescription !== undefined) {
     writes.push([KEYS.siteDescription, cleanText(patch.siteDescription, LIMITS.siteDescription)]);
+  }
+
+  if (patch.catalogDeliveryFee !== undefined) {
+    const fee = parseDeliveryFee(patch.catalogDeliveryFee);
+    if (fee === null) return { error: 'Yetkazib berish narxi 0 dan 1 000 000 so‘mgacha bo‘lishi kerak.' };
+    writes.push([KEYS.catalogDeliveryFee, String(fee)]);
+  }
+  if (patch.supportTelegram !== undefined) {
+    const tg = normalizeSupportTelegram(patch.supportTelegram);
+    if (tg === null) return { error: 'Telegram: @username yoki https://t.me/... ko‘rinishida kiriting.' };
+    writes.push([KEYS.supportTelegram, tg]);
+  }
+  if (patch.supportHours !== undefined) {
+    writes.push([KEYS.supportHours, cleanText(patch.supportHours, LIMITS.supportHours)]);
   }
 
   if (writes.length === 0) return { error: 'Saqlash uchun hech qanday qiymat yuborilmadi.' };

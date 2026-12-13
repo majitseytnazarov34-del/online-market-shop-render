@@ -4,7 +4,21 @@ import { leads, adCampaigns, products } from '../../db/schema.ts';
 import { desc } from 'drizzle-orm';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 
+import { loadOrganicStats, resolveOrganicRange } from '../organicStats.ts';
+
 const router = Router();
+
+// GET /api/analytics/organic?from=YYYY-MM-DD&to=YYYY-MM-DD
+// Organic catalog statistics only (leads.lead_source = 'organic_catalog'); /promo ads and CPA leads are excluded.
+router.get('/organic', requireAuth, requirePermission('leads.view'), async (req: AuthRequest, res) => {
+  try {
+    const range = resolveOrganicRange(req.query.from, req.query.to);
+    res.json(await loadOrganicStats(range));
+  } catch (error) {
+    console.error('Organic stats error:', error);
+    res.status(500).json({ error: 'Organik statistikani yuklashda xatolik.' });
+  }
+});
 
 // GET /api/analytics/overview
 router.get('/overview', requireAuth, async (req: AuthRequest, res) => {

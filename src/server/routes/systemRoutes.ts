@@ -288,7 +288,16 @@ router.get('/site-settings', requireAuth, async (_req: AuthRequest, res) => {
 router.put('/site-settings', requireAuth, requirePermission('settings.edit'), async (req: AuthRequest, res) => {
   try {
     const body = (req.body || {}) as Record<string, unknown>;
-    const allowed = ['orderFormRegionEnabled', 'brandName', 'logoUrl', 'siteTitle', 'siteDescription'] as const;
+    const allowed = [
+      'orderFormRegionEnabled',
+      'brandName',
+      'logoUrl',
+      'siteTitle',
+      'siteDescription',
+      'catalogDeliveryFee',
+      'supportTelegram',
+      'supportHours',
+    ] as const;
     const patch: Record<string, unknown> = {};
     for (const key of allowed) {
       if (body[key] !== undefined) patch[key] = body[key];

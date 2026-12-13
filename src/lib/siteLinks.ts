@@ -74,7 +74,7 @@ export interface ParsedStorefrontPath {
   slug: string | null;
 }
 
-/** Parses /, /shop/product/:slug, /promo/:slug, legacy /p/:slug. */
+/** Parses /, /shop/product/:slug (alias /product/:slug), /promo/:slug, /lp/:slug, legacy /p/:slug. */
 export function parseStorefrontPath(pathname: string): ParsedStorefrontPath {
   const path = pathname.replace(/\/+$/, '') || '/';
   const take = (prefix: string): string | null => {
@@ -86,7 +86,7 @@ export function parseStorefrontPath(pathname: string): ParsedStorefrontPath {
       return raw.trim() || null;
     }
   };
-  const catalogSlug = take('/shop/product/');
+  const catalogSlug = take('/shop/product/') || take('/product/');
   if (catalogSlug) return { view: 'catalog', slug: catalogSlug };
   const promoSlug = take('/promo/');
   if (promoSlug) return { view: 'promo', slug: promoSlug };

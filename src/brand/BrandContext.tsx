@@ -10,6 +10,12 @@ export interface BrandSettings {
   siteTitle: string;
   siteDescription: string;
   orderFormRegionEnabled: boolean;
+  /** Catalog product page delivery fee (so'm, 0 = free) */
+  catalogDeliveryFee: number;
+  /** https://t.me/... support link ('' = hidden) */
+  supportTelegram: string;
+  /** Support working hours text */
+  supportHours: string;
 }
 
 export const DEFAULT_BRAND: BrandSettings = {
@@ -18,6 +24,9 @@ export const DEFAULT_BRAND: BrandSettings = {
   siteTitle: '',
   siteDescription: '',
   orderFormRegionEnabled: true,
+  catalogDeliveryFee: 0,
+  supportTelegram: '',
+  supportHours: '09:00 – 21:00',
 };
 
 interface BrandContextValue extends BrandSettings {
@@ -46,6 +55,11 @@ async function fetchBrand(): Promise<BrandSettings> {
     siteTitle: typeof s.siteTitle === 'string' ? s.siteTitle : '',
     siteDescription: typeof s.siteDescription === 'string' ? s.siteDescription : '',
     orderFormRegionEnabled: s.orderFormRegionEnabled !== false,
+    catalogDeliveryFee:
+      Number.isFinite(Number(s.catalogDeliveryFee)) && Number(s.catalogDeliveryFee) > 0 ? Math.round(Number(s.catalogDeliveryFee)) : 0,
+    supportTelegram:
+      typeof s.supportTelegram === 'string' && /^https:\/\/(t\.me|telegram\.me)\//i.test(s.supportTelegram) ? s.supportTelegram : '',
+    supportHours: typeof s.supportHours === 'string' ? s.supportHours : DEFAULT_BRAND.supportHours,
   };
 }
 

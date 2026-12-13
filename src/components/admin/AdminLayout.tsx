@@ -22,6 +22,7 @@ import {
   Link2,
   LayoutGrid,
   Network,
+  Leaf,
 } from 'lucide-react';
 import { AdminUser } from '../../types/index.ts';
 import { apiRequest } from '../../lib/api.ts';
@@ -38,6 +39,8 @@ import { MetaIntegrationView } from './views/MetaIntegrationView.tsx';
 import { SettingsView } from './views/SettingsView.tsx';
 import { AuditLogsView } from './views/AuditLogsView.tsx';
 import { CpaNetworksView } from './views/CpaNetworksView.tsx';
+import { OrganicStatsView } from './views/OrganicStatsView.tsx';
+import { getOrganicTexts } from '../../i18n/organicTexts.ts';
 import { canManageCpaNetworksClient, getCpaNetworksTexts } from '../../i18n/cpaNetworksTexts.ts';
 import { useLanguage } from '../../i18n/LanguageContext.tsx';
 import { useBrand } from '../../brand/BrandContext.tsx';
@@ -65,6 +68,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
   // External CPA networks: site owner only (SUPER_ADMIN or the cpa_networks.manage permission)
   const canManageCpaNetworks = canManageCpaNetworksClient(user);
   const cpaTx = getCpaNetworksTexts(language);
+  const organicTx = getOrganicTexts(language);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [telegramStatus, setTelegramStatus] = useState<TelegramStatus | null>(null);
@@ -104,6 +108,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
     ...(canManageCpaNetworks ? [{ id: 'cpa-networks', label: cpaTx.navTitle, icon: Network }] : []),
     { id: 'campaigns', label: t.nav.campaigns, icon: Megaphone },
     { id: 'analytics', label: t.nav.analytics, icon: BarChart3 },
+    { id: 'organic-stats', label: organicTx.navTitle, icon: Leaf },
     { id: 'admins', label: t.nav.admins, icon: Users },
     { id: 'meta', label: t.nav.meta, icon: Share2 },
     { id: 'settings', label: t.nav.settings, icon: Settings },
@@ -342,6 +347,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
         {activeTab === 'cpa-networks' && canManageCpaNetworks && <CpaNetworksView />}
         {activeTab === 'campaigns' && <CampaignsView />}
         {activeTab === 'analytics' && <AnalyticsView />}
+        {activeTab === 'organic-stats' && <OrganicStatsView />}
         {activeTab === 'admins' && <AdminsView />}
         {activeTab === 'meta' && <MetaIntegrationView />}
         {activeTab === 'settings' && (

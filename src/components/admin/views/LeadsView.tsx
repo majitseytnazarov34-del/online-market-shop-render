@@ -416,7 +416,8 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
         lead.region && lead.region.toLowerCase().includes(query)
       );
       const matchesSize = Boolean(
-        lead.selectedSize && lead.selectedSize.toLowerCase().includes(query)
+        (lead.selectedSize && lead.selectedSize.toLowerCase().includes(query)) ||
+        (lead.selectedVariant && lead.selectedVariant.toLowerCase().includes(query))
       );
       const matchesAffiliate = Boolean(
         (lead.affiliateCode && lead.affiliateCode.toLowerCase().includes(query)) ||
@@ -985,12 +986,20 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                                 {displayPromoLabel(lead.productSubdomain)}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                {lead.leadSource === 'organic_catalog' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 font-bold" title="Organik katalog">
+                                    🌿 Organik
+                                  </span>
+                                )}
+                                {lead.selectedVariant && (
+                                  <span className="text-violet-700 dark:text-violet-300 font-semibold">🎨 {lead.selectedVariant}</span>
+                                )}
                                 {lead.selectedSize && (
                                   <span className="text-amber-700 dark:text-amber-300 font-semibold">
                                     {t.leads.sizeShortPrefix} {lead.selectedSize}
                                   </span>
                                 )}
-                                {lead.selectedSize && <span aria-hidden="true">·</span>}
+                                {(lead.selectedSize || lead.selectedVariant) && <span aria-hidden="true">·</span>}
                                 <span>
                                   {t.leads.qtyShortPrefix} {Math.max(1, lead.quantity || 1)} {t.leads.unitShort}
                                 </span>
@@ -1128,6 +1137,12 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                           <span>
                             {t.leads.qtyShortPrefix} {Math.max(1, lead.quantity || 1)} {t.leads.unitShort}
                           </span>
+                          {lead.selectedVariant && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-violet-700 dark:text-violet-300 font-semibold">🎨 {lead.selectedVariant}</span>
+                            </>
+                          )}
                           {lead.selectedSize && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -1241,6 +1256,12 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
                         <span>
                           {t.leads.qtyShortPrefix} {Math.max(1, lead.quantity || 1)} {t.leads.unitShort}
                         </span>
+                        {lead.selectedVariant && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-violet-700 dark:text-violet-300 font-semibold">🎨 {lead.selectedVariant}</span>
+                          </>
+                        )}
                         {lead.selectedSize && (
                           <>
                             <span aria-hidden="true">·</span>

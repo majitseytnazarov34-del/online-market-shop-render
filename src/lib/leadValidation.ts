@@ -65,6 +65,20 @@ export function formatUzbekPhoneInput(raw: string): string {
 }
 
 /**
+ * Catalog order form mask: "+998 (XX) XXX-XX-XX". Separators appear only once the next digit is typed,
+ * so Backspace never gets stuck on a ")" or "-". Validation cleans the separators (cleanPhoneString).
+ */
+export function formatUzbekPhoneMasked(raw: string): string {
+  const digits = formatUzbekPhoneInput(raw).slice(4).replace(/\D/g, '');
+  if (!digits) return '+998 ';
+  let out = `+998 (${digits.slice(0, 2)}`;
+  if (digits.length > 2) out += `) ${digits.slice(2, 5)}`;
+  if (digits.length > 5) out += `-${digits.slice(5, 7)}`;
+  if (digits.length > 7) out += `-${digits.slice(7, 9)}`;
+  return out;
+}
+
+/**
  * Validates customer name on checkout form.
  */
 export function isValidCustomerName(name: string): boolean {

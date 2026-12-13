@@ -96,12 +96,27 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS catalog_promo_enabled boolean NOT NULL DEFAULT false,
         ADD COLUMN IF NOT EXISTS product_type text NOT NULL DEFAULT 'cpa',
         ADD COLUMN IF NOT EXISTS require_phone_otp boolean NOT NULL DEFAULT false,
-        ADD COLUMN IF NOT EXISTS otp_channel text NOT NULL DEFAULT 'sms';
+        ADD COLUMN IF NOT EXISTS otp_channel text NOT NULL DEFAULT 'sms',
+        ADD COLUMN IF NOT EXISTS unavailable_sizes text NOT NULL DEFAULT '[]';
     `);
     await pool.query(`
       ALTER TABLE leads
-        ADD COLUMN IF NOT EXISTS phone_verified boolean NOT NULL DEFAULT false;
+        ADD COLUMN IF NOT EXISTS phone_verified boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS selected_variant text,
+        ADD COLUMN IF NOT EXISTS lead_source text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS delivery_fee integer NOT NULL DEFAULT 0;
     `);
+    // Organic catalog statistics: one row per (deduplicated) catalog product page view
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS catalog_product_views (
+        id serial PRIMARY KEY,
+        product_id integer NOT NULL,
+        visitor_key text NOT NULL DEFAULT '',
+        created_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS catalog_product_views_created_idx ON catalog_product_views (created_at);`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS leads_lead_source_idx ON leads (lead_source);`);
     await pool.query(`
       ALTER TABLE ad_integrations
         ADD COLUMN IF NOT EXISTS test_event_code text NOT NULL DEFAULT '';

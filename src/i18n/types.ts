@@ -478,6 +478,10 @@ export interface TranslationDictionary {
     leadBonusLabel: string;
     preorderCountLabel: string;
     variantsTitle: string;
+    variantStatusAvailable: string;
+    variantStatusSoldOut: string;
+    variantPriceHint: string;
+    sizeStockHint: string;
     variantsSubtitle: string;
     variantAddBtn: string;
     variantLabelPlaceholder: string;

@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { db } from '../../db/index.ts';
-import { adIntegrations, affiliateStreams, ownerStreams, trackingEvents } from '../../db/schema.ts';
+import crypto from 'crypto';
+import { adIntegrations, affiliateStreams, ownerStreams, products, trackingEvents } from '../../db/schema.ts';
 import { eq, sql } from 'drizzle-orm';
 import { MetaMarketingService } from '../metaService.ts';
+import { recordCatalogProductView } from '../organicStats.ts';
 
 const router = Router();
 
@@ -18,6 +20,26 @@ router.get('/pixel-config', async (_req, res) => {
     });
   } catch {
     return res.json({ pixelId: null, isLive: false });
+  }
+});
+
+// POST /api/tracking/catalog-view (PUBLIC): one organic catalog product page view.
+// Deduplicated per visitor (hashed IP + browser) and product for 30 minutes. Never fails the page.
+router.post('/catalog-view', async (req, res) => {
+  try {
+    const productId = Number(req.body?.productId);
+    if (!Number.isInteger(productId) || productId <= 0) return res.json({ success: false });
+    const ua = String(req.headers['user-agent'] || '');
+    // Link previews / crawlers are not buyers
+    if (/bot|crawler|spider|facebookexternalhit|preview|headless/i.test(ua)) return res.json({ success: false });
+    const exists = await db.select({ id: products.id }).from(products).where(eq(products.id, productId)).limit(1);
+    if (exists.length === 0) return res.json({ success: false });
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
+    const visitorKey = crypto.createHash('sha256').update(`${ip}|${ua}`).digest('hex').slice(0, 32);
+    const stored = await recordCatalogProductView(productId, visitorKey);
+    res.json({ success: true, stored });
+  } catch {
+    res.json({ success: false });
   }
 });
 

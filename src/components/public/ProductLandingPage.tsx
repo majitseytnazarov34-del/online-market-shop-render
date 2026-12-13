@@ -54,6 +54,7 @@ import {
   UZBEKISTAN_REGIONS,
   calculateDiscountPercent,
   formatUzbekPhoneInput,
+  formatUzbekPhoneMasked,
   isDummyUzbekPhone,
   isSuspiciousCustomerName,
   isValidCustomerName,
@@ -64,9 +65,13 @@ import {
 } from '../../lib/leadValidation.ts';
 import {
   buildGallerySlides,
+  firstAvailableVariant,
   formatDiscountBadge,
   getVideoThumbnailUrl,
+  isSizeUnavailable,
+  normalizeProductVariants,
   parseProductVideoUrl,
+  parseUnavailableSizes,
   resolveProductTrustBadges,
 } from '../../lib/productCatalog.ts';
 import { useBrand, useDocumentTitle } from '../../brand/BrandContext.tsx';
@@ -77,7 +82,8 @@ import { handleSpaLinkClick } from '../../lib/siteLinks.ts';
 // Catalog-only parts (/shop/product/:slug) are separate chunks: the ad landing never downloads them
 const SiteHeader = lazy(() => import('../catalog/SiteHeader.tsx').then(m => ({ default: m.SiteHeader })));
 const SiteFooter = lazy(() => import('../catalog/SiteFooter.tsx').then(m => ({ default: m.SiteFooter })));
-const CatalogRecommendations = lazy(() => import('./CatalogRecommendations.tsx'));
+const CatalogOrderPanel = lazy(() => import('./catalog/CatalogOrderPanel.tsx'));
+const CatalogProductExtras = lazy(() => import('./catalog/CatalogProductExtras.tsx'));
 
 
 /**
@@ -132,8 +138,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const kaaTranslations = kaaActive ? kaaLanding : undefined;
   const dateLocale = previewMode ? contextDateLocale : 'uz-UZ';
   const isCatalog = variant === 'catalog' && !previewMode;
-  const { brandName } = useBrand();
-  const [catalogTab, setCatalogTab] = useState<'recommended' | 'description'>('recommended');
+  const { brandName, catalogDeliveryFee, supportTelegram, supportHours } = useBrand();
   useDocumentTitle(product.title || null, !previewMode);
 
   // Karakalpak landing: mark the document language for browsers / screen readers
@@ -157,11 +162,39 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
   const parsedSizes = React.useMemo(() => parseProductSizes(product.sizes), [product.sizes]);
   const maxAllowedQty = Math.max(1, Math.min(99, Number(product.maxQuantity || 10)));
-  const showNameField = Boolean(product.nameFieldRequired) || hasPartnerStreamTraffic;
-  const showPhoneField = Boolean(product.phoneFieldRequired) || hasPartnerStreamTraffic;
-  const showQtySelector = Boolean(product.allowQuantitySelection) || hasPartnerStreamTraffic;
+  // Catalog product page: 1-click form (name + phone, no region / quantity); operator clarifies the address
+  const showNameField = isCatalog || Boolean(product.nameFieldRequired) || hasPartnerStreamTraffic;
+  const showPhoneField = isCatalog || Boolean(product.phoneFieldRequired) || hasPartnerStreamTraffic;
+  const showQtySelector = !isCatalog && (Boolean(product.allowQuantitySelection) || hasPartnerStreamTraffic);
   // "Viloyat / Hudud" select: product override ('show' / 'hide') or the global site setting (server-resolved)
-  const showRegionField = resolveRegionFieldVisibility(product.regionFieldMode, product.showRegionField);
+  const showRegionField = !isCatalog && resolveRegionFieldVisibility(product.regionFieldMode, product.showRegionField);
+
+  // Catalog only: variants ("Turlar") with their own prices, and sold-out sizes
+  const catalogVariants = React.useMemo(() => {
+    if (!isCatalog) return [];
+    const list = normalizeProductVariants(product.variants ?? product.variantsJson, {
+      originalPrice: product.originalPrice,
+      discountPrice: product.discountPrice,
+    });
+    // Older products store their size list as price-less "variants": the size buttons already show them
+    const sizeKeys = new Set(parsedSizes.map(sz => sz.toLowerCase()));
+    if (
+      list.length > 0 &&
+      product.allowSizeSelection &&
+      sizeKeys.size > 0 &&
+      list.every(v => sizeKeys.has(v.label.toLowerCase()) && v.discountPrice === product.discountPrice)
+    ) {
+      return [];
+    }
+    return list;
+  }, [isCatalog, product.variants, product.variantsJson, product.originalPrice, product.discountPrice, product.allowSizeSelection, parsedSizes]);
+  const unavailableSizes = React.useMemo(
+    () => (isCatalog ? parseUnavailableSizes(product.unavailableSizes) : []),
+    [isCatalog, product.unavailableSizes]
+  );
+  const [selectedVariantLabel, setSelectedVariantLabel] = useState<string>('');
+  const selectedVariant = catalogVariants.find(v => v.label === selectedVariantLabel) ?? null;
+  const allVariantsSoldOut = catalogVariants.length > 0 && !catalogVariants.some(v => v.available);
   const initialQty = showQtySelector
     ? Math.max(1, Math.min(maxAllowedQty, Number(product.defaultQuantity || 1)))
     : 1;
@@ -199,7 +232,13 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     ownerStreamCta?: OwnerStreamCta | null;
   } | null>(null);
 
-  const formRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement | null>(null);
+  // The catalog order panel is a lazy chunk: re-run the form visibility observer once it mounts
+  const [catalogFormMounted, setCatalogFormMounted] = useState(0);
+  const attachCatalogForm = React.useCallback((el: HTMLDivElement | null) => {
+    formRef.current = el;
+    if (el) setCatalogFormMounted(n => n + 1);
+  }, []);
   const galleryStripRef = useRef<HTMLDivElement>(null);
   const secretClickCountRef = useRef<number>(0);
   const lastSecretClickRef = useRef<number>(0);
@@ -310,7 +349,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
   const showSizeSelector = Boolean(product.allowSizeSelection && parsedSizes.length > 0);
   const effectiveQuantity = showQtySelector ? quantity : 1;
-  const totalAmount = Number(product.discountPrice || 0) * effectiveQuantity;
+  // Unit price: the chosen variant's price on the catalog page, the product price everywhere else
+  const unitPrice = selectedVariant ? selectedVariant.discountPrice : Number(product.discountPrice || 0);
+  const unitOriginalPrice = selectedVariant ? selectedVariant.originalPrice : Number(product.originalPrice || 0);
+  const totalAmount = unitPrice * effectiveQuantity;
+  const deliveryFee = isCatalog ? catalogDeliveryFee : 0;
 
   // Sync product-scoped state when switching products (preserve selected gallery slide in live editor preview)
   useEffect(() => {
@@ -322,6 +365,33 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     setSizeError(false);
     setQuantity(initialQty);
   }, [product.id, previewMode, initialQty]);
+
+  // Catalog: preselect the first variant that is in stock
+  useEffect(() => {
+    setSelectedVariantLabel(firstAvailableVariant(catalogVariants)?.label ?? '');
+  }, [catalogVariants]);
+
+  // Organic catalog statistics: one view per product page open (the server deduplicates repeats)
+  useEffect(() => {
+    if (!isCatalog || !product.id) return;
+    try {
+      const body = JSON.stringify({ productId: product.id });
+      const sent =
+        typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function'
+          ? navigator.sendBeacon('/api/tracking/catalog-view', new Blob([body], { type: 'application/json' }))
+          : false;
+      if (!sent) {
+        void fetch('/api/tracking/catalog-view', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          keepalive: true,
+        }).catch(() => {});
+      }
+    } catch {
+      // statistics must never break the page
+    }
+  }, [isCatalog, product.id]);
 
   useEffect(() => {
     onGalleryIndexChange?.(safeGalleryIndex);
@@ -365,7 +435,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const phoneReady = isValidUzbekPhone(phoneNumber) && !isDummyUzbekPhone(phoneNumber) && checkCustomerPhone(phoneNumber) === null;
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setPhoneNumber(formatUzbekPhoneInput(e.target.value));
+    setPhoneNumber(isCatalog ? formatUzbekPhoneMasked(e.target.value) : formatUzbekPhoneInput(e.target.value));
     if (
       errorMessage === t.public.errPhoneInvalid ||
       errorMessage === phoneOperatorError ||
@@ -420,7 +490,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
     observer.observe(formEl);
     return () => observer.disconnect();
-  }, [previewMode, product.id]);
+  }, [previewMode, product.id, catalogFormMounted]);
 
   const scrollToOrderForm = () => {
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -478,6 +548,17 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     if (showSizeSelector && product.sizeRequired !== false && !selectedSize) {
       setSizeError(true);
       setErrorMessage(t.public.errSizeRequired);
+      return;
+    }
+
+    if (isCatalog && selectedSize && isSizeUnavailable(selectedSize, unavailableSizes)) {
+      setSizeError(true);
+      setErrorMessage(CATALOG_TEXT.sizeSoldOut);
+      return;
+    }
+
+    if (isCatalog && catalogVariants.length > 0 && (!selectedVariant || !selectedVariant.available)) {
+      setErrorMessage(allVariantsSoldOut ? CATALOG_TEXT.allSoldOut : CATALOG_TEXT.chooseVariant);
       return;
     }
 
@@ -543,6 +624,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           productId: product.id,
           productSubdomain: product.slug,
           selectedSize: showSizeSelector ? selectedSize || null : null,
+          ...(isCatalog
+            ? { selectedVariant: selectedVariant ? selectedVariant.label : null, leadSource: 'organic_catalog' }
+            : {}),
           quantity: effectiveQuantity,
           region: normalizedRegion,
           fbp,
@@ -581,7 +665,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         productTitle: product.title,
         price: confirmedTotal,
         currency: product.currency,
-        selectedSize: response.selectedSize ?? (selectedSize || null),
+        selectedSize: isCatalog
+          ? [selectedVariant?.label, response.selectedSize ?? (selectedSize || null)].filter(Boolean).join(' / ') || null
+          : response.selectedSize ?? (selectedSize || null),
         quantity: confirmedQty,
         region: response.region ?? normalizedRegion,
         sourceType: response.sourceType ?? 'direct',
@@ -664,7 +750,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       <Play className="w-7 h-7 fill-black ml-0.5" />
                     </span>
                   </span>
-                  <span className="absolute left-3 top-3 px-2.5 py-1 rounded-full bg-black/60 text-white text-[11px] font-bold">
+                  <span
+                    data-testid="video-badge"
+                    className={`absolute left-3 ${isCatalog ? 'bottom-3' : 'top-3'} px-2.5 py-1 rounded-full bg-black/60 text-white text-[11px] font-bold`}
+                  >
                     {t.video.productVideoLabel}
                   </span>
                 </button>
@@ -697,8 +786,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 </div>
               )}
               {gallerySlides.length > 1 && (
-                <span className="absolute right-3 top-3 px-2 py-0.5 rounded-full bg-black/55 text-white text-[11px] font-bold tabular-nums pointer-events-none">
-                  {safeGalleryIndex + 1}/{gallerySlides.length}
+                <span
+                  data-testid="gallery-counter"
+                  className={`absolute right-3 ${isCatalog ? 'bottom-3 px-2.5 py-1 text-xs' : 'top-3 px-2 py-0.5 text-[11px]'} rounded-full bg-black/55 text-white font-bold tabular-nums pointer-events-none`}
+                >
+                  {isCatalog ? `${safeGalleryIndex + 1} / ${gallerySlides.length}` : `${safeGalleryIndex + 1}/${gallerySlides.length}`}
                 </span>
               )}
             </div>
@@ -1297,7 +1389,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         <Suspense fallback={<div className="h-14 w-full bg-white dark:bg-[#141418] border-b border-slate-200 dark:border-white/[0.08]" />}>
           <SiteHeader onVendorLogin={onVendorLogin} />
         </Suspense>
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-24 md:pb-8">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-24 md:pb-10">
           <nav className="text-xs text-slate-500 dark:text-zinc-400 mb-3 flex items-center gap-1.5 min-w-0">
             <a href="/" onClick={e => handleSpaLinkClick(e, '/')} className="hover:text-brand-700 shrink-0">
               {CATALOG_TEXT.home}
@@ -1305,54 +1397,66 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             <span aria-hidden="true">/</span>
             <span className="truncate">{product.title}</span>
           </nav>
-          <div className="grid gap-5 md:gap-8 md:grid-cols-2 items-start">
-            <div className="md:sticky md:top-20 min-w-0">{galleryBlock}</div>
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-black leading-snug text-slate-900 dark:text-white break-words">
-                {(product.title || '').trim() || t.productEditor.namePlaceholder}
-              </h1>
-              {priceBlock}
-              {timerBlock}
-              {orderFormBlock}
-            </div>
+          <div className="grid gap-5 md:gap-8 md:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-start">
+            <div className="md:sticky md:top-20 min-w-0" data-testid="catalog-media">{galleryBlock}</div>
+            <Suspense fallback={<div className="h-[520px] rounded-2xl bg-slate-100 dark:bg-[#141418] animate-pulse" />}>
+              <CatalogOrderPanel
+                title={(product.title || '').trim() || t.productEditor.namePlaceholder}
+                currency={displayCurrency === "so'm" ? 'so‘m' : displayCurrency}
+                unitPrice={unitPrice}
+                unitOriginalPrice={unitOriginalPrice}
+                discountBadge={
+                  unitOriginalPrice > unitPrice ? `-${calculateDiscountPercent(unitOriginalPrice, unitPrice)}%` : ''
+                }
+                moreInfo={(product.description || '').trim()}
+                timer={timerBlock}
+                variants={catalogVariants}
+                selectedVariantLabel={selectedVariantLabel}
+                onSelectVariant={label => {
+                  setSelectedVariantLabel(label);
+                  if (errorMessage === CATALOG_TEXT.chooseVariant) setErrorMessage(null);
+                }}
+                sizes={showSizeSelector ? parsedSizes : []}
+                unavailableSizes={unavailableSizes}
+                selectedSize={selectedSize}
+                sizeRequired={product.sizeRequired !== false}
+                sizeError={sizeError}
+                onSelectSize={size => {
+                  setSelectedSize(size);
+                  setSizeError(false);
+                  if (errorMessage === t.public.errSizeRequired || errorMessage === CATALOG_TEXT.sizeSoldOut) {
+                    setErrorMessage(null);
+                  }
+                }}
+                customerName={customerName}
+                onNameChange={setCustomerName}
+                phoneNumber={phoneNumber}
+                phoneReady={phoneReady}
+                phoneHint={hasInvalidOperatorPrefix(phoneNumber) ? phoneOperatorError : null}
+                onPhoneChange={handlePhoneChange}
+                onPhoneFocus={handlePhoneFocus}
+                onPhoneKeyDown={handlePhoneKeyDown}
+                honeypot={honeypot}
+                onHoneypotChange={setHoneypot}
+                deliveryFee={deliveryFee}
+                errorMessage={errorMessage}
+                isSubmitting={isSubmitting}
+                soldOut={allVariantsSoldOut}
+                onSubmit={handleSubmitOrder}
+                formRef={attachCatalogForm}
+              />
+            </Suspense>
           </div>
 
-          {/* Tabs: Recommended products / Description */}
-          <section className="mt-8">
-            <div role="tablist" className="flex gap-1 border-b border-slate-200 dark:border-white/[0.07]">
-              {([
-                ['recommended', CATALOG_TEXT.recommendedTab],
-                ['description', CATALOG_TEXT.descriptionTab],
-              ] as const).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={catalogTab === key}
-                  onClick={() => setCatalogTab(key)}
-                  className={`px-4 py-2.5 -mb-px text-sm font-bold border-b-2 transition ${
-                    catalogTab === key
-                      ? 'border-brand-700 text-slate-900 dark:text-white'
-                      : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="pt-5">
-              {catalogTab === 'recommended' ? (
-                <Suspense fallback={<div className="h-40 rounded-2xl bg-slate-100 dark:bg-[#141418] animate-pulse" />}>
-                  <CatalogRecommendations excludeSlug={product.slug} />
-                </Suspense>
-              ) : (
-                <div className="max-w-3xl">
-                  {descriptionBlock}
-                  {trustBlock}
-                </div>
-              )}
-            </div>
-          </section>
+          <Suspense fallback={<div className="mt-10 h-64 rounded-2xl bg-slate-100 dark:bg-[#141418] animate-pulse" />}>
+            <CatalogProductExtras
+              title={(product.title || '').trim()}
+              description={product.description || ''}
+              excludeSlug={product.slug}
+              supportTelegram={supportTelegram}
+              supportHours={supportHours}
+            />
+          </Suspense>
         </main>
 
         {/* Optional promo extra: sticky mobile order bar (enabled per product in admin) */}

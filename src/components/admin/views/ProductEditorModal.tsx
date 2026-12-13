@@ -44,6 +44,8 @@ import {
   buildPreviewProductFromEditorState,
   formatDiscountBadge,
   normalizeProductVariants,
+  parseUnavailableSizes,
+  isSizeUnavailable,
 } from '../../../lib/productCatalog.ts';
 import { promoUrl, catalogProductUrl } from '../../../lib/siteLinks.ts';
 import { normalizeProductType } from '../../../lib/productType.ts';
@@ -160,6 +162,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [defaultQuantity, setDefaultQuantity] = useState('1');
   const [allowSizeSelection, setAllowSizeSelection] = useState(false);
   const [sizes, setSizes] = useState<string[]>([]);
+  // Sold-out sizes: shown greyed out / disabled on the catalog product page
+  const [unavailableSizes, setUnavailableSizes] = useState<string[]>([]);
   const [sizeInput, setSizeInput] = useState('');
   const [sizeRequired, setSizeRequired] = useState(true);
   const [trustBadges, setTrustBadges] = useState('');
@@ -263,6 +267,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setDefaultQuantity(String(product.defaultQuantity ?? 1));
       setAllowSizeSelection(Boolean(product.allowSizeSelection));
       setSizes(parseProductSizes(product.sizes));
+      setUnavailableSizes(parseUnavailableSizes(product.unavailableSizes));
       setSizeInput('');
       setSizeRequired(product.sizeRequired ?? true);
       setTrustBadges(safeParseArray(product.trustBadges).join('\n'));
@@ -318,6 +323,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setDefaultQuantity('1');
       setAllowSizeSelection(false);
       setSizes([]);
+      setUnavailableSizes([]);
       setSizeInput('');
       setSizeRequired(true);
       setTrustBadges('');
@@ -842,10 +848,13 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         .map(v => ({
           label: v.label.trim(),
           sku: v.sku?.trim() || undefined,
+          // Empty price = the product's base price (filled in by the server)
           originalPrice: Math.max(0, Math.round(Number(v.originalPrice) || 0)),
           discountPrice: Math.max(0, Math.round(Number(v.discountPrice) || 0)),
+          available: v.available !== false,
+          stock: v.available === false ? 0 : null,
         }))
-        .filter(v => v.label.length > 0 && v.discountPrice > 0);
+        .filter(v => v.label.length > 0);
 
       const payload = {
         title: title.trim(),
@@ -893,6 +902,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         defaultQuantity: parsedDefQty,
         allowSizeSelection,
         sizes: finalSizes,
+        unavailableSizes: unavailableSizes.filter(u => finalSizes.some(sz => sz.toLowerCase() === u.toLowerCase())),
         sizeRequired,
         cpaEnabled: isCatalogType ? false : cpaEnabled,
         cpaModel,
@@ -1865,9 +1875,32 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                           {sizes.map(sz => (
                             <span
                               key={sz}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 dark:bg-amber-500/15 dark:border-amber-500/40 dark:text-amber-200 text-xs font-bold"
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold ${
+                                isSizeUnavailable(sz, unavailableSizes)
+                                  ? 'bg-slate-100 border-slate-300 text-slate-400 dark:bg-white/[0.04] dark:border-white/[0.12] dark:text-zinc-500'
+                                  : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-500/15 dark:border-amber-500/40 dark:text-amber-200'
+                              }`}
                             >
-                              <span>{sz}</span>
+                              <button
+                                type="button"
+                                data-testid="size-stock-toggle"
+                                onClick={() =>
+                                  setUnavailableSizes(prev =>
+                                    isSizeUnavailable(sz, prev)
+                                      ? prev.filter(u => u.toLowerCase() !== sz.toLowerCase())
+                                      : [...prev, sz]
+                                  )
+                                }
+                                title={
+                                  isSizeUnavailable(sz, unavailableSizes)
+                                    ? t.productEditor.variantStatusSoldOut
+                                    : t.productEditor.variantStatusAvailable
+                                }
+                                className="cursor-pointer leading-none"
+                              >
+                                {isSizeUnavailable(sz, unavailableSizes) ? '🚫' : '✅'}
+                              </button>
+                              <span className={isSizeUnavailable(sz, unavailableSizes) ? 'line-through' : ''}>{sz}</span>
                               <button
                                 type="button"
                                 onClick={() => removeSizeChip(sz)}
@@ -1879,6 +1912,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                             </span>
                           ))}
                         </div>
+                      )}
+
+                      {sizes.length > 0 && (
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">{t.productEditor.sizeStockHint}</p>
                       )}
 
                       <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-300 cursor-pointer pt-1">
@@ -2255,7 +2292,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                 {variants.length === 0 ? (
                   <p className="text-xs text-slate-500 dark:text-zinc-500">{t.productEditor.variantsEmpty}</p>
                 ) : (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5" data-testid="variant-rows">
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">{t.productEditor.variantPriceHint}</p>
                     {variants.map((vr, idx) => (
                       <div
                         key={idx}
@@ -2270,7 +2308,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                             )
                           }
                           placeholder={t.productEditor.variantLabelPlaceholder}
-                          className="sm:col-span-4 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                          className="sm:col-span-3 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                         />
                         <input
                           type="text"
@@ -2295,12 +2333,13 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                             )
                           }
                           placeholder={t.productEditor.variantOrigPricePlaceholder}
+                          title={t.productEditor.variantOrigPricePlaceholder}
                           className="sm:col-span-2 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs font-mono text-slate-700 dark:text-zinc-300 tabular-nums focus:outline-none focus:border-amber-500"
                         />
                         <input
                           type="number"
-                          min="1"
-                          value={vr.discountPrice}
+                          min="0"
+                          value={vr.discountPrice || ''}
                           onChange={e =>
                             setVariants(prev =>
                               prev.map((item, i) =>
@@ -2309,8 +2348,30 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                             )
                           }
                           placeholder={t.productEditor.variantDiscPricePlaceholder}
-                          className="sm:col-span-3 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums focus:outline-none focus:border-amber-500"
+                          title={t.productEditor.variantDiscPricePlaceholder}
+                          className="sm:col-span-2 bg-slate-50 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] rounded-lg px-2.5 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums focus:outline-none focus:border-amber-500"
                         />
+                        <select
+                          value={vr.available === false ? 'soldout' : 'available'}
+                          data-testid="variant-stock-select"
+                          onChange={e =>
+                            setVariants(prev =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, available: e.target.value !== 'soldout', stock: e.target.value === 'soldout' ? 0 : null }
+                                  : item
+                              )
+                            )
+                          }
+                          className={`sm:col-span-2 border rounded-lg px-2 py-2 text-xs font-bold focus:outline-none focus:border-amber-500 cursor-pointer ${
+                            vr.available === false
+                              ? 'bg-slate-100 dark:bg-white/[0.04] border-slate-300 dark:border-[#3a3c46] text-slate-500 dark:text-zinc-400'
+                              : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          <option value="available">✅ {t.productEditor.variantStatusAvailable}</option>
+                          <option value="soldout">🚫 {t.productEditor.variantStatusSoldOut}</option>
+                        </select>
                         <button
                           type="button"
                           onClick={() => setVariants(prev => prev.filter((_, i) => i !== idx))}

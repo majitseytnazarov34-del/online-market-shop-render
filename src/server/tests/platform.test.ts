@@ -60,7 +60,23 @@ import {
   validateCpaNetworkInput,
 } from '../cpaNetworkService.ts';
 import { isLandingLocation } from '../../components/public/LandingSkeleton.tsx';
-import { formatDiscountBadge, normalizeDiscountBadgeText } from '../../lib/productCatalog.ts';
+import {
+  firstAvailableVariant,
+  formatDiscountBadge,
+  isSizeUnavailable,
+  normalizeDiscountBadgeText,
+  parseUnavailableSizes,
+} from '../../lib/productCatalog.ts';
+import {
+  aggregateOrganicStats,
+  loadOrganicStats,
+  recordCatalogProductView,
+  resetCatalogViewDedupe,
+  resolveOrganicRange,
+} from '../organicStats.ts';
+import { normalizeSupportTelegram } from '../siteSettings.ts';
+import { formatUzbekPhoneMasked } from '../../lib/leadValidation.ts';
+import { catalogProductViews } from '../../db/schema.ts';
 import { kaaLanding, translateServerErrorToKaa, translateStandardLineToKaa } from '../../i18n/landing/kaa.ts';
 import { eq, desc, and, sql } from 'drizzle-orm';
 import {
@@ -3261,6 +3277,140 @@ async function runTests() {
           normalizeDiscountBadgeText('x'.repeat(40)).length === 16 &&
           calculateDiscountPercent(137000, 100000) === 27,
         'Test 87: optional manual landing discount badge ("30" → "-30%", text as typed, empty → hidden) is saved on products; calculator unchanged'
+      );
+    }
+
+
+    // 88. Catalog variants: own price (empty → base price), sold-out flag / stock 0, sold-out sizes
+    {
+      const vs = normalizeProductVariants(
+        JSON.stringify([
+          { label: 'ELECTROLUX', originalPrice: 500000, discountPrice: 409000 },
+          { label: 'GREEN', originalPrice: 0, discountPrice: 0 },
+          { label: 'RED', discountPrice: 300000, available: false },
+          { label: 'BLUE', discountPrice: 310000, stock: 0 },
+          { label: 'OLD', discountPrice: 320000 },
+        ]),
+        { originalPrice: 450000, discountPrice: 350000 }
+      );
+      const byLabel = (l: string) => vs.find(v => v.label === l)!;
+      const unavailable = parseUnavailableSizes('["41"," 42 ","41"]');
+      assert(
+        byLabel('ELECTROLUX').discountPrice === 409000 && byLabel('ELECTROLUX').available &&
+          byLabel('GREEN').discountPrice === 350000 && byLabel('GREEN').originalPrice === 450000 &&
+          !byLabel('RED').available && !byLabel('BLUE').available && byLabel('BLUE').stock === 0 &&
+          byLabel('OLD').available && byLabel('OLD').stock === null &&
+          firstAvailableVariant(vs)?.label === 'ELECTROLUX' &&
+          firstAvailableVariant(vs.filter(v => !v.available)) === null &&
+          formatOfferPriceRange(vs, 350000, "so'm", 'en-US') === "320,000 – 409,000 so'm" &&
+          unavailable.length === 2 && isSizeUnavailable('42', unavailable) && !isSizeUnavailable('40', unavailable) &&
+          parseUnavailableSizes('S, M').length === 2 && parseUnavailableSizes('') .length === 0,
+        'Test 88: variants keep their own price (empty → base price), sold-out by flag or stock 0, sold-out sizes list'
+      );
+    }
+
+    // 89. Catalog form / settings helpers: "+998 (XX) XXX-XX-XX" mask, support Telegram, delivery fee setting
+    {
+      const before = await getSiteSettings();
+      const saved = await updateSiteSettings({ catalogDeliveryFee: 30000, supportTelegram: '@shop_help', supportHours: '09:00 – 21:00' });
+      const bad = await updateSiteSettings({ supportTelegram: 'https://evil.example/x' });
+      const badFee = await updateSiteSettings({ catalogDeliveryFee: -5 });
+      const after = await getSiteSettings();
+      await updateSiteSettings({
+        catalogDeliveryFee: before.catalogDeliveryFee,
+        supportTelegram: before.supportTelegram,
+        supportHours: before.supportHours,
+      });
+      assert(
+        formatUzbekPhoneMasked('901234567') === '+998 (90) 123-45-67' &&
+          formatUzbekPhoneMasked('+998 (90) 12') === '+998 (90) 12' &&
+          formatUzbekPhoneMasked('+998 (90') === '+998 (90' &&
+          formatUzbekPhoneMasked('+998 ') === '+998 ' &&
+          isValidUzbekPhone(formatUzbekPhoneMasked('901234567')) &&
+          normalizeSupportTelegram('@shop_help') === 'https://t.me/shop_help' &&
+          normalizeSupportTelegram('t.me/shop_help') === 'https://t.me/shop_help' &&
+          normalizeSupportTelegram('https://evil.example') === null && normalizeSupportTelegram('') === '' &&
+          'settings' in saved && saved.settings.catalogDeliveryFee === 30000 &&
+          after.supportTelegram === 'https://t.me/shop_help' && 'error' in bad && 'error' in badFee,
+        'Test 89: catalog phone mask, support Telegram normalisation and the delivery fee site setting'
+      );
+    }
+
+    // 90. Telegram shows the chosen variant with its price, organic route and delivery total
+    {
+      const msg = formatNewLeadTelegramMessage({
+        leadUuid: 'lead-org', customerName: 'Ali', phoneNumber: '+998901234567', productTitle: 'Changyutgich',
+        discountPrice: 409000, quantity: 1, totalAmount: 409000, selectedSize: null, selectedVariant: 'ELECTROLUX',
+        leadSource: 'organic_catalog', deliveryFee: 30000, currency: "so'm", subdomain: 'changyutgich', sourceType: 'direct',
+      } as any);
+      const promoMsg = formatNewLeadTelegramMessage({
+        leadUuid: 'lead-promo', customerName: 'Ali', phoneNumber: '+998901234567', productTitle: 'Changyutgich',
+        discountPrice: 409000, quantity: 1, totalAmount: 409000, currency: "so'm", subdomain: 'changyutgich', sourceType: 'direct',
+      } as any);
+      assert(
+        msg.includes('ELECTROLUX') && msg.includes('409') && msg.includes('Organik katalog') &&
+          msg.includes('Yetkazib berish bilan jami') && msg.includes('439') &&
+          !promoMsg.includes('Yetkazib berish') && !promoMsg.includes('Tur / variant') && promoMsg.includes('O‘z do‘kon'),
+        'Test 90: Telegram lead message shows the variant + its price and the delivery total for organic catalog orders only'
+      );
+    }
+
+    // 91. Organic catalog stats: deduplicated views, organic-only leads, KPIs, daily series, top products
+    {
+      const range = resolveOrganicRange('2026-03-01', '2026-03-03');
+      const swapped = resolveOrganicRange('2026-03-03', '2026-03-01');
+      const defaults = resolveOrganicRange(undefined, 'bad');
+      const agg = aggregateOrganicStats(
+        range,
+        [
+          { productId: 1, day: '2026-03-01', count: 10 },
+          { productId: 1, day: '2026-03-02', count: 10 },
+          { productId: 2, day: '2026-03-02', count: 5 },
+        ],
+        [
+          { productId: 1, productTitleSnapshot: 'A', status: 'Tasdiqlandi', totalAmount: 100000, discountPriceSnapshot: 100000, quantity: 1, selectedVariant: 'GREEN', selectedSize: null, createdAt: new Date('2026-03-01T10:00:00Z') },
+          { productId: 1, productTitleSnapshot: 'A', status: 'Yangi', totalAmount: 120000, discountPriceSnapshot: 120000, quantity: 1, selectedVariant: 'GREEN', selectedSize: '42', createdAt: new Date('2026-03-02T20:30:00Z') },
+          { productId: 2, productTitleSnapshot: 'B', status: 'Bekor qilindi', totalAmount: 50000, discountPriceSnapshot: 50000, quantity: 1, selectedVariant: null, selectedSize: null, createdAt: new Date('2026-03-02T01:00:00Z') },
+        ],
+        [{ id: 1, title: 'Product A', slug: 'a', mainImage: '/a.jpg' }]
+      );
+      const pA = agg.products.find(p => p.productId === 1)!;
+      const pB = agg.products.find(p => p.productId === 2)!;
+
+      // DB round trip: views are deduplicated per visitor, promo / ads leads are not counted
+      resetCatalogViewDedupe();
+      const [prod] = await db.insert(products).values({
+        uuid: `prod-org-${crypto.randomUUID()}`, title: 'Organic test', slug: `org-${crypto.randomBytes(3).toString('hex')}`,
+        description: 'x', mainImage: '', originalPrice: 200000, discountPrice: 150000,
+      } as any).returning();
+      const v1 = await recordCatalogProductView(prod.id, 'visitor-1');
+      const v2 = await recordCatalogProductView(prod.id, 'visitor-1');
+      const v3 = await recordCatalogProductView(prod.id, 'visitor-2');
+      const base = {
+        customerName: 'O', phoneNumber: '+998901112233', productId: prod.id, productTitleSnapshot: prod.title,
+        productSubdomain: prod.slug, originalPriceSnapshot: 200000, discountPriceSnapshot: 150000, totalAmount: 150000, status: 'Yangi',
+      };
+      const inserted = await db.insert(leads).values([
+        { ...base, leadUuid: `org-1-${prod.id}`, leadSource: 'organic_catalog', selectedVariant: 'GREEN', deliveryFee: 30000 },
+        { ...base, leadUuid: `org-2-${prod.id}`, leadSource: '' },
+      ] as any).returning();
+      const today = resolveOrganicRange(undefined, undefined);
+      const live = await loadOrganicStats(today);
+      const liveRow = live.products.find(p => p.productId === prod.id);
+      await db.delete(leads).where(sql`${leads.id} in (${sql.join(inserted.map(l => sql`${l.id}`), sql`, `)})`);
+      await db.delete(catalogProductViews).where(eq(catalogProductViews.productId, prod.id));
+      await db.delete(products).where(eq(products.id, prod.id));
+      assert(
+        range.days.length === 3 && swapped.from === '2026-03-01' && swapped.to === '2026-03-03' &&
+          defaults.days.length === 7 &&
+          agg.kpis.views === 25 && agg.kpis.leads === 3 && agg.kpis.conversion === 12 &&
+          agg.kpis.revenue === 100000 && agg.kpis.pipelineAmount === 220000 &&
+          agg.daily.map(d => d.leads).join(',') === '1,1,1' && agg.daily[0].views === 10 &&
+          pA.title === 'Product A' && pA.leads === 2 && pA.conversion === 10 && pA.topOption === 'GREEN' && pA.totalAmount === 220000 &&
+          pB.leads === 1 && pB.totalAmount === 0 && agg.products[0].productId === 1 &&
+          agg.statuses.map(x => x.status).join('|') === 'Yangi|Tasdiqlandi|Bekor qilindi' &&
+          v1 && !v2 && v3 && !!liveRow && liveRow.views === 2 && liveRow.leads === 1 && liveRow.topOption === 'GREEN',
+        'Test 91: organic stats count deduplicated catalog views and organic_catalog leads only (KPIs, daily, top products)'
       );
     }
 
