@@ -120,6 +120,26 @@ export function isSuspiciousCustomerName(name: string): boolean {
   return false;
 }
 
+/**
+ * Order-form blocking check (lenient): only a name with fewer than 2 letters, or one that is nothing but
+ * a keyboard mash / test word / one repeated letter, is rejected. Extra words, a place, a quantity or digits
+ * next to the name ("Majit Azatovich Nokisten 3 dana kerek") are accepted — the order must not be lost.
+ * The stricter isSuspiciousCustomerName() is still used to flag leads for review, never to block them.
+ */
+const MEANINGLESS_WHOLE_NAME_REGEX =
+  /^(test|testt?\d*|sinov|demo|qwerty|qwert|asdf|asdfg|asdfgh|zxcv|zxcvb|qwe|asd|zxc|fake|spam|abc|abcd|xyz)$/i;
+
+export function isMeaninglessCustomerName(name: string): boolean {
+  const trimmed = (name || '').trim();
+  const letters = trimmed.match(/\p{L}/gu) || [];
+  if (letters.length < 2) return true;
+  const lettersOnly = letters.join('').toLowerCase();
+  if (new Set(lettersOnly).size === 1) return true; // "aaaa", "ыыы"
+  const compact = trimmed.replace(/[\s\d\p{P}\p{S}]+/gu, '').toLowerCase();
+  if (MEANINGLESS_WHOLE_NAME_REGEX.test(compact)) return true;
+  return false;
+}
+
 export function isDummyUzbekPhone(raw: string): boolean {
   const cleaned = cleanPhoneString(raw);
   if (!/^\+998[0-9]{9}$/.test(cleaned)) return false;

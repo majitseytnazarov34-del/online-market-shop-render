@@ -57,12 +57,13 @@ import {
   formatUzbekPhoneInput,
   formatUzbekPhoneMasked,
   isDummyUzbekPhone,
-  isSuspiciousCustomerName,
+  isMeaninglessCustomerName,
   isValidCustomerName,
   isValidUzbekPhone,
   normalizeOptionalOrderRegion,
   parseProductSizes,
   resolveRegionFieldVisibility,
+  resolveSuccessModalActions,
 } from '../../lib/leadValidation.ts';
 import {
   buildGallerySlides,
@@ -217,6 +218,17 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const [sizeError, setSizeError] = useState(false);
   const [quantity, setQuantity] = useState<number>(initialQty);
   const [honeypot, setHoneypot] = useState(''); // Anti-spam honeypot
+  // After the plain "order accepted" modal is closed the landing form stays locked in this tab
+  // (no accidental duplicate order); survives a reload via sessionStorage.
+  const orderDoneKey = `oms_order_done_${String(product.slug || product.id)}`;
+  const [orderLocked, setOrderLocked] = useState<boolean>(() => {
+    if (previewMode) return false;
+    try {
+      return window.sessionStorage.getItem(orderDoneKey) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Optional 18+ / phone confirmation (only products with requirePhoneOtp + a delivery channel)
@@ -282,9 +294,24 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   );
   const parsedVideo = React.useMemo(() => parseProductVideoUrl(product.videoUrl), [product.videoUrl]);
   const videoThumbSrc = React.useMemo(
-    () => getVideoThumbnailUrl(product.videoUrl, product.mainImage),
-    [product.videoUrl, product.mainImage]
+    // No product image as a stand-in cover: YouTube uses its own thumbnail, a direct video its own first frame
+    () => getVideoThumbnailUrl(product.videoUrl),
+    [product.videoUrl]
   );
+  /** First frame of a direct (mp4/webm) video, shown instead of a poster / creative image */
+  const directVideoFrame = (className: string) =>
+    parsedVideo && parsedVideo.type === 'direct' ? (
+      <video
+        src={`${parsedVideo.src.split('#')[0]}#t=0.1`}
+        muted
+        playsInline
+        preload="metadata"
+        aria-hidden="true"
+        tabIndex={-1}
+        data-testid="video-first-frame"
+        className={`${className} pointer-events-none`}
+      />
+    ) : null;
   const gallerySlides = React.useMemo(
     () => buildGallerySlides(allImages, Boolean(parsedVideo)),
     [allImages, parsedVideo]
@@ -426,8 +453,32 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     setGalleryIndex(idx);
   };
 
+  // Phone swipe on the main frame: left = next photo / video, right = previous (wraps around)
+  const swipeRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const lastSwipeAtRef = useRef(0);
+  const SWIPE_MIN_PX = 40;
+  const handleGalleryTouchStart = (e: React.TouchEvent) => {
+    if (gallerySlides.length < 2 || e.touches.length !== 1) return;
+    swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  };
+  const handleGalleryTouchEnd = (e: React.TouchEvent) => {
+    const start = swipeRef.current;
+    swipeRef.current = null;
+    if (!start || gallerySlides.length < 2) return;
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    // Horizontal, long enough and not a slow vertical scroll
+    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.2 || Date.now() - start.t > 900) return;
+    lastSwipeAtRef.current = Date.now();
+    const n = gallerySlides.length;
+    setGalleryIndex(((safeGalleryIndex + (dx < 0 ? 1 : -1)) % n + n) % n);
+  };
+
   const openLightbox = (idx: number) => {
     if (previewMode || gallerySlides.length === 0) return;
+    // A swipe must not also open the full-screen viewer
+    if (Date.now() - lastSwipeAtRef.current < 450) return;
     setLightboxIndex(idx);
   };
 
@@ -455,6 +506,30 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       errorMessage === t.public.errPhonePattern
     ) {
       setErrorMessage(null);
+    }
+  };
+
+  /** Plain confirmation closed: clear the form, lock it (no duplicate order) and try to leave the page. */
+  const finishPlainOrder = () => {
+    setSuccessData(null);
+    setCustomerName('');
+    setPhoneNumber('+998 ');
+    setRegion('');
+    setSelectedSize('');
+    setQuantity(initialQty);
+    setHoneypot('');
+    setErrorMessage('');
+    setOrderLocked(true);
+    try {
+      window.sessionStorage.setItem(orderDoneKey, '1');
+    } catch {
+      // storage blocked: the in-memory lock still holds for this page view
+    }
+    // Closes the tab / in-app browser where allowed; browsers that refuse simply keep the locked page.
+    try {
+      window.close();
+    } catch {
+      // ignore
     }
   };
 
@@ -536,7 +611,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       return;
     }
 
-    if (showNameField && isSuspiciousCustomerName(customerName)) {
+    if (showNameField && isMeaninglessCustomerName(customerName)) {
       setErrorMessage(t.public.errNameSuspicious);
       return;
     }
@@ -726,8 +801,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     <>
           {/* Gallery: main frame + thumbnails. Nothing auto-advances or auto-plays. */}
           <div data-testid="landing-gallery">
-            {/* Main frame: tap opens the full-screen viewer (a video starts only there, on that tap) */}
+            {/* Main frame: tap opens the full-screen viewer (a video starts only there, on that tap);
+                on phones a left / right swipe switches to the next / previous photo or video */}
             <div
+              data-testid="gallery-swipe-area"
+              onTouchStart={handleGalleryTouchStart}
+              onTouchEnd={handleGalleryTouchEnd}
+              onTouchCancel={() => (swipeRef.current = null)}
+              style={{ touchAction: 'pan-y' }}
               className={`relative aspect-square overflow-hidden bg-slate-100 dark:bg-[#19191F] group ${
                 isCatalog
                   ? 'w-full rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-white/[0.08] shadow-xl'
@@ -743,7 +824,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   data-testid="video-facade"
                   className="relative block w-full h-full cursor-pointer"
                 >
-                  {videoThumbSrc ? (
+                  {directVideoFrame('w-full h-full object-cover') ?? (videoThumbSrc ? (
                     <img
                       src={videoThumbSrc}
                       alt={`${product.title} ${t.video.coverAltSuffix}`}
@@ -757,7 +838,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     />
                   ) : (
                     <div className="w-full h-full bg-gradient-to-br from-slate-800 to-slate-950" />
-                  )}
+                  ))}
                   <span className="absolute inset-0 flex items-center justify-center bg-black/30">
                     <span className="w-16 h-16 rounded-full bg-brand-700 text-white flex items-center justify-center shadow-2xl transition-transform group-hover:scale-105">
                       <Play className="w-7 h-7 fill-black ml-0.5" />
@@ -852,7 +933,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                         : 'border-slate-200 dark:border-white/[0.08] opacity-85 hover:opacity-100'
                     }`}
                   >
-                    {videoThumbSrc ? (
+                    {directVideoFrame('w-full h-full object-cover opacity-70') ?? (videoThumbSrc ? (
                       <img
                         src={videoThumbSrc}
                         alt={`${product.title} ${t.video.coverAltSuffix}`}
@@ -865,7 +946,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                       />
                     ) : (
                       <div className="w-full h-full bg-gradient-to-br from-slate-800 to-slate-950 dark:from-[#2E3138] dark:to-[#141417]" />
-                    )}
+                    ))}
                     <div className="absolute inset-0 bg-black/35 flex flex-col items-center justify-center gap-0.5">
                       <span className="w-7 h-7 rounded-full bg-brand-700 text-white flex items-center justify-center shadow">
                         <Play className="w-3.5 h-3.5 fill-black ml-0.5" />
@@ -1017,6 +1098,17 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               </div>
             )}
 
+            {orderLocked ? (
+              <div
+                data-testid="order-locked"
+                role="status"
+                className="rounded-2xl border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 p-4 sm:p-5 text-center"
+              >
+                <CheckCircle className="w-9 h-9 mx-auto text-emerald-600 dark:text-emerald-400" />
+                <p className="mt-2 text-base sm:text-lg font-black text-slate-900 dark:text-white">{t.successModal.title}</p>
+                <p className="mt-1.5 text-sm leading-snug text-slate-700 dark:text-zinc-200">{t.successModal.operatorNote}</p>
+              </div>
+            ) : (
             <form onSubmit={handleSubmitOrder} className="space-y-4">
               {/* Honeypot field */}
               <input
@@ -1293,6 +1385,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 </p>
               </div>
             </form>
+            )}
           </div>
           </section>
     </>
@@ -1365,7 +1458,6 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             }}
             onClose={() => setLightboxIndex(null)}
             videoUrl={product.videoUrl}
-            posterImage={product.mainImage || undefined}
             title={product.title || t.productEditor.namePlaceholder}
             t={t}
             translations={kaaTranslations}
@@ -1373,7 +1465,25 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         </Suspense>
       )}
 
-      {successData && (
+      {successData && (() => {
+        const modalOwnerCta =
+            isCatalog && !product.catalogPromoEnabled
+              ? null
+              : isCatalog && successData.ownerStreamCta
+                ? // Catalog orders never auto-redirect
+                  { ...successData.ownerStreamCta, autoRedirectSeconds: null }
+              : kaaActive && successData.ownerStreamCta
+                ? {
+                    ...successData.ownerStreamCta,
+                    ctaButtonText: translateStandardLineToKaa(successData.ownerStreamCta.ctaButtonText),
+                  }
+                : successData.ownerStreamCta;
+        // Site-owner stream (social CTA / redirect timer) keeps its own behaviour; only the plain
+        // confirmation modal on the ad landing finishes the order (clear form, leave / lock).
+        const isPlainConfirmation = !resolveSuccessModalActions(successData.sourceType, modalOwnerCta).showOwnerStreamCta;
+        const handleClose =
+          isPlainConfirmation && !isCatalog && !previewMode ? finishPlainOrder : () => setSuccessData(null);
+        return (
         <OrderModalSuccess
           leadUuid={successData.leadUuid}
           customerName={successData.customerName}
@@ -1385,23 +1495,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           quantity={successData.quantity}
           region={successData.region}
           sourceType={successData.sourceType}
-          ownerStreamCta={
-            isCatalog && !product.catalogPromoEnabled
-              ? null
-              : isCatalog && successData.ownerStreamCta
-                ? // Catalog orders never auto-redirect
-                  { ...successData.ownerStreamCta, autoRedirectSeconds: null }
-              : kaaActive && successData.ownerStreamCta
-                ? {
-                    ...successData.ownerStreamCta,
-                    ctaButtonText: translateStandardLineToKaa(successData.ownerStreamCta.ctaButtonText),
-                  }
-                : successData.ownerStreamCta
-          }
+          ownerStreamCta={modalOwnerCta}
           translations={kaaTranslations}
-          onClose={() => setSuccessData(null)}
+          onClose={handleClose}
         />
-      )}
+        );
+      })()}
     </>
   );
 

@@ -111,6 +111,7 @@ import {
   calculateDiscountPercent,
   parseProductSizes,
   isSuspiciousCustomerName,
+  isMeaninglessCustomerName,
   analyzeLeadQuality,
   UZBEKISTAN_REGIONS,
   UZBEKISTAN_REGION_QUICK_OPTIONS,
@@ -3604,6 +3605,17 @@ async function runTests() {
           body.variant === 'Qora' && body.utm_source === 'fb' && body.pixel_id === '1807303709833982' &&
           !bad.ok && bad.status === 500 && !down.ok && down.status === null && down.error === 'ECONNREFUSED',
         'Test 94: Yuboraman webhook gets a JSON POST with name/phone/product/stream; failures are reported, never thrown'
+      );
+    }
+
+    // 95. Lenient order-name check: extra words / place / quantity next to the name are accepted
+    {
+      const okNames = ['Majit Azatovich Nokisten 3 dana kerek', 'Majit Azatovich', 'Ali', 'Шахноза', 'O‘g‘iloy', 'Nukus, 2 dona', 'Test Testov'];
+      const badNames = ['', '   ', 'a', '12345', 'aaaa', 'test', 'qwerty', 'asdf 123'];
+      assert(
+        okNames.every(n => !isMeaninglessCustomerName(n)) && badNames.every(n => isMeaninglessCustomerName(n)) &&
+          isSuspiciousCustomerName('Majit Azatovich Nokisten 3 dana kerek'),
+        'Test 95: order form accepts a name with extra words / digits; only empty-like or pure gibberish is refused (review flag unchanged)'
       );
     }
 

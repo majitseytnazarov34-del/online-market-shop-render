@@ -24,7 +24,7 @@ import {
   productRequiresOtp,
 } from '../../lib/phoneSecurity.ts';
 import { resolveAutoRedirectSeconds,
-  isSuspiciousCustomerName,
+  isMeaninglessCustomerName,
   normalizeOptionalOrderRegion,
   resolveRegionFieldVisibility,
   parseProductSizes,
@@ -276,7 +276,8 @@ router.post('/submit', async (req, res) => {
       return res.status(400).json({ error: 'Iltimos, ismingizni to‘liq kiriting (kamida 2 ta harf).' });
     }
 
-    if (isSuspiciousCustomerName(trimmedName)) {
+    // Lenient on purpose: extra words / digits next to the name are fine; only empty-like or pure gibberish is refused
+    if (isMeaninglessCustomerName(trimmedName)) {
       return res.status(400).json({
         error: 'Iltimos, haqiqiy ismingizni kiriting (tasodifiy harflar yoki test so‘zlari qabul qilinmaydi).',
       });

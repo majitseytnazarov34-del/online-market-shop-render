@@ -2397,20 +2397,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                   {t.productEditor.sec5Title}
                 </h4>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                      {t.productEditor.seoTitleLabel}
-                    </label>
-                    <input
-                      type="text"
-                      value={seoTitle}
-                      onChange={e => setSeoTitle(e.target.value)}
-                      placeholder={t.productEditor.seoTitlePlaceholder}
-                      className="w-full bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500"
-                    />
-                  </div>
-
+                {/* SEO title field removed: the saved value is kept, new products use the product title */}
+                <div className="grid grid-cols-1 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
                       {t.productEditor.footerTextLabel}
