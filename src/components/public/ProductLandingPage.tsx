@@ -509,6 +509,19 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     }
   };
 
+  /**
+   * Catalog: the confirmation was closed — empty name / phone (placeholders show again) so stale data never
+   * stays in the form. Nothing is locked and the tab stays open: the buyer can still order other products.
+   */
+  const resetCatalogOrderForm = () => {
+    setSuccessData(null);
+    setCustomerName('');
+    setPhoneNumber('');
+    setRegion('');
+    setHoneypot('');
+    setErrorMessage(null);
+  };
+
   /** Plain confirmation closed: clear the form, lock it (no duplicate order) and try to leave the page. */
   const finishPlainOrder = () => {
     setSuccessData(null);
@@ -1481,8 +1494,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         // Site-owner stream (social CTA / redirect timer) keeps its own behaviour; only the plain
         // confirmation modal on the ad landing finishes the order (clear form, leave / lock).
         const isPlainConfirmation = !resolveSuccessModalActions(successData.sourceType, modalOwnerCta).showOwnerStreamCta;
-        const handleClose =
-          isPlainConfirmation && !isCatalog && !previewMode ? finishPlainOrder : () => setSuccessData(null);
+        const handleClose = isCatalog
+          ? resetCatalogOrderForm
+          : isPlainConfirmation && !previewMode
+            ? finishPlainOrder
+            : () => setSuccessData(null);
         return (
         <OrderModalSuccess
           leadUuid={successData.leadUuid}
