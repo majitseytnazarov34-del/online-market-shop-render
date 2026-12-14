@@ -164,6 +164,7 @@ import {
   resetOrderLimitsForTests,
   TOO_FAST_ERROR,
 } from '../routes/leadRoutes.ts';
+import { sendLeadToYuboraman, YUBORAMAN_WEBHOOK_URL } from '../yuboramanService.ts';
 import {
   getOrLoadLanding,
   invalidateLandingCache,
@@ -3579,6 +3580,30 @@ async function runTests() {
           removed.status === 'skipped' && removedRow?.status === 'skipped' && removedRow.errorMessage.includes('o‘chirilgan') &&
           Boolean(stats) && stats!.sentTotal === 1 && stats!.delivered === 1 && stats!.skipped === 1 && stats!.successRate === 100,
         'Test 93: CPA auth types + full order payload; empty slug derived from the name; duplicate sends blocked (parallel + repeat); inactive / removed binding logged as skipped; test request; stats from the delivery log'
+      );
+    }
+
+    // 94. Yuboraman.uz webhook: JSON POST with lead data; HTTP errors / network failures / timeouts never throw
+    {
+      const sample = {
+        leadUuid: 'yb-test-1', leadId: 7, eventId: 'evt-1', customerName: 'Ali', phoneNumber: '+998901234567',
+        region: 'Toshkent', productId: 3, productTitle: 'Soat', productSlug: 'soat', productUrl: 'https://x.test/p/soat',
+        quantity: 2, unitPrice: 100000, totalAmount: 200000, streamCode: 'S1', utmSource: 'fb', selectedVariant: 'Qora',
+      };
+      const ybCalls: Array<{ url: string; init: any }> = [];
+      const okFetch = (async (url: string, init: any) => { ybCalls.push({ url, init }); return new Response('{"ok":true}', { status: 200 }); }) as unknown as typeof fetch;
+      const ok = await sendLeadToYuboraman(sample, okFetch);
+      const bad = await sendLeadToYuboraman(sample, (async () => new Response('err', { status: 500 })) as unknown as typeof fetch);
+      const down = await sendLeadToYuboraman(sample, (async () => { throw new Error('ECONNREFUSED'); }) as unknown as typeof fetch);
+      const body = JSON.parse(ybCalls[0]?.init?.body || '{}');
+      assert(
+        ok.ok && ok.status === 200 && ybCalls.length === 1 && ybCalls[0].url === YUBORAMAN_WEBHOOK_URL &&
+          ybCalls[0].init.method === 'POST' && ybCalls[0].init.headers['Content-Type'] === 'application/json' &&
+          body.name === 'Ali' && body.phone === '+998901234567' && body.order_id === 'yb-test-1' &&
+          body.product_name === 'Soat' && body.stream === 'S1' && body.total === 200000 && body.quantity === 2 &&
+          body.variant === 'Qora' && body.utm_source === 'fb' && body.pixel_id === '1807303709833982' &&
+          !bad.ok && bad.status === 500 && !down.ok && down.status === null && down.error === 'ECONNREFUSED',
+        'Test 94: Yuboraman webhook gets a JSON POST with name/phone/product/stream; failures are reported, never thrown'
       );
     }
 

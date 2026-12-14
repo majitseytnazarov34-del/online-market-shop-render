@@ -7,6 +7,7 @@ import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import { MetaMarketingService } from '../metaService.ts';
 import { NotificationService } from '../telegramService.ts';
+import { sendLeadToYuboraman } from '../yuboramanService.ts';
 import { getSiteSettings } from '../siteSettings.ts';
 import { consumeOtpToken, requestOtp, verifyOtp } from '../otpService.ts';
 import { uz as uzTexts } from '../../i18n/translations/uz.ts';
@@ -747,6 +748,51 @@ router.post('/submit', async (req, res) => {
       fbclid: effectiveFbclid || undefined,
       referrer: cleanOpt(referrer) || undefined,
     }).catch(err => console.error('Background notification error:', err));
+
+    // Yuboraman.uz webhook: the order is already saved; fire-and-forget so a failing webhook
+    // never affects the order, Telegram, CAPI, CPA dispatch or the buyer's response.
+    try {
+      void sendLeadToYuboraman({
+        leadUuid,
+        leadId: newLead[0]?.id ?? null,
+        eventId,
+        customerName: trimmedName,
+        phoneNumber: normalizedPhone,
+        region: finalRegion,
+        productId: productRow.id,
+        productTitle: productRow.title,
+        productSlug: productRow.slug,
+        productUrl: buildProductUrlFromRequest(req, productRow.slug),
+        landingPage: effectiveLandingPage,
+        quantity: finalQuantity,
+        unitPrice,
+        totalAmount,
+        deliveryFee,
+        currency: productRow.currency,
+        selectedSize: finalSelectedSize,
+        selectedVariant: matchedVariant ? matchedVariant.label : null,
+        sourceType,
+        leadSource: finalLeadSource,
+        streamCode: effectiveStreamCode,
+        streamName: effectiveStreamName,
+        affiliateCode: matchedAffiliate ? matchedAffiliate.referralCode : null,
+        subId1: matchedAffiliate ? resolvedSub1 : null,
+        subId2: matchedAffiliate ? resolvedSub2 : null,
+        utmSource: effectiveUtmSource,
+        utmMedium: effectiveUtmMedium,
+        utmCampaign: effectiveUtmCampaign,
+        utmContent: effectiveUtmContent,
+        utmTerm: effectiveUtmTerm,
+        fbclid: effectiveFbclid,
+        fbc: resolvedFbc,
+        fbp: resolvedFbp,
+        clientIp,
+        userAgent,
+        referrer: cleanOpt(referrer),
+      }).catch(err => console.error('[Yuboraman] background error:', err));
+    } catch (err) {
+      console.error('[Yuboraman] payload error:', err);
+    }
 
     // 8. External CPA network: the order is already saved and Pixel / CAPI "Lead" is on its way.
     //    redirect mode → the buyer is sent to the network stream link (click_id appended);
