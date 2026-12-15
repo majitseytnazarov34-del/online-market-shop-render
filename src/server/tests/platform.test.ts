@@ -112,6 +112,8 @@ import {
   parseProductSizes,
   isSuspiciousCustomerName,
   isMeaninglessCustomerName,
+  isOwnerStreamCode,
+  hasPartnerStreamAttribution,
   analyzeLeadQuality,
   UZBEKISTAN_REGIONS,
   UZBEKISTAN_REGION_QUICK_OPTIONS,
@@ -3616,6 +3618,17 @@ async function runTests() {
         okNames.every(n => !isMeaninglessCustomerName(n)) && badNames.every(n => isMeaninglessCustomerName(n)) &&
           isSuspiciousCustomerName('Majit Azatovich Nokisten 3 dana kerek'),
         'Test 95: order form accepts a name with extra words / digits; only empty-like or pure gibberish is refused (review flag unchanged)'
+      );
+    }
+
+    // 96. Site-owner stream landing follows the CPA product form settings; only partner traffic forces fields
+    {
+      assert(
+        isOwnerStreamCode('own-a1b2c3') && isOwnerStreamCode(' OWN-xyz ') && !isOwnerStreamCode('482913') && !isOwnerStreamCode('') &&
+          !hasPartnerStreamAttribution({ stream: 'own-a1b2c3' }) && !hasPartnerStreamAttribution({}) &&
+          hasPartnerStreamAttribution({ stream: '482913' }) && hasPartnerStreamAttribution({ ref: 'p1' }) &&
+          hasPartnerStreamAttribution({ aff: '7', stream: 'own-a1b2c3' }),
+        'Test 96: ?stream=own-… is not partner traffic (landing uses the product form settings); numeric partner streams, ref and aff still are'
       );
     }
 

@@ -523,8 +523,8 @@ router.post('/submit', async (req, res) => {
     }
 
     const maxAllowedQty = Math.max(1, Math.min(99, productRow.maxQuantity || 10));
-    // The landing shows the "SONI" selector for products with quantity selection and for any stream traffic
-    // (partner streams, site-owner streams, a stream remembered in the session). Whatever the buyer picked is
+    // The landing shows the "SONI" selector for products with quantity selection and for CPA partner traffic
+    // (a site-owner stream follows the product setting, like the CPA landing). Whatever the buyer picked is
     // sent as `quantity` (1 when the selector is hidden), so it is always honoured here, clamped to 1..max.
     const finalQuantity = normalizeOrderQuantity(quantity, maxAllowedQty);
 

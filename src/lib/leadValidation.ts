@@ -433,3 +433,18 @@ export function resolveAutoRedirectSeconds(stream: { autoRedirectEnabled?: boole
   if (!stream || !stream.autoRedirectEnabled) return null;
   return normalizeAutoRedirectSeconds(stream.autoRedirectSeconds);
 }
+
+/** Site-owner stream codes are generated as `own-…`; CPA partner stream codes are numeric. */
+export function isOwnerStreamCode(code: string | null | undefined): boolean {
+  return /^own-/i.test(String(code || '').trim());
+}
+
+/**
+ * True only for CPA partner traffic (?ref / ?aff / a partner ?stream code). A site-owner stream
+ * (`?stream=own-…`) is not partner traffic: its landing shows the product's own form settings,
+ * exactly like the plain CPA product landing.
+ */
+export function hasPartnerStreamAttribution(attr: { ref?: string | null; aff?: string | null; stream?: string | null }): boolean {
+  const stream = String(attr.stream || '').trim();
+  return Boolean(attr.ref || attr.aff || (stream && !isOwnerStreamCode(stream)));
+}

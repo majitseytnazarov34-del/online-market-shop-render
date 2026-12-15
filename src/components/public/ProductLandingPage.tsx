@@ -64,6 +64,7 @@ import {
   parseProductSizes,
   resolveRegionFieldVisibility,
   resolveSuccessModalActions,
+  hasPartnerStreamAttribution,
 } from '../../lib/leadValidation.ts';
 import {
   buildGallerySlides,
@@ -159,9 +160,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     () => (previewMode ? {} : extractAffiliateParams()),
     [previewMode]
   );
-  const hasPartnerStreamTraffic = Boolean(
-    affAttribution.stream || affAttribution.ref || affAttribution.aff
-  );
+  // CPA partner traffic forces name / phone / quantity; a site-owner stream (?stream=own-…) keeps
+  // the product's own form settings, the same as the CPA product landing.
+  const hasPartnerStreamTraffic = hasPartnerStreamAttribution(affAttribution);
 
   const parsedSizes = React.useMemo(() => parseProductSizes(product.sizes), [product.sizes]);
   const maxAllowedQty = Math.max(1, Math.min(99, Number(product.maxQuantity || 10)));
