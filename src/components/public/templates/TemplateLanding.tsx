@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
 import {
+  ArrowRight,
   BadgeDollarSign,
+  Clock,
+  CreditCard,
+  Lock,
+  MapPin,
+  MessageCircle,
+  Package,
+  Tag,
   CheckCircle,
   ChevronDown,
   ChevronLeft,
@@ -120,6 +128,12 @@ const TILE_ICONS: Record<TemplateTile['icon'], React.FC<{ className?: string; st
   check: CheckCircle,
   phone: Phone,
   price: BadgeDollarSign,
+  box: Package,
+  chat: MessageCircle,
+  card: CreditCard,
+  tag: Tag,
+  clock: Clock,
+  pin: MapPin,
 };
 
 const PAYMENT_METHODS: Array<{ label: string; color: string }> = [
@@ -216,8 +230,15 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
     <h1
       data-testid="landing-product-title"
       className={`font-black leading-tight break-words ${
-        tpl.storeHeader ? 'text-center font-serif text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'
+        tpl.storeHeader
+          ? 'text-center font-serif text-2xl sm:text-3xl'
+          : tpl.titleStyle === 'hero'
+            ? 'text-3xl sm:text-4xl tracking-tight'
+            : tpl.titleStyle === 'center'
+              ? 'text-center text-2xl sm:text-3xl'
+              : 'text-xl sm:text-2xl'
       }`}
+      style={tpl.titleStyle === 'hero' ? { color: p.accent } : undefined}
     >
       {tpl.storeHeader ? <span aria-hidden="true">⭐ </span> : null}
       {props.title}
@@ -237,7 +258,7 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
       onTouchEnd={props.onTouchEnd}
       onTouchCancel={props.onTouchCancel}
       style={{ touchAction: 'pan-y', background: p.surfaceAlt }}
-      className="relative w-full aspect-square overflow-hidden rounded-2xl"
+      className={`relative w-full aspect-square overflow-hidden ${tpl.galleryBleed ? 'rounded-none sm:rounded-2xl' : 'rounded-2xl'}`}
     >
       {active?.type === 'video' ? (
         <button
@@ -288,21 +309,7 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
         </div>
       )}
 
-      {props.discountBadge && tpl.id === 'emerald-aksiya' && (
-        <span
-          data-testid="discount-badge"
-          className="absolute right-2 top-2 w-[74px] h-[74px] rounded-full flex flex-col items-center justify-center text-white font-black rotate-[-8deg] shadow-lg border-2 border-white/80 pointer-events-none"
-          style={{ background: '#dc2626' }}
-        >
-          <span className="text-[9px] tracking-wider">CHEGIRMA</span>
-          <span className="text-xl leading-none">{props.discountBadge}</span>
-        </span>
-      )}
-      {tpl.storeHeader && (
-        <span className="absolute right-3 top-3 px-3 py-1 rounded-xl bg-red-600 text-white text-sm font-black flex items-center gap-1 pointer-events-none">
-          <Flame className="w-4 h-4" /> Aksiya
-        </span>
-      )}
+      {/* No price / discount stickers on the photo: they live next to the price (see the price block) */}
       {n > 1 && tpl.gallery !== 'arrows' && !tpl.storeHeader && (
         <span className="absolute right-3 bottom-3 px-2 py-0.5 rounded-full bg-black/55 text-white text-[11px] font-bold tabular-nums pointer-events-none">
           {props.activeIndex + 1}/{n}
@@ -375,7 +382,7 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
         <div className="min-w-0">{mainMedia}</div>
       </div>
     ) : (
-      <div data-testid="landing-gallery">
+      <div data-testid="landing-gallery" className={tpl.galleryBleed ? '-mx-3 sm:mx-0' : undefined}>
         {mainMedia}
         {n > 1 && tpl.gallery === 'thumbs-below' && (
           <div className="flex gap-2 mt-2.5 overflow-x-auto scrollbar-none justify-center">
@@ -386,11 +393,21 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
     );
 
   // ───────── price ─────────
+  const priceDigits = Math.round(props.price).toLocaleString(props.locale);
+  const discountSticker =
+    hasOldPrice && props.discountBadge ? (
+      <span data-testid="discount-badge" className="px-2 py-0.5 rounded-lg text-xs sm:text-sm font-black text-white bg-red-600 whitespace-nowrap">
+        {props.discountBadge}
+      </span>
+    ) : null;
   const price = (() => {
     switch (tpl.price) {
       case 'dashed-box':
         return (
           <div className="text-center space-y-2" data-testid="tpl-price">
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-red-600 text-white text-sm font-black">
+              <Flame className="w-4 h-4" /> Aksiya
+            </span>
             {hasOldPrice && (
               <p className="font-serif font-bold text-xl sm:text-2xl line-through decoration-2" style={{ color: p.oldPrice }}>
                 Eski narxi: {fmt(props.oldPrice)}
@@ -432,12 +449,87 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
             ) : (
               <span />
             )}
-            <span className="text-sm font-semibold" style={{ color: p.muted }}>
-              Aksiyada:{' '}
-              <span className="text-2xl sm:text-3xl font-black tabular-nums" style={{ color: p.price }}>
+            <span className="inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-sm font-semibold" style={{ color: p.muted }}>
+              <span>
+                Aksiyada:{' '}
+                <span className="text-2xl sm:text-3xl font-black tabular-nums" style={{ color: p.price }}>
+                  {fmt(props.price)}
+                </span>
+              </span>
+              {discountSticker}
+            </span>
+          </div>
+        );
+      case 'sticker-pill':
+        return (
+          <div className="flex flex-col items-center gap-1.5 text-center" data-testid="tpl-price" data-price-sticker="pill">
+            <div
+              className="max-w-full inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 px-5 py-2.5 rounded-2xl shadow-lg"
+              style={{ background: p.button, color: p.buttonText }}
+            >
+              <span className="text-xs sm:text-sm font-bold">Hozir buyurtma qiling!</span>
+              <span className="text-xl sm:text-2xl font-black tabular-nums uppercase whitespace-nowrap">{fmt(props.price)}</span>
+            </div>
+            {hasOldPrice && (
+              <span className="flex items-center gap-2">
+                <span className="text-sm line-through tabular-nums" style={{ color: p.oldPrice }}>
+                  {fmt(props.oldPrice)}
+                </span>
+                {discountSticker}
+              </span>
+            )}
+          </div>
+        );
+      case 'sticker-bar':
+        return (
+          <div className="flex flex-col items-center gap-1.5 text-center" data-testid="tpl-price" data-price-sticker="bar">
+            {hasOldPrice && (
+              <span className="flex items-center gap-2">
+                <span className="text-sm line-through tabular-nums" style={{ color: p.oldPrice }}>
+                  {fmt(props.oldPrice)}
+                </span>
+                {discountSticker}
+              </span>
+            )}
+            <span
+              className="max-w-full px-5 py-2.5 rounded-xl text-lg sm:text-xl font-black uppercase tabular-nums tracking-wide shadow-md break-words"
+              style={{ background: p.button, color: p.buttonText }}
+            >
+              Narxi: {fmt(props.price)}
+            </span>
+          </div>
+        );
+      case 'sticker-circle':
+        return (
+          <div
+            className="w-[92px] h-[92px] sm:w-[100px] sm:h-[100px] shrink-0 rounded-full flex flex-col items-center justify-center text-center shadow-xl px-1.5"
+            style={{ background: p.button, color: p.buttonText, border: '3px solid #ffffff' }}
+            data-testid="tpl-price"
+            data-price-sticker="circle"
+          >
+            {hasOldPrice && (
+              <span className="text-[10px] line-through tabular-nums opacity-80 leading-none">{Math.round(props.oldPrice).toLocaleString(props.locale)}</span>
+            )}
+            <span className={`${priceDigits.length > 9 ? 'text-xs' : priceDigits.length > 7 ? 'text-sm' : 'text-lg'} font-black tabular-nums leading-tight`}>
+              {priceDigits}
+            </span>
+            <span className="text-[10px] font-bold leading-none">{props.currency}</span>
+          </div>
+        );
+      case 'flash':
+        return (
+          <div data-testid="tpl-price" data-price-sticker="flash">
+            {hasOldPrice && (
+              <p className="text-base sm:text-lg font-bold line-through decoration-2 tabular-nums" style={{ color: p.oldPrice }}>
+                {fmt(props.oldPrice)}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span className="text-3xl sm:text-4xl font-black tabular-nums" style={{ color: p.price }}>
                 {fmt(props.price)}
               </span>
-            </span>
+              {discountSticker}
+            </div>
           </div>
         );
       case 'card':
@@ -451,9 +543,7 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
                 <span className="text-sm line-through tabular-nums" style={{ color: p.oldPrice }}>
                   {fmt(props.oldPrice)}
                 </span>
-                {props.discountBadge && (
-                  <span className="px-2 py-0.5 rounded-lg text-xs font-black text-white bg-red-600">{props.discountBadge}</span>
-                )}
+                {discountSticker}
               </span>
             )}
           </div>
@@ -522,10 +612,16 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
       if (tpl.timer === 'colon') {
         return (
           <div data-testid="countdown-timer" data-template-timer="colon" className="text-center">
-            <p className="text-sm mb-1" style={{ color: p.muted }}>
-              <span aria-hidden="true">👇 </span>
-              {heading}
-            </p>
+            {tpl.timerHeadingStrong ? (
+              <p className="text-base sm:text-lg font-black uppercase tracking-wider mb-2" style={{ color: p.accent }}>
+                {heading}
+              </p>
+            ) : (
+              <p className="text-sm mb-1" style={{ color: p.muted }}>
+                <span aria-hidden="true">👇 </span>
+                {heading}
+              </p>
+            )}
             <div className="flex items-start justify-center gap-1">
               {units.map((u, i) => (
                 <React.Fragment key={u.key}>
@@ -628,16 +724,68 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
     </div>
   ) : null;
 
-  const description = (
-    <div className="rounded-2xl p-4" style={alt}>
-      <h2 className="font-extrabold text-base mb-2 flex items-center gap-2">
-        <span aria-hidden="true">📦</span> Mahsulot haqida
-      </h2>
-      <div data-testid="product-description" className="text-sm leading-relaxed whitespace-pre-line break-words" style={{ color: p.muted }}>
-        {props.description}
-      </div>
+  const descriptionText = (
+    <div data-testid="product-description" className="text-sm leading-relaxed whitespace-pre-line break-words" style={{ color: p.muted }}>
+      {props.description}
     </div>
   );
+  const description =
+    tpl.descriptionStyle === 'plain' ? (
+      descriptionText
+    ) : tpl.descriptionStyle === 'boxed-center' ? (
+      <div className="rounded-2xl p-4 space-y-3" style={{ border: `1px solid ${p.border}`, background: p.surface }}>
+        <h2 className="mx-auto w-fit max-w-full px-4 py-1.5 rounded-xl text-center text-sm sm:text-base font-black uppercase tracking-wide break-words" style={{ background: p.surfaceAlt, color: p.accent }}>
+          {tpl.descriptionHeading}
+        </h2>
+        {descriptionText}
+      </div>
+    ) : (
+      <div className="rounded-2xl p-4" style={alt}>
+        <h2 className="font-extrabold text-base mb-2 flex items-center gap-2">
+          <span aria-hidden="true">📦</span> {tpl.descriptionHeading}
+        </h2>
+        {descriptionText}
+      </div>
+    );
+
+  const infoCards =
+    tpl.infoCards.length > 0 ? (
+      <div className="grid grid-cols-2 gap-2.5" data-testid="tpl-info-cards">
+        {tpl.infoCards.map(c => {
+          const Icon = TILE_ICONS[c.icon];
+          return (
+            <div key={c.title} className="rounded-2xl px-2.5 py-3.5 sm:p-4 flex flex-col items-center text-center gap-1.5 min-w-0 shadow-sm" style={alt}>
+              <span className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: tpl.dark ? 'rgba(255,255,255,0.08)' : p.surface }}>
+                <Icon className="w-5 h-5" style={{ color: p.accent }} />
+              </span>
+              <p className="text-sm font-extrabold leading-tight break-words">{c.title}</p>
+              <p className="text-[11px] sm:text-xs leading-snug break-words" style={{ color: p.muted }}>
+                {c.text}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    ) : null;
+
+  const checks =
+    tpl.checks.length > 0 ? (
+      <ul className="space-y-1.5" data-testid="tpl-checks">
+        {tpl.checks.map(c => (
+          <li key={c} className="flex items-center gap-2 text-sm font-semibold">
+            <CheckCircle className="w-4 h-4 shrink-0 text-emerald-500" />
+            <span className="min-w-0 break-words">{c}</span>
+          </li>
+        ))}
+      </ul>
+    ) : null;
+
+  const trustLine = tpl.trustLine ? (
+    <p className="flex items-center justify-center gap-1.5 text-xs text-center font-semibold" style={{ color: p.okText }} data-testid="tpl-trust-line">
+      <Lock className="w-3.5 h-3.5 shrink-0" />
+      <span className="min-w-0 break-words">{tpl.trustLine}</span>
+    </p>
+  ) : null;
 
   const faq = tpl.faq ? (
     <div>
@@ -741,6 +889,8 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
       <label htmlFor="tpl-name" className={labelCls}>
         {form.labels.name} <span className="text-red-500">*</span>
       </label>
+      <div className="relative">
+      {tpl.inputIcons && <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none" style={{ color: p.placeholder }} />}
       <input
         id="tpl-name"
         type="text"
@@ -749,9 +899,10 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
         onChange={e => form.onNameChange(e.target.value)}
         placeholder="Ismingizni kiriting"
         autoComplete="name"
-        className={fieldCls}
+        className={`${fieldCls} ${tpl.inputIcons ? 'pl-11' : ''}`}
         style={input}
       />
+      </div>
     </div>
   ) : null;
 
@@ -964,6 +1115,8 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
                 />
               </div>
             ) : (
+              <div className="relative">
+              {tpl.inputIcons && <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none" style={{ color: p.placeholder }} />}
               <input
                 id="order-phone"
                 type="tel"
@@ -976,9 +1129,10 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
                 onFocus={form.onPhoneFocus}
                 onKeyDown={form.onPhoneKeyDown}
                 placeholder="+998 90 123 45 67"
-                className={`${fieldCls} tracking-wide`}
+                className={`${fieldCls} tracking-wide ${tpl.inputIcons ? 'pl-11' : ''}`}
                 style={{ ...input, borderColor: form.phoneReady ? '#10b981' : p.inputBorder }}
               />
+              </div>
             )}
             {phoneHint}
           </div>
@@ -1016,6 +1170,106 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
       </button>
     </div>
   ) : null;
+
+  // In-page button that scrolls to the form; the round price sticker sits next to it, not on the photo
+  const inlineCta = (
+    <div className="flex items-center gap-3">
+      <button
+        type="button"
+        onClick={props.onScrollToForm}
+        data-testid="tpl-inline-cta"
+        className="flex-1 min-w-0 min-h-[52px] rounded-full px-4 py-2 font-black text-sm sm:text-base flex items-center justify-center gap-1.5 shadow-lg active:scale-[0.98] transition cursor-pointer"
+        style={{ background: p.button, color: p.buttonText }}
+      >
+        <span className="min-w-0 text-center leading-tight break-words">{form.customButtonText ?? tpl.inlineCtaText}</span>
+        <ArrowRight className="w-4 h-4 shrink-0" />
+      </button>
+      {tpl.price === 'sticker-circle' && price}
+    </div>
+  );
+
+  // ───────── flat (card-less) page ─────────
+  if (tpl.sections) {
+    const formSection = (
+      <div ref={props.formRef} className="scroll-mt-24 rounded-3xl p-4 sm:p-5 shadow-lg" style={card} data-testid="tpl-form-card">
+        {formBody}
+      </div>
+    );
+    const sectionEl = (key: string): React.ReactNode => {
+      switch (key) {
+        case 'stickyCta':
+          return stickyCta;
+        case 'timer':
+          return timer;
+        case 'gallery':
+          return gallery;
+        case 'title':
+          return titleEl;
+        case 'description':
+          return description;
+        case 'price':
+          return tpl.price === 'sticker-circle' && tpl.sections?.includes('cta') ? null : price;
+        case 'cta':
+          return inlineCta;
+        case 'chips':
+          return chips;
+        case 'checks':
+          return checks;
+        case 'infoCards':
+          return infoCards;
+        case 'tiles':
+          return tiles;
+        case 'form':
+          return formSection;
+        case 'trustLine':
+          return trustLine;
+        case 'noPrepay':
+          return noPrepay;
+        case 'footerIcons':
+          return footerIcons;
+        case 'urgency':
+          return urgency;
+        default:
+          return null;
+      }
+    };
+    return (
+      <div
+        data-testid="template-landing"
+        data-template={tpl.id}
+        className={`tpl-root ${props.previewMode ? 'min-h-full' : 'min-h-screen min-h-dvh'} w-full overflow-x-clip flex flex-col`}
+        style={rootStyle}
+      >
+        {topBar}
+        <main
+          className={`w-full max-w-[560px] mx-auto px-3 sm:px-4 pb-10 flex-1 min-w-0 space-y-5 ${
+            tpl.galleryBleed && tpl.sections[0] === 'gallery' ? 'pt-0 sm:pt-5' : tpl.sections[0] === 'stickyCta' ? 'pt-0' : 'pt-5'
+          }`}
+        >
+          {tpl.sections.map((entry, idx) => {
+            if (Array.isArray(entry)) {
+              const parts = entry.map(k => ({ k, el: sectionEl(k) })).filter(x => x.el);
+              if (parts.length === 0) return null;
+              return (
+                <div key={idx} className="rounded-3xl p-3 sm:p-4 space-y-4 shadow-xl" style={card}>
+                  {parts.map(x => (
+                    <React.Fragment key={x.k}>{x.el}</React.Fragment>
+                  ))}
+                </div>
+              );
+            }
+            const el = sectionEl(entry as string);
+            return el ? <React.Fragment key={idx}>{el}</React.Fragment> : null;
+          })}
+          <footer className="text-center text-xs" style={{ color: p.footerText }}>
+            <p onClick={props.onSecretClick} className="select-none py-2 px-3 inline-block cursor-default">
+              {props.footerText}
+            </p>
+          </footer>
+        </main>
+      </div>
+    );
+  }
 
   // ───────── page ─────────
   return (

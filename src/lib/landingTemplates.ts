@@ -12,15 +12,58 @@
 export const ORGANIC_TEMPLATE_ID = 'organik';
 
 export type GalleryLayout = 'thumbs-below' | 'thumbs-left' | 'arrows';
-export type PriceLayout = 'card' | 'dashed-box' | 'aksiya-center' | 'old-and-sale' | 'inline';
+/**
+ * 'sticker-*' / 'flash' prices are badges that sit next to the title or the CTA button — never on top
+ * of the product photo, so the photo stays fully visible and the price always reads clearly.
+ */
+export type PriceLayout =
+  | 'card'
+  | 'dashed-box'
+  | 'aksiya-center'
+  | 'old-and-sale'
+  | 'inline'
+  | 'sticker-pill'
+  | 'sticker-bar'
+  | 'sticker-circle'
+  | 'flash';
 export type TimerLayout = 'boxes' | 'tiles' | 'colon';
 export type FormLayout = 'standard' | 'prefix' | 'dial';
 export type TopBar = 'none' | 'static' | 'marquee';
-export type TileIcon = 'truck' | 'shield' | 'check' | 'phone' | 'price';
+export type TileIcon = 'truck' | 'shield' | 'check' | 'phone' | 'price' | 'box' | 'chat' | 'card' | 'tag' | 'clock' | 'pin';
 export interface TemplateTile {
   icon: TileIcon;
   text: string;
 }
+/** 2-column info card: icon, bold title, short text */
+export interface TemplateInfoCard {
+  icon: TileIcon;
+  title: string;
+  text: string;
+}
+export type DescriptionStyle = 'box' | 'boxed-center' | 'plain';
+export type TitleStyle = 'default' | 'center' | 'hero';
+/**
+ * Sections of a card-less ("flat") page, top to bottom. A nested array is rendered as one card.
+ * 'cta' is an in-page button that scrolls to the form (with the 'sticker-circle' price next to it);
+ * 'stickyCta' is the floating button that may hide near the form.
+ */
+export type FlatSection =
+  | 'stickyCta'
+  | 'timer'
+  | 'gallery'
+  | 'title'
+  | 'description'
+  | 'price'
+  | 'cta'
+  | 'chips'
+  | 'checks'
+  | 'infoCards'
+  | 'tiles'
+  | 'form'
+  | 'trustLine'
+  | 'noPrepay'
+  | 'footerIcons'
+  | 'urgency';
 
 export interface TemplatePalette {
   /** Page background */
@@ -93,6 +136,24 @@ export interface LandingTemplateConfig {
   noPrepayBox: boolean;
   footerIcons: boolean;
   uppercaseButton: boolean;
+  /** Card-less layout: when set, the page is these sections in this order (see FlatSection) */
+  sections: ReadonlyArray<FlatSection | readonly FlatSection[]> | null;
+  infoCards: TemplateInfoCard[];
+  /** Short green check list ("Yuqori sifatli mahsulot") */
+  checks: string[];
+  /** One-line note under the form ("100% xavfsiz ..."); '' = none */
+  trustLine: string;
+  descriptionStyle: DescriptionStyle;
+  descriptionHeading: string;
+  titleStyle: TitleStyle;
+  /** Main photo goes edge to edge on phones (no side gap, no rounding) */
+  galleryBleed: boolean;
+  /** User / phone icons inside the name and phone inputs */
+  inputIcons: boolean;
+  /** Text of the in-page 'cta' section button */
+  inlineCtaText: string;
+  /** Bold uppercase timer heading in the accent colour (instead of the small muted one) */
+  timerHeadingStrong: boolean;
 }
 
 const DARK_NAVY: TemplatePalette = {
@@ -174,7 +235,28 @@ const BASE_FLAGS = {
   noPrepayBox: false,
   footerIcons: false,
   uppercaseButton: false,
+  sections: null as LandingTemplateConfig['sections'],
+  infoCards: [] as TemplateInfoCard[],
+  checks: [] as string[],
+  trustLine: '',
+  descriptionStyle: 'box' as DescriptionStyle,
+  descriptionHeading: 'Mahsulot haqida',
+  titleStyle: 'default' as TitleStyle,
+  galleryBleed: false,
+  inputIcons: false,
+  inlineCtaText: 'Hoziroq xarid qilish',
+  timerHeadingStrong: false,
 };
+
+const TRUST_LINE = '100% xavfsiz to‘lov va ma’lumotlar himoyasi kafolatlanadi';
+const SERVICE_CARDS: TemplateInfoCard[] = [
+  { icon: 'truck', title: 'Yetkazish', text: 'O‘zbekiston bo‘ylab yetkazib beramiz' },
+  { icon: 'box', title: 'Mahsulot soni', text: 'Mahsulot soni cheklangan' },
+  { icon: 'chat', title: 'Bepul maslahat', text: 'Operator savollaringizga javob beradi' },
+  { icon: 'card', title: 'To‘lov', text: 'Mahsulotni olganingizda to‘laysiz' },
+];
+/** Flat page used by Retro Blue and Amirbek Design: photo, title, price badge, details, form, cards */
+const SHOWCASE_SECTIONS: FlatSection[] = ['gallery', 'title', 'price', 'timer', 'description', 'form', 'infoCards', 'trustLine'];
 
 /** Organic entry: rendered by the original landing blocks, the palette is unused. */
 const ORGANIC_TEMPLATE: LandingTemplateConfig = {
@@ -454,6 +536,185 @@ export const LANDING_TEMPLATES: readonly LandingTemplateConfig[] = [
     ],
     noPrepayBox: true,
     uppercaseButton: true,
+  },
+  {
+    ...BASE_FLAGS,
+    id: 'pulse-modern',
+    name: '11) Pulse Modern',
+    description: 'Pulse’ning yorug‘ varianti: tepada suzuvchi «Hoziroq Buyurtma Bering» tugmasi, to‘q sariq narx va ishonch belgilari.',
+    dark: false,
+    palette: {
+      ...LIGHT,
+      page: '#fff4ea',
+      surface: '#ffffff',
+      surfaceAlt: '#fff8f1',
+      border: '#fde2c8',
+      accent: '#ea580c',
+      price: '#ea580c',
+      timerText: '#ea580c',
+      inputBg: '#ffffff',
+      inputBorder: '#fbd5b5',
+      button: 'linear-gradient(90deg,#9a3412,#ea580c)',
+      topBar: 'linear-gradient(90deg,#ea580c,#dc2626)',
+      footerText: '#9a6a4a',
+    },
+    cardHeaderText: '⭐ SIFATLI MAHSULOT — TEZKOR YETKAZISH ⭐',
+    stickyCta: true,
+    stickyCtaText: 'Hoziroq Buyurtma Bering',
+    stickyCtaPlacement: 'top',
+    autoHideCtaNearForm: true,
+    trustChips: true,
+    noPrepayBox: true,
+    footerIcons: true,
+  },
+  {
+    ...BASE_FLAGS,
+    id: 'retro-blue',
+    name: '12) Retro Blue',
+    description: 'Oq-ko‘k: to‘liq kenglikdagi rasm, narx belgisi sarlavha ostida, «Hoziroq buyurtma bering» shakli va 4 ta xizmat kartasi.',
+    dark: false,
+    palette: {
+      ...LIGHT,
+      page: '#eef5ff',
+      surface: '#ffffff',
+      surfaceAlt: '#f1f7ff',
+      border: '#c7dcf7',
+      text: '#0f2547',
+      accent: '#1d4ed8',
+      price: '#1d4ed8',
+      timerText: '#1d4ed8',
+      button: 'linear-gradient(90deg,#1e40af,#2563eb)',
+      okBg: 'transparent',
+      okBorder: 'transparent',
+      okText: '#15803d',
+    },
+    sections: SHOWCASE_SECTIONS,
+    price: 'sticker-pill',
+    titleStyle: 'center',
+    galleryBleed: true,
+    descriptionStyle: 'boxed-center',
+    descriptionHeading: 'Mahsulot haqida batafsil',
+    formTitle: 'Hoziroq buyurtma bering',
+    uppercaseButton: true,
+    infoCards: SERVICE_CARDS,
+    trustLine: TRUST_LINE,
+  },
+  {
+    ...BASE_FLAGS,
+    id: 'amirbek-design',
+    name: '13) Amirbek Design',
+    description: 'Oq va bej: to‘liq kenglikdagi rasm, «NARXI» belgisi sarlavha ostida, ikonkali maydonlar va to‘q tugma.',
+    dark: false,
+    palette: {
+      ...LIGHT,
+      page: '#ffffff',
+      surface: '#ffffff',
+      surfaceAlt: '#efe3cc',
+      border: '#e2d3b5',
+      text: '#1c1917',
+      muted: '#57534e',
+      accent: '#1c1917',
+      price: '#1c1917',
+      timerText: '#1c1917',
+      inputBg: '#d9dce1',
+      inputBorder: '#c9cdd3',
+      inputText: '#111827',
+      placeholder: '#6b7280',
+      button: '#262626',
+      buttonText: '#ffffff',
+      okBg: 'transparent',
+      okBorder: 'transparent',
+      okText: '#44403c',
+    },
+    sections: SHOWCASE_SECTIONS,
+    price: 'sticker-bar',
+    titleStyle: 'center',
+    galleryBleed: true,
+    descriptionStyle: 'boxed-center',
+    descriptionHeading: 'Mahsulot haqida batafsil',
+    formTitle: '',
+    inputIcons: true,
+    infoCards: SERVICE_CARDS,
+    trustLine: TRUST_LINE,
+  },
+  {
+    ...BASE_FLAGS,
+    id: 'kitoblab',
+    name: '14) KitobLab',
+    description: 'Och havorang: katta ko‘k sarlavha, tavsif, «Hoziroq xarid qilish» tugmasi yonida doira narx, 4 ta afzallik kartasi.',
+    dark: false,
+    palette: {
+      ...LIGHT,
+      page: 'linear-gradient(180deg,#dbeefe 0%,#f3f9ff 45%,#ffffff 100%)',
+      surface: '#ffffff',
+      surfaceAlt: '#ffffff',
+      border: '#d6e6f8',
+      text: '#0f172a',
+      muted: '#475569',
+      accent: '#1a73e8',
+      price: '#1a73e8',
+      timerText: '#1a73e8',
+      button: 'linear-gradient(90deg,#1a73e8,#3b9bff)',
+      footerText: '#64748b',
+    },
+    sections: ['title', 'description', 'cta', 'gallery', 'timer', 'infoCards', 'form'],
+    price: 'sticker-circle',
+    titleStyle: 'hero',
+    descriptionStyle: 'plain',
+    inlineCtaText: 'Hoziroq xarid qilish',
+    infoCards: [
+      { icon: 'tag', title: 'Chegirmalar', text: 'Bugungi buyurtmalar uchun maxsus narx' },
+      { icon: 'chat', title: 'Bepul maslahat', text: 'Operator savollaringizga javob beradi' },
+      { icon: 'clock', title: 'Cheklangan taklif', text: 'Mahsulot soni cheklangan' },
+      { icon: 'truck', title: 'Tezkor yetkazib berish', text: 'O‘zbekiston bo‘ylab yetkazib beramiz' },
+    ],
+    noPrepayBox: true,
+  },
+  {
+    ...BASE_FLAGS,
+    id: 'flash-sale-blue',
+    name: '15) Flash Sale Blue',
+    description: 'To‘q ko‘k: tepada suzuvchi sariq tugma, «AKSIYA TUGASHIGA» taymeri, eski/yangi narx va chegirma belgisi.',
+    dark: true,
+    palette: {
+      ...DARK_NAVY,
+      page: '#0a1a3f',
+      surface: '#10265a',
+      surfaceAlt: '#0d2050',
+      border: 'rgba(147,197,253,0.22)',
+      muted: '#a9bddb',
+      accent: '#facc15',
+      price: '#facc15',
+      oldPrice: '#f87171',
+      timerText: '#ffffff',
+      timerLabel: '#93c5fd',
+      inputBg: '#0a1a3f',
+      inputBorder: 'rgba(147,197,253,0.3)',
+      button: 'linear-gradient(90deg,#f59e0b,#facc15)',
+      buttonText: '#111827',
+      topBar: 'linear-gradient(90deg,#f59e0b,#facc15)',
+      topBarText: '#111827',
+      okBg: 'transparent',
+      okBorder: 'transparent',
+      okText: '#4ade80',
+    },
+    sections: ['stickyCta', 'timer', ['gallery', 'title', 'description', 'price', 'checks'], 'infoCards', 'form', 'trustLine'],
+    price: 'flash',
+    timer: 'colon',
+    timerHeading: 'Aksiya tugashiga',
+    timerHeadingStrong: true,
+    descriptionStyle: 'plain',
+    stickyCta: true,
+    stickyCtaText: 'Hoziroq buyurtma bering',
+    stickyCtaPlacement: 'top',
+    autoHideCtaNearForm: true,
+    uppercaseButton: true,
+    checks: ['Yuqori sifatli mahsulot', 'Bepul maslahat'],
+    infoCards: [
+      { icon: 'pin', title: 'Yetkazish', text: 'O‘zbekiston bo‘ylab' },
+      { icon: 'shield', title: 'Kafolat', text: 'Sifat kafolati' },
+    ],
+    trustLine: TRUST_LINE,
   },
 ];
 

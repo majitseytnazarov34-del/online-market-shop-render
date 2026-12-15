@@ -3649,8 +3649,11 @@ async function runTests() {
         { type: 'video' as const },
       ];
       assert(
-        ids[0] === 'organik' && ids.length === 11 && new Set(ids).size === 11 &&
+        ids[0] === 'organik' && ids.length === 16 && new Set(ids).size === 16 &&
           ['blue-pro', 'sobrevenniy', 'emerald-aksiya', 'iphone-dial', 'tez-buyurtma-dark', 'tez-buyurtma', 'pulse-dark', 'trust-modern', 'chaqqon-light', 'chaqqon-dark'].every(id => ids.includes(id)) &&
+          ids.slice(11).join(',') === 'pulse-modern,retro-blue,amirbek-design,kitoblab,flash-sale-blue' &&
+          resolveCtaAutoHide('flash-sale-blue', 'default') === true && resolveCtaAutoHide('pulse-modern', 'default') === true &&
+          resolveCtaAutoHide('kitoblab', 'on') === false &&
           normalizeLandingTemplate('') === 'organik' && normalizeLandingTemplate('deleted-one') === 'organik' &&
           normalizeLandingTemplate(' Pulse-Dark ') === 'pulse-dark' &&
           resolveCtaAutoHide('pulse-dark', 'default') === true && resolveCtaAutoHide('pulse-dark', 'off') === false &&
