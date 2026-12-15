@@ -17,6 +17,7 @@ import { useTheme } from './theme/ThemeContext.tsx';
 import { useBrand } from './brand/BrandContext.tsx';
 import { catalogProductPath, parseStorefrontPath, parseStreamPath, promoPath, type StorefrontView } from './lib/siteLinks.ts';
 import { storefrontViewForType } from './lib/productType.ts';
+import { readLandingCache, removeLandingCache, writeLandingCache } from './lib/landingClientCache.ts';
 
 // Code splitting: ad-landing visitors (/promo/:slug, /lp/:slug) download only the landing page bundle.
 // Admin, partner, vendor and catalog screens are separate chunks loaded on demand.
@@ -48,7 +49,11 @@ function takeInlineBySlug(slug: string, view: StorefrontView, preview: boolean):
   if (data.view !== 'promo' || data.slug !== slug.trim().toLowerCase()) return null;
   const { status, body } = data.bySlug;
   delete data.bySlug;
-  if (status === 200 && body?.product) return { product: body.product };
+  if (status === 200 && body?.product) {
+    writeLandingCache(slugCacheKey(slug), { product: body.product });
+    return { product: body.product };
+  }
+  removeLandingCache(slugCacheKey(slug));
   return { error: body?.error || 'not_found', ...(body || {}), product: undefined };
 }
 
@@ -57,16 +62,75 @@ interface ByStreamResult {
   landingLanguage?: string;
 }
 
-/** By-stream payload: inlined by the server when it matches, otherwise fetched (throws when not found). */
-async function fetchProductByStream(code: string): Promise<ByStreamResult> {
+const slugCacheKey = (slug: string) => `slug:promo:${slug.trim().toLowerCase()}`;
+const streamCacheKey = (code: string) => `stream:${code}`;
+
+/**
+ * Network requests started ahead of time (in parallel) and handed over once to the code that needs
+ * them, so a landing never waits for one request to finish before the next one starts.
+ */
+const pendingRequests = new Map<string, Promise<unknown>>();
+function startRequest<T>(key: string, run: () => Promise<T>): Promise<T> {
+  let p = pendingRequests.get(key) as Promise<T> | undefined;
+  if (!p) {
+    p = run();
+    p.catch(() => {});
+    pendingRequests.set(key, p);
+  }
+  return p;
+}
+function takeRequest<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const p = pendingRequests.get(key) as Promise<T> | undefined;
+  if (p) {
+    pendingRequests.delete(key);
+    return p;
+  }
+  return run();
+}
+
+async function networkByStream(code: string): Promise<ByStreamResult> {
+  const token = localStorage.getItem('admin_token');
+  const res = await fetch(`/api/products/by-stream/${encodeURIComponent(code)}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    // Unknown / paused stream: forget the saved copy (network errors keep it)
+    if (res.status === 404) removeLandingCache(streamCacheKey(code));
+    throw new Error(data?.error || 'Serverda xatolik yuz berdi.');
+  }
+  if (data?.product && !token) writeLandingCache(streamCacheKey(code), data);
+  return data as ByStreamResult;
+}
+
+/**
+ * By-stream payload: inlined by the server when it matches, otherwise (cacheFirst) the copy saved on an
+ * earlier visit, otherwise fetched (throws when not found).
+ */
+async function fetchProductByStream(
+  code: string,
+  opts: { cacheFirst?: boolean; onCache?: () => void } = {}
+): Promise<ByStreamResult> {
   const data = typeof window !== 'undefined' ? window.__LANDING_DATA__ : undefined;
-  if (data?.stream && data.stream.code === code && !localStorage.getItem('admin_token')) {
+  const isAdmin = Boolean(localStorage.getItem('admin_token'));
+  if (data?.stream && data.stream.code === code && !isAdmin) {
     const { status, body } = data.stream;
     delete data.stream;
-    if (status === 200 && body?.product) return body as ByStreamResult;
+    if (status === 200 && body?.product) {
+      writeLandingCache(streamCacheKey(code), body);
+      return body as ByStreamResult;
+    }
+    removeLandingCache(streamCacheKey(code));
     throw new Error(body?.error || 'not_found');
   }
-  return apiRequest<ByStreamResult>(`/api/products/by-stream/${encodeURIComponent(code)}`);
+  if (opts.cacheFirst && !isAdmin) {
+    const cached = readLandingCache<ByStreamResult>(streamCacheKey(code));
+    if (cached?.product) {
+      opts.onCache?.();
+      return cached;
+    }
+  }
+  return takeRequest(`stream:${code}`, () => networkByStream(code));
 }
 
 function ScreenSpinner() {
@@ -95,9 +159,7 @@ interface BySlugResult {
   catalogAvailable?: boolean;
 }
 
-async function fetchProductBySlug(slug: string, view: StorefrontView, preview: boolean): Promise<BySlugResult> {
-  const inline = takeInlineBySlug(slug, view, preview);
-  if (inline) return inline;
+async function networkBySlug(slug: string, view: StorefrontView, preview: boolean): Promise<BySlugResult> {
   const params = new URLSearchParams({ view });
   if (preview) params.set('preview', 'true');
   const token = localStorage.getItem('admin_token');
@@ -105,8 +167,34 @@ async function fetchProductBySlug(slug: string, view: StorefrontView, preview: b
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) return { error: data?.error || 'not_found', ...data, product: undefined };
+  const publicPromo = view === 'promo' && !preview && !token;
+  if (!res.ok) {
+    if (publicPromo && res.status === 404) removeLandingCache(slugCacheKey(slug));
+    return { error: data?.error || 'not_found', ...data, product: undefined };
+  }
+  if (publicPromo && data?.product) writeLandingCache(slugCacheKey(slug), { product: data.product });
   return { product: data?.product };
+}
+
+const slugRequestKey = (slug: string, view: StorefrontView, preview: boolean) => `slug:${slug}:${view}:${preview ? 1 : 0}`;
+
+async function fetchProductBySlug(
+  slug: string,
+  view: StorefrontView,
+  preview: boolean,
+  opts: { cacheFirst?: boolean; onCache?: () => void } = {}
+): Promise<BySlugResult> {
+  const inline = takeInlineBySlug(slug, view, preview);
+  if (inline) return inline;
+  // Returning buyer, no inlined data: draw the saved copy now, the caller refreshes it in the background
+  if (opts.cacheFirst && view === 'promo' && !preview && !localStorage.getItem('admin_token')) {
+    const cached = readLandingCache<BySlugResult>(slugCacheKey(slug));
+    if (cached?.product) {
+      opts.onCache?.();
+      return { product: cached.product };
+    }
+  }
+  return takeRequest(slugRequestKey(slug, view, preview), () => networkBySlug(slug, view, preview));
 }
 
 /** Rewrites the address bar (keeps utm / stream / fbclid query params) without reloading. */
@@ -216,7 +304,19 @@ export default function App() {
     setFollowSystemTheme(shouldAutoFollowSystem);
   }, [isPartnerMode, isVendorApplyMode, isAdminMode, adminUser, isSecretLoginOpen, setFollowSystemTheme]);
 
-  const loadRouteContent = useCallback(async (route: RouteState, authenticatedUser: AdminUser | null) => {
+  const loadRouteContent = useCallback(async (
+    route: RouteState,
+    authenticatedUser: AdminUser | null,
+    opts: { allowCache?: boolean } = { allowCache: true }
+  ): Promise<void> => {
+    // Saved copies are used only for public visitors; a page drawn from one is refreshed right after
+    let usedCache = false;
+    const cacheOpts = {
+      cacheFirst: Boolean(opts.allowCache) && !authenticatedUser,
+      onCache: () => {
+        usedCache = true;
+      },
+    };
     if (route.isPartnerMode) {
       setIsPartnerMode(true);
       setIsVendorApplyMode(false);
@@ -254,7 +354,11 @@ export default function App() {
       if (route.slug) {
         const wanted: StorefrontView = route.view === 'catalog' ? 'catalog' : 'promo';
         const preview = Boolean(authenticatedUser);
-        let result = await fetchProductBySlug(route.slug, wanted, preview);
+        // Owner-stream landing (/promo/:slug?stream=CODE): the stream payload is requested in parallel
+        if (route.streamCode && wanted === 'promo' && !window.__LANDING_DATA__?.stream && !(cacheOpts.cacheFirst && readLandingCache(streamCacheKey(route.streamCode)))) {
+          startRequest(`stream:${route.streamCode}`, () => networkByStream(route.streamCode!));
+        }
+        let result = await fetchProductBySlug(route.slug, wanted, preview, cacheOpts);
         let finalView: StorefrontView = wanted;
 
         // Page type disabled for this product in admin → open the other page type if it is enabled
@@ -293,7 +397,7 @@ export default function App() {
         let slugLanguage: LandingLanguage = 'uz';
         if (product && finalView === 'promo' && route.streamCode) {
           try {
-            const streamRes = await fetchProductByStream(route.streamCode);
+            const streamRes = await fetchProductByStream(route.streamCode, cacheOpts);
             if (streamRes.product?.id === product.id) {
               slugLanguage = normalizeLandingLanguage(streamRes.landingLanguage);
               if (slugLanguage === 'kaa') {
@@ -312,7 +416,7 @@ export default function App() {
         let streamProduct: Product | null = null;
         let streamLanguage: LandingLanguage = 'uz';
         try {
-          const streamRes = await fetchProductByStream(route.streamCode);
+          const streamRes = await fetchProductByStream(route.streamCode, cacheOpts);
           streamProduct = streamRes.product || null;
           streamLanguage = normalizeLandingLanguage(streamRes.landingLanguage);
         } catch {
@@ -341,6 +445,36 @@ export default function App() {
       }
     } catch {
       setCurrentProduct(null);
+    }
+
+    // Stale-while-revalidate: the page was drawn from the browser cache; fetch the live data and redraw
+    // only when something changed (same product id → no remount, ViewContent is not repeated).
+    if (usedCache) {
+      const slugKey =
+        route.slug && route.view !== 'catalog' ? slugRequestKey(route.slug, 'promo', false) : null;
+      const before = {
+        slug: route.slug ? readLandingCache(slugCacheKey(route.slug)) : null,
+        stream: route.streamCode ? readLandingCache(streamCacheKey(route.streamCode)) : null,
+      };
+      const jobs: Array<Promise<unknown>> = [];
+      if (slugKey && route.slug) jobs.push(startRequest(slugKey, () => networkBySlug(route.slug!, 'promo', false)));
+      if (route.streamCode) jobs.push(startRequest(`stream:${route.streamCode}`, () => networkByStream(route.streamCode!)));
+      Promise.allSettled(jobs).then(() => {
+        const after = {
+          slug: route.slug ? readLandingCache(slugCacheKey(route.slug)) : null,
+          stream: route.streamCode ? readLandingCache(streamCacheKey(route.streamCode)) : null,
+        };
+        const changed =
+          JSON.stringify(before.slug) !== JSON.stringify(after.slug) ||
+          JSON.stringify(before.stream) !== JSON.stringify(after.stream);
+        if (changed) {
+          // The started requests are handed over (no second download)
+          loadRouteContent(route, authenticatedUser, { allowCache: false });
+        } else {
+          if (slugKey) pendingRequests.delete(slugKey);
+          if (route.streamCode) pendingRequests.delete(`stream:${route.streamCode}`);
+        }
+      });
     }
   }, []);
 
@@ -378,6 +512,15 @@ export default function App() {
 
       let authenticatedUser: AdminUser | null = null;
       const token = localStorage.getItem('admin_token');
+      if (token && !route.isAdminMode && (route.slug || route.streamCode)) {
+        // Signed-in admin opening a landing: request the (preview) product together with the session check
+        // instead of after it. The server decides from the session whether preview data is allowed.
+        if (route.slug) {
+          const wanted: StorefrontView = route.view === 'catalog' ? 'catalog' : 'promo';
+          startRequest(slugRequestKey(route.slug, wanted, true), () => networkBySlug(route.slug!, wanted, true));
+        }
+        if (route.streamCode) startRequest(`stream:${route.streamCode}`, () => networkByStream(route.streamCode!));
+      }
       if (token) {
         try {
           const authData = await apiRequest<{ user: AdminUser }>('/api/auth/me');

@@ -431,6 +431,12 @@ export interface TranslationDictionary {
     errSave: string;
     copyProductNotice: string;
     imageLimitsHint: string;
+    optimizeImagesBtn: string;
+    optimizeImagesHint: string;
+    optimizeImagesBusy: string;
+    optimizeImagesResult: string;
+    optimizeImagesNone: string;
+    optimizeImagesFailed: string;
     videoLimitsHint: string;
     uploadingProgressPrefix: string;
     errDiscountPriceInvalid: string;

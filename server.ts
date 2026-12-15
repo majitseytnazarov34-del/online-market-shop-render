@@ -23,6 +23,7 @@ import { ensureCatalogPermissions, ensureSchemaExtensions } from './src/db/seed.
 import { getSiteSettings } from './src/server/siteSettings.ts';
 import { MetaMarketingService } from './src/server/metaService.ts';
 import { isValidStreamCode, loadPublicLandingBySlug, loadPublicLandingByStream } from './src/server/landingData.ts';
+import { ORGANIC_TEMPLATE_ID, normalizeLandingTemplate } from './src/lib/landingTemplates.ts';
 import fs from 'fs';
 import zlib from 'zlib';
 
@@ -52,11 +53,41 @@ function isPreloadableImage(url: unknown): url is string {
 const LANDING_INLINE_TIMEOUT_MS = 1200;
 
 /**
+ * Built JS files of the lazy landing-template renderer (entry chunk + its own imports), read from Vite's
+ * build manifest. When a landing uses a template, the HTML preloads them, so the template code downloads
+ * in parallel with the main bundle instead of after it (one round trip less on mobile networks).
+ */
+let templateChunkFiles: string[] | null = null;
+function getTemplateChunkFiles(distPath: string): string[] {
+  if (templateChunkFiles) return templateChunkFiles;
+  templateChunkFiles = [];
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(distPath, '.vite', 'manifest.json'), 'utf8')) as Record<
+      string,
+      { file: string; imports?: string[]; isEntry?: boolean }
+    >;
+    const key = 'src/components/public/templates/TemplateLanding.tsx';
+    const seen = new Set<string>();
+    const visit = (k: string) => {
+      const entry = manifest[k];
+      if (!entry || seen.has(k) || entry.isEntry) return;
+      seen.add(k);
+      templateChunkFiles!.push(`/${entry.file}`);
+      (entry.imports || []).forEach(visit);
+    };
+    visit(key);
+  } catch {
+    // No manifest (dev server / old build): the chunk simply loads on demand as before
+  }
+  return templateChunkFiles;
+}
+
+/**
  * For /promo/:slug, /lp/:slug, /p/:slug, ?p=slug, /oqim/:code and ?stream=CODE (public visitors only):
  * a <script> with the same payload the client would fetch from /api/products/by-slug|by-stream, plus a
  * high-priority preload of the hero image. Returns '' when nothing applies or the data is not ready in time.
  */
-async function buildLandingInline(req: express.Request): Promise<string> {
+async function buildLandingInline(req: express.Request, templateFiles: string[] = []): Promise<string> {
   try {
     // Admin sessions use live preview data from the API (unpublished products etc.)
     if (req.cookies?.admin_session) return '';
@@ -80,22 +111,29 @@ async function buildLandingInline(req: express.Request): Promise<string> {
 
     const data: Record<string, unknown> = { v: 1 };
     let heroImage: unknown = null;
+    let landingProduct: any = null;
     if (slug && bySlug) {
       data.slug = slug.toLowerCase();
       data.view = 'promo';
       data.bySlug = bySlug;
-      if (bySlug.status === 200) heroImage = (bySlug.body as any)?.product?.mainImage;
+      if (bySlug.status === 200) landingProduct = (bySlug.body as any)?.product;
     }
     if (streamCode && byStream) {
       data.stream = { code: streamCode, ...byStream };
-      if (!heroImage && byStream.status === 200) heroImage = (byStream.body as any)?.product?.mainImage;
+      if (!landingProduct && byStream.status === 200) landingProduct = (byStream.body as any)?.product;
     }
     if (!data.bySlug && !data.stream) return '';
+    heroImage = landingProduct?.mainImage;
 
     const preload = isPreloadableImage(heroImage)
       ? `<link rel="preload" as="image" href="${escapeHtmlAttr(heroImage)}" fetchpriority="high" referrerpolicy="no-referrer">`
       : '';
-    return `${preload}<script>window.__LANDING_DATA__=${jsonForInlineScript(data)}</script>`;
+    const usesTemplate =
+      landingProduct && normalizeLandingTemplate(landingProduct.landingTemplate) !== ORGANIC_TEMPLATE_ID;
+    const modulePreload = usesTemplate
+      ? templateFiles.map(f => `<link rel="modulepreload" crossorigin href="${escapeHtmlAttr(f)}">`).join('')
+      : '';
+    return `${preload}${modulePreload}<script>window.__LANDING_DATA__=${jsonForInlineScript(data)}</script>`;
   } catch {
     return '';
   }
@@ -235,6 +273,8 @@ async function startServer() {
       '/assets',
       express.static(assetsDir, { index: false, maxAge: '365d', immutable: true, fallthrough: true })
     );
+    // Build manifest is read by the server only (template preload), never served
+    app.use('/.vite', (_req, res) => res.status(404).end());
     app.use(express.static(distPath, { index: false, maxAge: '1h' }));
     const indexPath = path.resolve(distPath, 'index.html');
     let indexTemplate: string | null = null;
@@ -254,7 +294,7 @@ async function startServer() {
           .replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${desc}$2`);
         // Direct-response landings: inline the (cached) product payload + preload the hero image,
         // so the page renders without waiting for a second API round trip on slow mobile networks.
-        const inline = await buildLandingInline(req);
+        const inline = await buildLandingInline(req, getTemplateChunkFiles(distPath));
         if (inline) html = html.replace('</head>', `${inline}</head>`);
         res.setHeader('Cache-Control', 'no-cache');
         res.type('html').send(html);

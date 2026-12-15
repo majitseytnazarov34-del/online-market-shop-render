@@ -330,6 +330,17 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const activeSlide = gallerySlides[safeGalleryIndex] ?? { type: 'image' as const, src: product.mainImage, imageIndex: 0 };
   const activeMedia: 'image' | 'video' = activeSlide.type;
   const selectedImage = activeSlide.type === 'image' ? activeSlide.src : product.mainImage;
+  /**
+   * The hero photo gets the whole connection first: thumbnails (other full-size photos) start loading
+   * only after it is shown, or after a short fallback delay, so they never slow the first screen down.
+   */
+  const [heroReady, setHeroReady] = useState<boolean>(() => !product.mainImage);
+  const markHeroReady = React.useCallback(() => setHeroReady(true), []);
+  useEffect(() => {
+    if (heroReady) return;
+    const timer = window.setTimeout(() => setHeroReady(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, [heroReady]);
 
 
   // Standardized guarantee lines (or custom trust badges edited by admin)
@@ -504,8 +515,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   };
 
   // Track ViewContent and affiliate stream visit on mount (skipped during admin 9:16 preview)
+  // Once per product: a background refresh of the same product (cached page → fresh data) must not repeat it
+  const viewTrackedForRef = useRef<string | number | null>(null);
   useEffect(() => {
     if (previewMode) return;
+    if (viewTrackedForRef.current === product.id) return;
+    viewTrackedForRef.current = product.id;
     trackStreamVisitOnce();
     trackPixelEvent('ViewContent', {
       content_name: product.title,
@@ -899,8 +914,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   onClick={() => openLightbox(safeGalleryIndex)}
                   aria-label={t.video.openLarge}
                   data-testid="gallery-main"
-                  className="block w-full h-full cursor-zoom-in"
+                  className="relative block w-full h-full cursor-zoom-in"
                 >
+                  {/* Soft shimmer (same square frame) until the photo paints over it */}
+                  {!heroReady && (
+                    <span aria-hidden="true" className="absolute inset-0 animate-pulse bg-gradient-to-br from-slate-200 to-slate-100 dark:from-white/[0.06] dark:to-white/[0.02]" />
+                  )}
                   <img
                     key={selectedImage}
                     src={selectedImage}
@@ -912,7 +931,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     fetchPriority={safeGalleryIndex === 0 ? 'high' : 'auto'}
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    onLoad={markHeroReady}
+                    onError={markHeroReady}
+                    className="relative w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                 </button>
               ) : (
@@ -950,16 +971,21 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                           : 'border-slate-200 dark:border-white/[0.08] opacity-75 hover:opacity-100'
                       }`}
                     >
-                      <img
-                        src={img}
-                        alt={`${product.title} ${idx + 1}`}
-                        width={64}
-                        height={64}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
+                      {heroReady ? (
+                        <img
+                          src={img}
+                          alt={`${product.title} ${idx + 1}`}
+                          width={64}
+                          height={64}
+                          loading="lazy"
+                          fetchPriority="low"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span aria-hidden="true" className="block w-full h-full animate-pulse bg-slate-200 dark:bg-white/[0.06]" />
+                      )}
                     </button>
                   );
                 })}
@@ -1658,6 +1684,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             )}
             slides={gallerySlides}
             activeIndex={safeGalleryIndex}
+            heroReady={heroReady}
+            onHeroLoad={markHeroReady}
             onSelectSlide={handleSelectGalleryIndex}
             onOpenSlide={openLightbox}
             onTouchStart={handleGalleryTouchStart}

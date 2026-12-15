@@ -39,6 +39,9 @@ export interface TemplateLandingProps {
   description: React.ReactNode;
   slides: ReadonlyArray<{ type: 'image' | 'video'; src?: string }>;
   activeIndex: number;
+  /** Hero photo painted (or fallback delay passed): thumbnails may start loading */
+  heroReady: boolean;
+  onHeroLoad: () => void;
   onSelectSlide: (idx: number) => void;
   onOpenSlide: (idx: number) => void;
   onTouchStart: (e: React.TouchEvent) => void;
@@ -290,8 +293,9 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
           data-testid="gallery-main"
           className="relative block w-full h-full cursor-zoom-in"
         >
-          {/* Blurred copy fills the frame behind a non-square photo */}
-          <img src={active.src} alt="" aria-hidden="true" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-60" />
+          {!props.heroReady && <span aria-hidden="true" className="absolute inset-0 animate-pulse" style={{ background: p.surfaceAlt }} />}
+          {/* Blurred copy fills the frame behind a non-square photo (same URL: no extra download) */}
+          <img src={active.src} alt="" aria-hidden="true" referrerPolicy="no-referrer" decoding="async" className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-60" />
           <img
             key={active.src}
             src={active.src}
@@ -300,6 +304,8 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
             fetchPriority={props.activeIndex === 0 ? 'high' : 'auto'}
             decoding="async"
             referrerPolicy="no-referrer"
+            onLoad={props.onHeroLoad}
+            onError={props.onHeroLoad}
             className="relative w-full h-full object-contain tpl-slide-in"
           />
         </button>
@@ -363,8 +369,10 @@ export const TemplateLanding: React.FC<TemplateLandingProps> = props => {
               <Play className="w-4 h-4 text-white fill-white" />
             </span>
           </>
+        ) : props.heroReady ? (
+          <img src={s.src} alt="" loading="lazy" fetchPriority="low" decoding="async" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
         ) : (
-          <img src={s.src} alt="" loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+          <span aria-hidden="true" className="block w-full h-full animate-pulse" style={{ background: p.surfaceAlt }} />
         )}
       </button>
     );

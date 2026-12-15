@@ -25,6 +25,7 @@ import {
   Plus,
   ExternalLink,
   ShieldCheck,
+  Zap,
 } from 'lucide-react';
 import { normalizeOtpChannel, OTP_CHANNELS, type OtpChannel } from '../../../lib/phoneSecurity.ts';
 import { Product, ProductCreative, ProductVariant, VendorOption } from '../../../types/index.ts';
@@ -80,6 +81,7 @@ import {
   type GalleryMode,
 } from '../../../lib/landingTemplates.ts';
 import { DevicePreviewFrame, PREVIEW_DEVICES, type PreviewDevice } from './DevicePreviewFrame.tsx';
+import { blobToDataUrl, fetchImageBlob, isLikelyOptimizedUrl, optimizeImageBlob } from '../../../lib/imageOptimize.ts';
 import type { ProductType } from '../../../types/index.ts';
 
 interface ProductEditorModalProps {
@@ -229,6 +231,11 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [isUploadingMain, setIsUploadingMain] = useState(false);
   const [mainUploadProgress, setMainUploadProgress] = useState<number>(0);
   const [isUploadingExtra, setIsUploadingExtra] = useState(false);
+  const [optimizeStatus, setOptimizeStatus] = useState<{ busy: boolean; text: string | null; tone: 'ok' | 'warn' }>({
+    busy: false,
+    text: null,
+    tone: 'ok',
+  });
   const [extraUploadProgress, setExtraUploadProgress] = useState<number>(0);
   const [isUploadingVideo, setIsUploadingVideo] = useState(false);
   const [videoUploadProgress, setVideoUploadProgress] = useState<number>(0);
@@ -600,16 +607,18 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
     if (!validImageMime && !validImageExt) {
       throw new Error(t.productEditor.errImageType);
     }
-    if (file.size > 5 * 1024 * 1024) {
+    // Large photos are accepted: they are scaled down and re-encoded as WebP before upload
+    if (file.size > 25 * 1024 * 1024) {
       throw new Error(t.productEditor.errImageSize);
     }
 
     onProgress(5);
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error(t.productEditor.errFileRead));
-      reader.readAsDataURL(file);
+    const optimized = await optimizeImageBlob(file);
+    if (optimized.blob.size > 5 * 1024 * 1024) {
+      throw new Error(t.productEditor.errImageSize);
+    }
+    const dataUrl = await blobToDataUrl(optimized.blob).catch(() => {
+      throw new Error(t.productEditor.errFileRead);
     });
 
     const res = await uploadWithProgress(
@@ -638,6 +647,68 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setMainUploadProgress(0);
       e.target.value = '';
     }
+  };
+
+  /**
+   * Re-encodes already uploaded heavy photos (e.g. 2.6 MB PNG creatives) as light WebP copies and puts the
+   * new URLs into the form; the admin then saves the product. The old files stay untouched in storage.
+   */
+  const handleOptimizeImages = async () => {
+    if (optimizeStatus.busy) return;
+    const mainUrl = mainImage.trim();
+    const extras = additionalImages.split('\n').map((u: string) => u.trim()).filter(Boolean);
+    const targets = Array.from(new Set([mainUrl, ...extras].filter(u => u && !isLikelyOptimizedUrl(u))));
+    if (targets.length === 0) {
+      setOptimizeStatus({ busy: false, text: t.productEditor.optimizeImagesNone, tone: 'ok' });
+      return;
+    }
+    setOptimizeStatus({ busy: true, text: t.productEditor.optimizeImagesBusy.replace('{n}', `0/${targets.length}`), tone: 'ok' });
+    const replaced = new Map<string, string>();
+    let before = 0;
+    let after = 0;
+    let failed = 0;
+    for (let i = 0; i < targets.length; i++) {
+      const url = targets[i];
+      try {
+        const blob = await fetchImageBlob(url);
+        const optimized = await optimizeImageBlob(blob);
+        before += blob.size;
+        if (optimized.changed) {
+          const res = await uploadWithProgress(
+            '/api/products/upload-image',
+            JSON.stringify({ dataUrl: await blobToDataUrl(optimized.blob) }),
+            'application/json',
+            () => {},
+            t.productEditor.errMainUpload
+          );
+          replaced.set(url, res.url);
+          after += optimized.blob.size;
+        } else {
+          after += blob.size;
+        }
+      } catch {
+        failed += 1;
+      }
+      setOptimizeStatus({ busy: true, text: t.productEditor.optimizeImagesBusy.replace('{n}', `${i + 1}/${targets.length}`), tone: 'ok' });
+    }
+    if (replaced.size > 0) {
+      if (replaced.has(mainUrl)) setMainImage(replaced.get(mainUrl)!);
+      setAdditionalImages(extras.map((u: string) => replaced.get(u) ?? u).join('\n'));
+    }
+    const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
+    const parts: string[] = [];
+    if (replaced.size > 0) {
+      parts.push(
+        t.productEditor.optimizeImagesResult
+          .replace('{count}', String(replaced.size))
+          .replace('{before}', kb(before))
+          .replace('{after}', kb(after))
+      );
+    } else if (failed < targets.length) {
+      parts.push(t.productEditor.optimizeImagesNone);
+    }
+    if (failed > 0) parts.push(t.productEditor.optimizeImagesFailed.replace('{count}', String(failed)));
+    setOptimizeStatus({ busy: false, text: parts.join(' '), tone: failed > 0 ? 'warn' : 'ok' });
   };
 
   const handleExtraImagesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1520,6 +1591,37 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {/* One click: heavy photos already uploaded → light WebP copies (faster ad landing) */}
+                  {(mainImage.trim() || extraImagesList.length > 0) && (
+                    <div className="pt-3 border-t border-slate-200 dark:border-[#32343d]" data-testid="optimize-images-block">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 flex-1 min-w-[180px]">
+                          {t.productEditor.optimizeImagesHint}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleOptimizeImages}
+                          disabled={optimizeStatus.busy || isUploadingMain || isUploadingExtra}
+                          data-testid="optimize-images-btn"
+                          className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                        >
+                          <Zap className="w-3.5 h-3.5" />
+                          {t.productEditor.optimizeImagesBtn}
+                        </button>
+                      </div>
+                      {optimizeStatus.text && (
+                        <p
+                          data-testid="optimize-images-status"
+                          className={`mt-2 text-[11px] font-semibold ${
+                            optimizeStatus.tone === 'warn' ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'
+                          }`}
+                        >
+                          {optimizeStatus.text}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {/* Video URL Field & MP4 File Upload */}
                   <div className="pt-3 border-t border-slate-200 dark:border-[#32343d]">

@@ -181,6 +181,9 @@ import {
   invalidateLandingCache,
   invalidateLandingCacheOnWrite,
   landingCacheStats,
+  ageLandingCacheEntryForTests,
+  LANDING_CACHE_TTL_MS,
+  LANDING_CACHE_STALE_MS,
   PUBLIC_LANDING_CACHE_CONTROL,
 } from '../landingCache.ts';
 import { loadPublicLandingBySlug, loadPublicLandingByStream, publicProductColumns } from '../landingData.ts';
@@ -3663,6 +3666,32 @@ async function runTests() {
           normalizeGalleryMode('auto') === 'auto' && normalizeGalleryMode('x') === 'manual' &&
           normalizeGalleryInterval(1) === 2 && normalizeGalleryInterval(99) === 15 && normalizeGalleryInterval('abc') === 4,
         'Test 97: template list keeps "organik" first and as fallback; floating CTA hide follows template / product setting; auto gallery rotates photos only (a video slide is never auto-entered or left)'
+      );
+    }
+
+    // 98. Landing cache stale-while-revalidate: an expired entry is served at once and refreshed in the background
+    {
+      invalidateLandingCache('swr test');
+      let n = 0;
+      const loader = async () => {
+        n += 1;
+        await new Promise(r => setTimeout(r, 30));
+        return { status: 200, body: { n } };
+      };
+      await getOrLoadLanding('t:swr', loader);
+      ageLandingCacheEntryForTests('t:swr', LANDING_CACHE_TTL_MS + 1000);
+      const t0 = Date.now();
+      const stale = await getOrLoadLanding('t:swr', loader);
+      const staleMs = Date.now() - t0;
+      const staleAgain = await getOrLoadLanding('t:swr', loader); // refresh still running: no second load
+      await new Promise(r => setTimeout(r, 60));
+      const fresh = await getOrLoadLanding('t:swr', loader);
+      ageLandingCacheEntryForTests('t:swr', LANDING_CACHE_TTL_MS + LANDING_CACHE_STALE_MS + 1000);
+      const tooOld = await getOrLoadLanding('t:swr', loader);
+      invalidateLandingCache('swr test end');
+      assert(
+        (stale.body as any).n === 1 && staleMs < 20 && (staleAgain.body as any).n === 1 && (fresh.body as any).n === 2 && (tooOld.body as any).n === 3 && n === 3,
+        'Test 98: landing cache serves an expired entry instantly (stale-while-revalidate) with one background refresh; very old entries reload'
       );
     }
 
