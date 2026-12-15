@@ -218,17 +218,16 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const [sizeError, setSizeError] = useState(false);
   const [quantity, setQuantity] = useState<number>(initialQty);
   const [honeypot, setHoneypot] = useState(''); // Anti-spam honeypot
-  // After the plain "order accepted" modal is closed the landing form stays locked in this tab
-  // (no accidental duplicate order); survives a reload via sessionStorage.
-  const orderDoneKey = `oms_order_done_${String(product.slug || product.id)}`;
-  const [orderLocked, setOrderLocked] = useState<boolean>(() => {
-    if (previewMode) return false;
+  // Older builds kept a per-tab "order done" lock in sessionStorage; drop it so a returning
+  // customer never lands on a frozen "order accepted" card.
+  const legacyOrderDoneKey = `oms_order_done_${String(product.slug || product.id)}`;
+  useEffect(() => {
     try {
-      return window.sessionStorage.getItem(orderDoneKey) === '1';
+      window.sessionStorage.removeItem(legacyOrderDoneKey);
     } catch {
-      return false;
+      // storage blocked: nothing to clean
     }
-  });
+  }, [legacyOrderDoneKey]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Optional 18+ / phone confirmation (only products with requirePhoneOtp + a delivery channel)
@@ -522,7 +521,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     setErrorMessage(null);
   };
 
-  /** Plain confirmation closed: clear the form, lock it (no duplicate order) and try to leave the page. */
+  /**
+   * Plain confirmation closed: clear the form and leave the page. window.close() works only for
+   * script-opened tabs / some in-app browsers; when the tab stays open we navigate to about:blank
+   * so the customer is never stuck on the landing. No lock is kept for a later visit.
+   */
   const finishPlainOrder = () => {
     setSuccessData(null);
     setCustomerName('');
@@ -532,18 +535,19 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     setQuantity(initialQty);
     setHoneypot('');
     setErrorMessage('');
-    setOrderLocked(true);
-    try {
-      window.sessionStorage.setItem(orderDoneKey, '1');
-    } catch {
-      // storage blocked: the in-memory lock still holds for this page view
-    }
-    // Closes the tab / in-app browser where allowed; browsers that refuse simply keep the locked page.
     try {
       window.close();
     } catch {
-      // ignore
+      // ignore: fall through to about:blank
     }
+    window.setTimeout(() => {
+      if (window.closed) return;
+      try {
+        window.location.replace('about:blank');
+      } catch {
+        // ignore
+      }
+    }, 150);
   };
 
   const handlePhoneFocus = (e: React.FocusEvent<HTMLInputElement>) => {
@@ -1111,17 +1115,6 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               </div>
             )}
 
-            {orderLocked ? (
-              <div
-                data-testid="order-locked"
-                role="status"
-                className="rounded-2xl border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 p-4 sm:p-5 text-center"
-              >
-                <CheckCircle className="w-9 h-9 mx-auto text-emerald-600 dark:text-emerald-400" />
-                <p className="mt-2 text-base sm:text-lg font-black text-slate-900 dark:text-white">{t.successModal.title}</p>
-                <p className="mt-1.5 text-sm leading-snug text-slate-700 dark:text-zinc-200">{t.successModal.operatorNote}</p>
-              </div>
-            ) : (
             <form onSubmit={handleSubmitOrder} className="space-y-4">
               {/* Honeypot field */}
               <input
@@ -1398,7 +1391,6 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 </p>
               </div>
             </form>
-            )}
           </div>
           </section>
     </>
