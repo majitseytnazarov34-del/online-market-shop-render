@@ -8,6 +8,12 @@ import { products, productCreatives, sessions, vendors, leads } from '../../db/s
 import { eq, desc, and, gt, sql } from 'drizzle-orm';
 import { normalizeProductType } from '../../lib/productType.ts';
 import { normalizeTimerStyle, normalizeTimerMode, normalizeTimerAccent } from '../../lib/timerStyles.ts';
+import {
+  normalizeCtaAutoHide,
+  normalizeGalleryInterval,
+  normalizeGalleryMode,
+  normalizeLandingTemplate,
+} from '../../lib/landingTemplates.ts';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import {
@@ -600,6 +606,10 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       timerStyle: normalizeTimerStyle(body.timerStyle),
       timerMode: normalizeTimerMode(body.timerMode),
       timerAccent: normalizeTimerAccent(body.timerAccent),
+      landingTemplate: normalizeLandingTemplate(body.landingTemplate),
+      ctaAutoHide: normalizeCtaAutoHide(body.ctaAutoHide),
+      galleryMode: normalizeGalleryMode(body.galleryMode),
+      galleryIntervalSec: normalizeGalleryInterval(body.galleryIntervalSec),
       expiredMessage: body.expiredMessage !== undefined ? body.expiredMessage : 'Ushbu taklif muddati tugadi!',
       promoBadge: body.promoBadge !== undefined ? body.promoBadge : '50% CHEGIRMA',
       discountBadgeText: normalizeDiscountBadgeText(body.discountBadgeText),
@@ -853,6 +863,14 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
       timerStyle: body.timerStyle !== undefined ? normalizeTimerStyle(body.timerStyle) : existingRows[0].timerStyle,
       timerMode: body.timerMode !== undefined ? normalizeTimerMode(body.timerMode) : existingRows[0].timerMode,
       timerAccent: body.timerAccent !== undefined ? normalizeTimerAccent(body.timerAccent) : existingRows[0].timerAccent,
+      landingTemplate:
+        body.landingTemplate !== undefined ? normalizeLandingTemplate(body.landingTemplate) : existingRows[0].landingTemplate,
+      ctaAutoHide: body.ctaAutoHide !== undefined ? normalizeCtaAutoHide(body.ctaAutoHide) : existingRows[0].ctaAutoHide,
+      galleryMode: body.galleryMode !== undefined ? normalizeGalleryMode(body.galleryMode) : existingRows[0].galleryMode,
+      galleryIntervalSec:
+        body.galleryIntervalSec !== undefined
+          ? normalizeGalleryInterval(body.galleryIntervalSec)
+          : existingRows[0].galleryIntervalSec,
       expiredMessage: body.expiredMessage !== undefined ? body.expiredMessage : existingRows[0].expiredMessage,
       promoBadge: body.promoBadge !== undefined ? body.promoBadge : existingRows[0].promoBadge,
       discountBadgeText:

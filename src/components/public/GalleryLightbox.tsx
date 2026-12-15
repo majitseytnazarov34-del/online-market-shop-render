@@ -4,8 +4,8 @@
  * pressed it (that tap is the "Play"), so the browser allows sound and nothing plays unexpectedly.
  * Lazy-loaded: the heavy video player code is not part of the landing's first download.
  */
-import React, { useCallback, useEffect, useRef } from 'react';
-import { ChevronLeft, ChevronRight, X, Film } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, X, Film, Play } from 'lucide-react';
 import { ProductVideoPlayer } from './ProductVideoPlayer.tsx';
 import type { TranslationDictionary } from '../../i18n/types';
 import type { GallerySlide } from '../../lib/productCatalog.ts';
@@ -39,6 +39,9 @@ export const GalleryLightbox: React.FC<GalleryLightboxProps> = ({
   const slide = slides[safeIndex];
   const touchStartX = useRef<number | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  // A video plays only after the buyer's own play tap: opening the viewer from the video's play
+  // button counts; arriving on the video with the arrows / a swipe shows a play button instead.
+  const [playIndex, setPlayIndex] = useState<number | null>(() => (slides[safeIndex]?.type === 'video' ? safeIndex : null));
 
   const go = useCallback(
     (delta: number) => {
@@ -118,6 +121,19 @@ export const GalleryLightbox: React.FC<GalleryLightboxProps> = ({
       <div className="relative flex-1 min-h-0 flex items-center justify-center px-2 pb-4">
         {isVideo ? (
           <div className="w-full max-w-3xl aspect-square sm:aspect-video max-h-full">
+            {playIndex !== safeIndex ? (
+              <button
+                type="button"
+                onClick={() => setPlayIndex(safeIndex)}
+                aria-label={t.video.playAria}
+                data-testid="lightbox-video-play"
+                className="w-full h-full rounded-2xl bg-white/5 flex items-center justify-center cursor-pointer"
+              >
+                <span className="w-20 h-20 rounded-full bg-brand-700 text-white flex items-center justify-center shadow-2xl">
+                  <Play className="w-9 h-9 fill-white ml-1" />
+                </span>
+              </button>
+            ) : (
             <ProductVideoPlayer
               key={`lightbox-video-${safeIndex}`}
               videoUrl={videoUrl}
@@ -128,6 +144,7 @@ export const GalleryLightbox: React.FC<GalleryLightboxProps> = ({
               preferSound
               translations={translations}
             />
+            )}
           </div>
         ) : (
           <img

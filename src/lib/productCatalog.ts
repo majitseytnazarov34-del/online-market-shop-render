@@ -966,6 +966,10 @@ export interface ProductEditorPreviewInput {
   timerStyle?: string;
   timerMode?: string;
   timerAccent?: string;
+  landingTemplate?: string;
+  ctaAutoHide?: string;
+  galleryMode?: string;
+  galleryIntervalSec?: number;
   expiredMessage: string;
   promoBadge: string;
   discountBadgeText?: string;
@@ -1058,6 +1062,10 @@ export function buildPreviewProductFromEditorState(input: ProductEditorPreviewIn
     timerStyle: input.timerStyle,
     timerMode: input.timerMode,
     timerAccent: input.timerAccent,
+    landingTemplate: input.landingTemplate,
+    ctaAutoHide: input.ctaAutoHide,
+    galleryMode: input.galleryMode,
+    galleryIntervalSec: input.galleryIntervalSec,
     expiredMessage: input.expiredMessage || '',
     promoBadge: input.promoBadge || '',
     discountBadgeText: normalizeDiscountBadgeText(input.discountBadgeText),

@@ -22,6 +22,13 @@ export interface Product {
   timerMode?: string;
   /** Countdown accent: 'brand' (site burgundy) or 'blue' */
   timerAccent?: string;
+  /** Ad landing template id (src/lib/landingTemplates.ts); 'organik' = original landing */
+  landingTemplate?: string;
+  /** Floating order button auto-hide near the form: 'default' | 'on' | 'off' */
+  ctaAutoHide?: string;
+  /** 'manual' | 'auto' photo gallery */
+  galleryMode?: string;
+  galleryIntervalSec?: number;
   expiredMessage: string;
   promoBadge: string;
   /** Optional manual discount badge on the ad landing (empty = no badge). */

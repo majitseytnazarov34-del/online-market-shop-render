@@ -6,6 +6,10 @@ import {
   Copy,
   Check,
   Smartphone,
+  Eye,
+  Tablet,
+  Monitor,
+  LayoutTemplate,
   AlertCircle,
   AlertTriangle,
   Upload,
@@ -61,6 +65,21 @@ import {
 } from '../../../lib/timerStyles.ts';
 import { applyRichTextStyle, renderRichText } from '../../../lib/richText.tsx';
 import { CountdownTimer } from '../../public/CountdownTimer.tsx';
+import {
+  GALLERY_INTERVAL_DEFAULT,
+  GALLERY_INTERVAL_MAX,
+  GALLERY_INTERVAL_MIN,
+  LANDING_TEMPLATES,
+  ORGANIC_TEMPLATE_ID,
+  getLandingTemplate,
+  normalizeCtaAutoHide,
+  normalizeGalleryInterval,
+  normalizeGalleryMode,
+  normalizeLandingTemplate,
+  type CtaAutoHideMode,
+  type GalleryMode,
+} from '../../../lib/landingTemplates.ts';
+import { DevicePreviewFrame, PREVIEW_DEVICES, type PreviewDevice } from './DevicePreviewFrame.tsx';
 import type { ProductType } from '../../../types/index.ts';
 
 interface ProductEditorModalProps {
@@ -154,6 +173,12 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [timerStyle, setTimerStyle] = useState<string>(DEFAULT_TIMER_STYLE);
   const [timerMode, setTimerMode] = useState<string>(DEFAULT_TIMER_MODE);
   const [timerAccent, setTimerAccent] = useState<string>(DEFAULT_TIMER_ACCENT);
+  // Ad landing page template + floating button / photo gallery behaviour (CPA products)
+  const [landingTemplate, setLandingTemplate] = useState<string>(ORGANIC_TEMPLATE_ID);
+  const [ctaAutoHide, setCtaAutoHide] = useState<CtaAutoHideMode>('default');
+  const [galleryMode, setGalleryMode] = useState<GalleryMode>('manual');
+  const [galleryIntervalSec, setGalleryIntervalSec] = useState<number>(GALLERY_INTERVAL_DEFAULT);
+  const [previewDevice, setPreviewDevice] = useState<PreviewDevice>('phone');
   const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const [expiredMessage, setExpiredMessage] = useState('Ushbu aksiya muddati tugadi!');
   const [promoBadge, setPromoBadge] = useState('50% CHEGIRMA — AKSIYA');
@@ -271,6 +296,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setTimerStyle(normalizeTimerStyle(product.timerStyle));
       setTimerMode(normalizeTimerMode(product.timerMode));
       setTimerAccent(normalizeTimerAccent(product.timerAccent));
+      setLandingTemplate(normalizeLandingTemplate(product.landingTemplate));
+      setCtaAutoHide(normalizeCtaAutoHide(product.ctaAutoHide));
+      setGalleryMode(normalizeGalleryMode(product.galleryMode));
+      setGalleryIntervalSec(normalizeGalleryInterval(product.galleryIntervalSec));
       setExpiredMessage(product.expiredMessage ?? 'Ushbu aksiya muddati tugadi!');
       setPromoBadge(product.promoBadge ?? '');
       setDiscountBadgeText(product.discountBadgeText ?? '');
@@ -339,6 +368,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setTimerStyle(DEFAULT_TIMER_STYLE);
       setTimerMode(DEFAULT_TIMER_MODE);
       setTimerAccent(DEFAULT_TIMER_ACCENT);
+      setLandingTemplate(ORGANIC_TEMPLATE_ID);
+      setCtaAutoHide('default');
+      setGalleryMode('manual');
+      setGalleryIntervalSec(GALLERY_INTERVAL_DEFAULT);
       setExpiredMessage('Ushbu aksiya muddati tugadi!');
       setPromoBadge('50% CHEGIRMA — AKSIYA');
       setDiscountBadgeText('');
@@ -413,6 +446,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         timerStyle,
         timerMode,
         timerAccent,
+        landingTemplate,
+        ctaAutoHide,
+        galleryMode,
+        galleryIntervalSec,
         expiredMessage,
         promoBadge,
         discountBadgeText,
@@ -457,6 +494,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       timerStyle,
       timerMode,
       timerAccent,
+      landingTemplate,
+      ctaAutoHide,
+      galleryMode,
+      galleryIntervalSec,
       expiredMessage,
       promoBadge,
       discountBadgeText,
@@ -924,6 +965,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         timerStyle,
         timerMode,
         timerAccent,
+        landingTemplate,
+        ctaAutoHide,
+        galleryMode,
+        galleryIntervalSec,
         expiredMessage,
         promoBadge,
         discountBadgeText: discountBadgeText.trim(),
@@ -1801,6 +1846,156 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Section 3A: Ad landing page template, floating order button and photo gallery (CPA products) */}
+              {!isCatalogType && (() => {
+                const activeTpl = getLandingTemplate(landingTemplate);
+                return (
+                <div className="bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-2xl p-4 sm:p-5 space-y-4" data-testid="landing-template-section">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="text-xs uppercase font-bold text-amber-600 dark:text-amber-400 tracking-wider flex items-center gap-1.5">
+                        <LayoutTemplate className="w-4 h-4" />
+                        {t.productEditor.templateSectionTitle}
+                      </h4>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 leading-snug">{t.productEditor.templateSectionHint}</p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="template-preview-btn"
+                      onClick={() => setActiveTab('preview')}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      {t.productEditor.templatePreviewBtn}
+                    </button>
+                  </div>
+
+                  <div role="radiogroup" aria-label={t.productEditor.templateSectionTitle} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" data-testid="template-list">
+                    {LANDING_TEMPLATES.map(tpl => {
+                      const selected = activeTpl.id === tpl.id;
+                      const pal = tpl.palette;
+                      const isOrganic = tpl.id === ORGANIC_TEMPLATE_ID;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          data-testid={`template-option-${tpl.id}`}
+                          onClick={() => setLandingTemplate(tpl.id)}
+                          className={`text-left p-2.5 rounded-xl border-2 transition cursor-pointer flex gap-2.5 items-start min-w-0 ${
+                            selected
+                              ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/10'
+                              : 'border-slate-200 dark:border-[#32343d] bg-white dark:bg-[#18181c] hover:border-amber-400/60'
+                          }`}
+                        >
+                          {/* Mini swatch: page, card, button colours of the template */}
+                          <span
+                            aria-hidden="true"
+                            className="w-11 h-14 rounded-lg shrink-0 p-1 flex flex-col gap-0.5 border border-black/10"
+                            style={{ background: isOrganic ? 'linear-gradient(180deg,#7a1e3c,#19191f)' : pal.page }}
+                          >
+                            <span className="flex-1 rounded" style={{ background: isOrganic ? '#ffffff' : pal.surface }} />
+                            <span className="h-2 rounded-sm" style={{ background: isOrganic ? '#b03a62' : pal.button }} />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-extrabold text-slate-900 dark:text-white">{tpl.name}</span>
+                              {isOrganic && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                  {t.productEditor.templateAlwaysAvailable}
+                                </span>
+                              )}
+                              {selected && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500 text-black">{t.productEditor.templateSelectedBadge}</span>
+                              )}
+                            </span>
+                            <span className="block text-[10.5px] text-slate-500 dark:text-zinc-400 leading-snug mt-0.5">
+                              {t.productEditor.templateDescriptions[tpl.id] ?? tpl.description}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {activeTpl.id !== ORGANIC_TEMPLATE_ID && (
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug p-2.5 rounded-lg bg-white dark:bg-[#18181c] border border-slate-200 dark:border-[#32343d]" data-testid="template-timer-note">
+                      {t.productEditor.templateTimerNote}
+                    </p>
+                  )}
+
+                  {/* Floating "order now" button near the form */}
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-[#18181c] border border-slate-200 dark:border-[#32343d] space-y-2">
+                    <label htmlFor="cta-auto-hide-select" className="block text-xs font-bold text-slate-900 dark:text-white">
+                      {t.productEditor.ctaAutoHideLabel}
+                    </label>
+                    {activeTpl.stickyCta ? (
+                      <>
+                        <select
+                          id="cta-auto-hide-select"
+                          data-testid="cta-auto-hide-select"
+                          value={ctaAutoHide}
+                          onChange={e => setCtaAutoHide(normalizeCtaAutoHide(e.target.value))}
+                          className="w-full bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                        >
+                          {(['default', 'on', 'off'] as const).map(m => (
+                            <option key={m} value={m}>
+                              {t.productEditor.ctaAutoHideNames[m]}
+                              {m === 'default' ? ` (${t.productEditor.ctaAutoHideNames[activeTpl.autoHideCtaNearForm ? 'on' : 'off']})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">{t.productEditor.ctaAutoHideHint}</p>
+                      </>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400" data-testid="cta-no-sticky-note">{t.productEditor.ctaNoStickyNote}</p>
+                    )}
+                  </div>
+
+                  {/* Photo gallery: manual / automatic (photos only, a video never autoplays) */}
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-[#18181c] border border-slate-200 dark:border-[#32343d] space-y-2.5" data-testid="gallery-mode-panel">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">{t.productEditor.galleryModeLabel}</div>
+                    <div role="radiogroup" className="grid grid-cols-2 gap-2">
+                      {(['manual', 'auto'] as const).map(m => (
+                        <button
+                          key={m}
+                          type="button"
+                          role="radio"
+                          aria-checked={galleryMode === m}
+                          data-testid={`gallery-mode-${m}`}
+                          onClick={() => setGalleryMode(m)}
+                          className={`px-3 py-2 rounded-lg text-xs font-bold border cursor-pointer transition ${
+                            galleryMode === m
+                              ? 'border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300'
+                              : 'border-slate-200 dark:border-[#32343d] text-slate-700 dark:text-zinc-300'
+                          }`}
+                        >
+                          {t.productEditor.galleryModeNames[m]}
+                        </button>
+                      ))}
+                    </div>
+                    {galleryMode === 'auto' && (
+                      <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-300">
+                        <span>{t.productEditor.galleryIntervalLabel}</span>
+                        <input
+                          type="number"
+                          data-testid="gallery-interval-input"
+                          min={GALLERY_INTERVAL_MIN}
+                          max={GALLERY_INTERVAL_MAX}
+                          value={galleryIntervalSec}
+                          onChange={e => setGalleryIntervalSec(Number(e.target.value))}
+                          onBlur={() => setGalleryIntervalSec(normalizeGalleryInterval(galleryIntervalSec))}
+                          className="w-20 bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-lg px-2.5 py-1.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                        />
+                      </label>
+                    )}
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">{t.productEditor.galleryModeHint}</p>
+                  </div>
+                </div>
+                );
+              })()}
 
               {/* Section 3B: Customer Order Options (Quantity & Size) */}
               <div className="bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-2xl p-4 sm:p-5 space-y-4">
@@ -2720,22 +2915,46 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                 </div>
               </div>
 
-              {/* 9:16 Mobile Frame (Fixed bezel notch + single clean internal scroll viewport) */}
-              <div className="w-full max-w-[390px] h-[min(680px,calc(92vh-295px))] min-h-[360px] bg-[#f8fafc] dark:bg-[#1c1c20] border-[5px] border-slate-300 dark:border-[#32343d] rounded-[36px] shadow-2xl overflow-hidden flex flex-col relative">
-                <div className="shrink-0 py-2 bg-white dark:bg-[#222227] border-b border-slate-200/80 dark:border-[#2e2f36] flex items-center justify-center">
-                  <div className="w-24 h-3.5 bg-slate-200 dark:bg-[#32343d] rounded-full" />
-                </div>
-                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden relative overscroll-contain">
-                  <ErrorBoundary resetKey={`${product?.id ?? 'new'}-${activeTab}`}>
-                    <ProductLandingPage
-                      product={livePreviewProduct}
-                      previewMode
-                      initialGalleryIndex={previewGalleryIndex}
-                      onGalleryIndexChange={setPreviewGalleryIndex}
-                    />
-                  </ErrorBoundary>
-                </div>
+              {/* Device switch: the landing renders at the real width of a phone / tablet / desktop */}
+              <div role="tablist" aria-label="Preview device" className="mb-3 inline-flex rounded-xl bg-slate-100 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] p-1 gap-1" data-testid="preview-device-switch">
+                {(Object.keys(PREVIEW_DEVICES) as PreviewDevice[]).map(dev => {
+                  const Icon = dev === 'phone' ? Smartphone : dev === 'tablet' ? Tablet : Monitor;
+                  const activeDev = previewDevice === dev;
+                  return (
+                    <button
+                      key={dev}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeDev}
+                      data-testid={`preview-device-${dev}`}
+                      onClick={() => setPreviewDevice(dev)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                        activeDev
+                          ? 'bg-white dark:bg-[#32343d] text-amber-700 dark:text-amber-300 shadow-sm'
+                          : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{t.productEditor.previewDeviceNames[dev] ?? dev}</span>
+                      <span className="hidden sm:inline font-mono font-normal opacity-70">{PREVIEW_DEVICES[dev].width}px</span>
+                    </button>
+                  );
+                })}
               </div>
+
+              <DevicePreviewFrame
+                device={previewDevice}
+                maxHeight={Math.max(360, Math.min(680, Math.round((typeof window !== 'undefined' ? window.innerHeight : 900) * 0.92) - 330))}
+              >
+                <ErrorBoundary resetKey={`${product?.id ?? 'new'}-${activeTab}`}>
+                  <ProductLandingPage
+                    product={livePreviewProduct}
+                    previewMode
+                    initialGalleryIndex={previewGalleryIndex}
+                    onGalleryIndexChange={setPreviewGalleryIndex}
+                  />
+                </ErrorBoundary>
+              </DevicePreviewFrame>
             </div>
           )}
         </div>

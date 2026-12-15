@@ -82,12 +82,22 @@ import { useBrand, useDocumentTitle } from '../../brand/BrandContext.tsx';
 import { BrandLogo } from '../catalog/BrandLogo.tsx';
 import { CATALOG_TEXT } from '../catalog/catalogText.ts';
 import { handleSpaLinkClick } from '../../lib/siteLinks.ts';
+import {
+  ORGANIC_TEMPLATE_ID,
+  getLandingTemplate,
+  nextAutoGalleryIndex,
+  normalizeGalleryInterval,
+  normalizeGalleryMode,
+  resolveCtaAutoHide,
+} from '../../lib/landingTemplates.ts';
 
 // Catalog-only parts (/shop/product/:slug) are separate chunks: the ad landing never downloads them
 const SiteHeader = lazy(() => import('../catalog/SiteHeader.tsx').then(m => ({ default: m.SiteHeader })));
 const SiteFooter = lazy(() => import('../catalog/SiteFooter.tsx').then(m => ({ default: m.SiteFooter })));
 const CatalogOrderPanel = lazy(() => import('./catalog/CatalogOrderPanel.tsx'));
 const CatalogProductExtras = lazy(() => import('./catalog/CatalogProductExtras.tsx'));
+// Ad landing page templates (everything except the organic landing) are a separate chunk
+const TemplateLanding = lazy(() => import('./templates/TemplateLanding.tsx'));
 
 
 /**
@@ -437,7 +447,18 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     onGalleryIndexChange?.(safeGalleryIndex);
   }, [safeGalleryIndex, onGalleryIndexChange]);
 
-  // No auto-slide: the gallery only changes when the buyer taps a thumbnail or the full-screen arrows.
+  // Gallery mode (product setting): 'manual' = changes only on the buyer's tap / swipe (default);
+  // 'auto' = photos advance every N seconds. Only photos rotate: a video slide is skipped and, when the
+  // buyer selects it, the timer stops there. A video never plays by itself (only on the buyer's tap).
+  const galleryAuto = !isCatalog && normalizeGalleryMode(product.galleryMode) === 'auto';
+  const galleryIntervalMs = normalizeGalleryInterval(product.galleryIntervalSec) * 1000;
+  useEffect(() => {
+    if (!galleryAuto || lightboxIndex !== null) return;
+    const next = nextAutoGalleryIndex(gallerySlides, safeGalleryIndex);
+    if (next === null) return;
+    const timer = window.setTimeout(() => setGalleryIndex(next), galleryIntervalMs);
+    return () => window.clearTimeout(timer);
+  }, [galleryAuto, galleryIntervalMs, gallerySlides, safeGalleryIndex, lightboxIndex]);
 
   // Keep active thumbnail smoothly scrolled into view inside the horizontal strip only
   useEffect(() => {
@@ -498,8 +519,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
   const phoneReady = isValidUzbekPhone(phoneNumber) && !isDummyUzbekPhone(phoneNumber) && checkCustomerPhone(phoneNumber) === null;
 
-  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setPhoneNumber(isCatalog ? formatUzbekPhoneMasked(e.target.value) : formatUzbekPhoneInput(e.target.value));
+  const applyPhoneValue = (raw: string) => {
+    setPhoneNumber(isCatalog ? formatUzbekPhoneMasked(raw) : formatUzbekPhoneInput(raw));
     if (
       errorMessage === t.public.errPhoneInvalid ||
       errorMessage === phoneOperatorError ||
@@ -508,6 +529,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       setErrorMessage(null);
     }
   };
+  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => applyPhoneValue(e.target.value);
 
   /**
    * Catalog: the confirmation was closed — empty name / phone (placeholders show again) so stale data never
@@ -577,8 +599,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     const formEl = formRef.current;
     if (!formEl || typeof IntersectionObserver === 'undefined') return;
 
-    const scrollRoot = previewMode
-      ? (formEl.closest('.overflow-y-auto') as Element | null)
+    // Admin preview: the landing scrolls inside a box, or inside the device-preview iframe document
+    const scrollRoot: Element | Document | null = previewMode
+      ? (formEl.closest('.overflow-y-auto') as Element | null) ??
+        (formEl.ownerDocument !== document ? formEl.ownerDocument : null)
       : null;
 
     const observer = new IntersectionObserver(
@@ -1612,6 +1636,119 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         </Suspense>
         {successBlock}
       </div>
+    );
+  }
+
+  // Page template chosen for this CPA product (Organic = the original layout below). A Karakalpak
+  // owner-stream landing keeps the organic layout, whose texts are fully translated.
+  const landingTemplate = getLandingTemplate(product.landingTemplate);
+  if (landingTemplate.id !== ORGANIC_TEMPLATE_ID && !kaaActive) {
+    const subscriberDigits = phoneNumber.replace(/^\+998/, '').replace(/\D/g, '').slice(0, 9);
+    return (
+      <>
+        <Suspense fallback={<div className="min-h-screen w-full" style={{ background: landingTemplate.palette.page }} />}>
+          <TemplateLanding
+            tpl={landingTemplate}
+            previewMode={previewMode}
+            brandName={brandName}
+            title={(product.title || '').trim() || t.productEditor.namePlaceholder}
+            description={renderRichText(
+              (product.description || '').trim() || t.productEditor.previewDescFallback,
+              'font-bold'
+            )}
+            slides={gallerySlides}
+            activeIndex={safeGalleryIndex}
+            onSelectSlide={handleSelectGalleryIndex}
+            onOpenSlide={openLightbox}
+            onTouchStart={handleGalleryTouchStart}
+            onTouchEnd={handleGalleryTouchEnd}
+            onTouchCancel={() => (swipeRef.current = null)}
+            videoFrame={directVideoFrame}
+            videoThumbSrc={videoThumbSrc ?? null}
+            videoLabel={t.video.productVideoLabel}
+            playAria={t.video.playAria}
+            price={unitPrice}
+            oldPrice={unitOriginalPrice}
+            currency={displayCurrency}
+            locale={dateLocale}
+            discountBadge={discountBadge}
+            renderTimer={render => (
+              <CountdownTimer
+                expiryDate={product.countdownExpiry}
+                enabled={Boolean(product.timerEnabled)}
+                evergreenEnabled={Boolean(product.evergreenTimerEnabled)}
+                expiredMessage={product.expiredMessage}
+                productKey={product.slug || product.id}
+                useContextLanguage={Boolean(previewMode)}
+                timerMode={product.timerMode}
+                render={render}
+              />
+            )}
+            form={{
+              showName: showNameField,
+              showPhone: showPhoneField,
+              showRegion: showRegionField,
+              regions: UZBEKISTAN_REGIONS.map(reg => ({ value: reg, label: reg })),
+              showSizes: showSizeSelector,
+              sizes: parsedSizes,
+              sizeRequired: product.sizeRequired !== false,
+              showQuantity: showQtySelector,
+              maxQuantity: maxAllowedQty,
+              customerName,
+              onNameChange: setCustomerName,
+              phoneNumber,
+              phoneDigits: subscriberDigits,
+              onPhoneDigits: digits => applyPhoneValue(`+998${digits}`),
+              onPhoneChange: handlePhoneChange,
+              onPhoneFocus: handlePhoneFocus,
+              onPhoneKeyDown: handlePhoneKeyDown,
+              phoneReady,
+              phoneHint: hasInvalidOperatorPrefix(phoneNumber) ? phoneOperatorError : null,
+              region,
+              onRegionChange: setRegion,
+              selectedSize,
+              onSizeChange: size => {
+                setSelectedSize(size);
+                setSizeError(false);
+                if (errorMessage === t.public.errSizeRequired) setErrorMessage(null);
+              },
+              sizeError,
+              quantity,
+              onQuantityChange: setQuantity,
+              total: totalAmount,
+              honeypot,
+              onHoneypotChange: setHoneypot,
+              errorMessage,
+              isSubmitting,
+              onSubmit: handleSubmitOrder,
+              customButtonText: displayOrderBtn === t.public.defaultOrderButton ? null : displayOrderBtn,
+              subText: displaySubBtn,
+              deliveryNote: t.public.deliveryNote.replace(/\.$/, ''),
+              otpNotice: requiresOtp ? t.public.otpAgeNotice : null,
+              labels: {
+                name: t.public.nameLabel,
+                namePlaceholder: t.public.namePlaceholder,
+                phone: t.public.phoneLabel,
+                region: t.public.regionLabel,
+                regionPlaceholder: t.public.regionPlaceholder,
+                size: t.public.sizeLabel,
+                quantityPrompt: t.public.quantityPrompt,
+                quantity: t.public.quantityLabel,
+                total: t.public.totalLabel,
+                submitting: t.public.submitting,
+                phoneReady: t.public.phoneReadyLabel,
+              },
+            }}
+            formRef={attachCatalogForm}
+            isFormVisible={isOrderFormVisible}
+            onScrollToForm={scrollToOrderForm}
+            ctaAutoHide={resolveCtaAutoHide(landingTemplate.id, product.ctaAutoHide)}
+            footerText={displayFooterText}
+            onSecretClick={handleSecretClick}
+          />
+        </Suspense>
+        {successBlock}
+      </>
     );
   }
 

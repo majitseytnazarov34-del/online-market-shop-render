@@ -3,6 +3,14 @@
  * Validates: Auth, RBAC permissions, products, leads, UTM attribution, Meta campaign safety, rate limiting
  */
 
+import {
+  LANDING_TEMPLATES,
+  nextAutoGalleryIndex,
+  normalizeGalleryInterval,
+  normalizeGalleryMode,
+  normalizeLandingTemplate,
+  resolveCtaAutoHide,
+} from '../../lib/landingTemplates.ts';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { db } from '../../db/index.ts';
@@ -3629,6 +3637,29 @@ async function runTests() {
           hasPartnerStreamAttribution({ stream: '482913' }) && hasPartnerStreamAttribution({ ref: 'p1' }) &&
           hasPartnerStreamAttribution({ aff: '7', stream: 'own-a1b2c3' }),
         'Test 96: ?stream=own-… is not partner traffic (landing uses the product form settings); numeric partner streams, ref and aff still are'
+      );
+    }
+
+    // 97. Landing page templates: organic is always first / fallback; CTA auto-hide and gallery rules
+    {
+      const ids = LANDING_TEMPLATES.map(tpl => tpl.id);
+      const slides = [
+        { type: 'image' as const },
+        { type: 'image' as const },
+        { type: 'video' as const },
+      ];
+      assert(
+        ids[0] === 'organik' && ids.length === 11 && new Set(ids).size === 11 &&
+          ['blue-pro', 'sobrevenniy', 'emerald-aksiya', 'iphone-dial', 'tez-buyurtma-dark', 'tez-buyurtma', 'pulse-dark', 'trust-modern', 'chaqqon-light', 'chaqqon-dark'].every(id => ids.includes(id)) &&
+          normalizeLandingTemplate('') === 'organik' && normalizeLandingTemplate('deleted-one') === 'organik' &&
+          normalizeLandingTemplate(' Pulse-Dark ') === 'pulse-dark' &&
+          resolveCtaAutoHide('pulse-dark', 'default') === true && resolveCtaAutoHide('pulse-dark', 'off') === false &&
+          resolveCtaAutoHide('sobrevenniy', 'on') === false && resolveCtaAutoHide('organik', 'on') === false &&
+          nextAutoGalleryIndex(slides, 0) === 1 && nextAutoGalleryIndex(slides, 1) === 0 && nextAutoGalleryIndex(slides, 2) === null &&
+          nextAutoGalleryIndex([{ type: 'image' }, { type: 'video' }], 0) === null &&
+          normalizeGalleryMode('auto') === 'auto' && normalizeGalleryMode('x') === 'manual' &&
+          normalizeGalleryInterval(1) === 2 && normalizeGalleryInterval(99) === 15 && normalizeGalleryInterval('abc') === 4,
+        'Test 97: template list keeps "organik" first and as fallback; floating CTA hide follows template / product setting; auto gallery rotates photos only (a video slide is never auto-entered or left)'
       );
     }
 

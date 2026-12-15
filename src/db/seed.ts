@@ -100,7 +100,11 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS size_options text NOT NULL DEFAULT '[]',
         ADD COLUMN IF NOT EXISTS timer_style text NOT NULL DEFAULT 'promo-arrow',
         ADD COLUMN IF NOT EXISTS timer_mode text NOT NULL DEFAULT 'dhms',
-        ADD COLUMN IF NOT EXISTS timer_accent text NOT NULL DEFAULT 'brand';
+        ADD COLUMN IF NOT EXISTS timer_accent text NOT NULL DEFAULT 'brand',
+        ADD COLUMN IF NOT EXISTS landing_template text NOT NULL DEFAULT 'organik',
+        ADD COLUMN IF NOT EXISTS cta_auto_hide text NOT NULL DEFAULT 'default',
+        ADD COLUMN IF NOT EXISTS gallery_mode text NOT NULL DEFAULT 'manual',
+        ADD COLUMN IF NOT EXISTS gallery_interval_sec integer NOT NULL DEFAULT 4;
     `);
     await pool.query(`
       ALTER TABLE leads

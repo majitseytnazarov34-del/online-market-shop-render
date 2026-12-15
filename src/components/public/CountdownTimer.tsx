@@ -27,6 +27,14 @@ interface CountdownTimerProps {
   timerMode?: string;
   /** 'brand' (burgundy) | 'blue' */
   timerAccent?: string;
+  /**
+   * Page templates draw their own look; the countdown itself (end date, 24h evergreen cycle,
+   * expired message) stays exactly the same as the built-in looks.
+   */
+  render?: {
+    running: (units: TimerUnit[], labelOf: (u: TimerUnit) => string, heading: string) => React.ReactNode;
+    expired: (message: string) => React.ReactNode;
+  };
 }
 
 interface TimeLeft {
@@ -346,6 +354,7 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
   timerStyle,
   timerMode,
   timerAccent,
+  render,
 }) => {
   const style = normalizeTimerStyle(timerStyle);
   const mode = normalizeTimerMode(timerMode);
@@ -425,6 +434,7 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
       !expiredMessage ||
       expiredMessage === 'Ushbu taklif muddati tugadi!' ||
       expiredMessage === 'Ushbu aksiya muddati tugadi!';
+    if (render) return <>{render.expired(isDefaultExpired ? t.timer.expired : expiredMessage)}</>;
     return (
       <div className="bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-500/40 text-red-700 dark:text-red-200 px-4 py-3 rounded-2xl text-center text-sm font-medium my-4 backdrop-blur-sm shadow-inner">
         {isDefaultExpired ? t.timer.expired : expiredMessage}
@@ -434,6 +444,8 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
 
   const units = splitTimerUnits(timeLeft.remainingMs, mode);
   const labelOf = (u: TimerUnit) => t.timer[u.key];
+
+  if (render) return <>{render.running(units, labelOf, t.timer.endingBadge)}</>;
 
   if (style === 'promo-arrow') {
     return (

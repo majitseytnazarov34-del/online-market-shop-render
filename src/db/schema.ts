@@ -110,6 +110,13 @@ export const products = pgTable('products', {
   timerStyle: text('timer_style').notNull().default('promo-arrow'),
   timerMode: text('timer_mode').notNull().default('dhms'),
   timerAccent: text('timer_accent').notNull().default('brand'),
+  // Ad landing page template (src/lib/landingTemplates.ts); 'organik' = the original landing, always available
+  landingTemplate: text('landing_template').notNull().default('organik'),
+  // Floating order button near the form: 'default' (template's own rule) | 'on' | 'off'
+  ctaAutoHide: text('cta_auto_hide').notNull().default('default'),
+  // Photo gallery: 'manual' | 'auto' (photos only; a video never autoplays) and the auto interval in seconds
+  galleryMode: text('gallery_mode').notNull().default('manual'),
+  galleryIntervalSec: integer('gallery_interval_sec').notNull().default(4),
   expiredMessage: text('expired_message').notNull().default("Ushbu taklif muddati tugadi!"),
   promoBadge: text('promo_badge').notNull().default("50% CHEGIRMA"),
   // Optional hand-written discount badge for the ad landing ("-30%", "30", "HIT"). Empty = no badge.
