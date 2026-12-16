@@ -219,6 +219,8 @@ const uz = {
   hkTestStream: 'Test uchun stream_id (oqim ID)',
   hkTestHint: '100k.uz ga “TEST Buyurtma” (telefon +998900000000) yuboriladi va javobdagi data.order_id ko‘rsatiladi. Diqqat: 100k.uz da haqiqiy test buyurtma paydo bo‘lishi mumkin.',
   hkSecretStored: 'Saqlangan ({hint})',
+  hkCustomUrlWarn: 'Bu manzil 100k.uz rasmiy Lead Source API endpointi emas (rasmiy: https://api.100k.uz/api/shop/v1/orders/target).',
+  hkUseOfficial: 'Rasmiy endpointga o‘tkazish',
   hkExternalStatus: '100k.uz statusi',
   canonical: {
     order_id: 'Buyurtma ID (order_id)',
@@ -446,6 +448,8 @@ const ru: CpaNetworksTexts = {
   hkTestStream: 'stream_id для теста (ID потока)',
   hkTestHint: 'В 100k.uz отправляется «TEST Buyurtma» (телефон +998900000000), показывается data.order_id из ответа. Внимание: в 100k.uz может появиться реальный тестовый заказ.',
   hkSecretStored: 'Сохранено ({hint})',
+  hkCustomUrlWarn: 'Этот адрес не является официальным endpoint Lead Source API 100k.uz (официальный: https://api.100k.uz/api/shop/v1/orders/target).',
+  hkUseOfficial: 'Перейти на официальный endpoint',
   hkExternalStatus: 'Статус 100k.uz',
   canonical: {
     ...uz.canonical,
@@ -663,6 +667,8 @@ const en: CpaNetworksTexts = {
   hkTestStream: 'stream_id for the test (flow ID)',
   hkTestHint: 'A “TEST Buyurtma” order (phone +998900000000) is sent to 100k.uz and the data.order_id from the answer is shown. Note: a real test order may appear in 100k.uz.',
   hkSecretStored: 'Saved ({hint})',
+  hkCustomUrlWarn: 'This is not the official 100k.uz Lead Source API endpoint (official: https://api.100k.uz/api/shop/v1/orders/target).',
+  hkUseOfficial: 'Switch to the official endpoint',
   hkExternalStatus: '100k.uz status',
   canonical: {
     ...uz.canonical,

@@ -3786,7 +3786,9 @@ async function runTests() {
           delivered.httpStatus === 200 && afterDel.status === 'Yakunlandi' && afterDel.cpaExternalStatus === 'delivered' &&
           cancelled.httpStatus === 200 && afterCan.status === 'Bekor qilindi' && afterCan.cpaStatus === 'cancelled' && afterCan.cpaPayout === 0 &&
           JSON.parse(afterCan.cpaStatusNote || '{}').reason === 'Mijoz rad etdi' &&
-          unknownOrder.httpStatus === 404 && otherSlug.httpStatus === 404,
+          unknownOrder.httpStatus === 404 && otherSlug.httpStatus === 404 &&
+          buildCpaApiRequest({ apiUrl: 'https://x.example/o', httpMethod: 'POST', bodyFormat: 'json', authType: 'basic', authUsername: 'u1', authHeaderName: '', authToken: 'p-123456', fieldMapping: '{"phone":"phone"}', extraParams: '{}', phoneFormat: 'plus998' }, ctx as any).headers.Authorization === `Basic ${Buffer.from('u1:p-123456').toString('base64')}` &&
+          is100kNetwork({ slug: 'other', apiUrl: 'https://100k.uz/api/target' }),
         'Test 99: 100k.uz — Basic Auth header only, target/leads bodies, null order_id is a failure, order_id saved, webhook checks X-Webhook-Secret and maps accepted/delivered/cancelled; other networks unchanged'
       );
     }

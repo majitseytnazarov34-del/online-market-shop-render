@@ -294,7 +294,7 @@ export function buildCpaApiRequest(
   network: Pick<
     CpaNetworkRow,
     'apiUrl' | 'httpMethod' | 'bodyFormat' | 'authHeaderName' | 'authToken' | 'fieldMapping' | 'extraParams' | 'phoneFormat'
-  > & { authType?: string | null },
+  > & { authType?: string | null; authUsername?: string | null },
   ctx: CpaOrderContext,
   options: { extraPayload?: string | Record<string, unknown> | null; idempotencyKey?: string | null } = {}
 ): BuiltCpaRequest {
@@ -336,6 +336,9 @@ export function buildCpaApiRequest(
         headers[name] = token;
         secretHeaders.add(name);
       }
+    } else if (authType === 'basic') {
+      headers.Authorization = `Basic ${Buffer.from(`${network.authUsername || ''}:${token}`, 'utf8').toString('base64')}`;
+      secretHeaders.add('Authorization');
     } else if (authType === 'query_param') {
       const name = keyName && /^[A-Za-z0-9_.-]{1,64}$/.test(keyName) ? keyName : 'api_key';
       queryAuth = [name, token];

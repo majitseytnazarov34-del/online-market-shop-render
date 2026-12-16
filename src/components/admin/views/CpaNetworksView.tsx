@@ -89,7 +89,7 @@ const DEFAULT_MAPPING: Record<string, string> = {
   utm_campaign: 'utm_campaign',
 };
 
-const AUTH_TYPES: CpaAuthType[] = ['none', 'api_key', 'bearer', 'custom_header', 'query_param'];
+const AUTH_TYPES: CpaAuthType[] = ['none', 'api_key', 'bearer', 'custom_header', 'query_param', 'basic'];
 
 const CARD = 'bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl shadow-xs dark:shadow-xl';
 const INPUT =
@@ -355,6 +355,7 @@ function NetworkFormModal({
     // Token: sent only when typed (new value) or explicitly cleared — an empty field keeps the stored key
     if (form.authToken.trim()) body.authToken = form.authToken.trim();
     else if (form.clearToken) body.authToken = '';
+    if (form.authType === 'basic') body.authUsername = form.authUsername.trim();
     if (hundredk) {
       body.apiUrl = form.apiUrl.trim() || HUNDREDK_TARGET_ENDPOINT;
       body.httpMethod = 'POST';
@@ -529,6 +530,20 @@ function NetworkFormModal({
                   ))}
                 </select>
               </label>
+              {form.authType === 'basic' && (
+                <label className={LABEL}>
+                  {tx.hkUsername}
+                  <input
+                    className={`${INPUT} mt-1 font-mono`}
+                    value={form.authUsername}
+                    onChange={e => set({ authUsername: e.target.value })}
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-testid="cpa-form-basic-username"
+                    required
+                  />
+                </label>
+              )}
               {needsKeyName && (
                 <label className={LABEL}>
                   {form.authType === 'query_param' ? tx.fieldKeyParamName : tx.fieldKeyHeaderName}
@@ -735,6 +750,14 @@ function HundredkSettings({ form, set, tx }: { form: FormState; set: (patch: Par
           data-testid="cpa-100k-api-url"
         />
         <span className={HINT}>
+          {custom && (
+            <span className="flex flex-wrap items-center gap-2 mb-1 p-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200 font-semibold" data-testid="cpa-100k-custom-url">
+              {tx.hkCustomUrlWarn}
+              <button type="button" onClick={() => set({ apiUrl: HUNDREDK_TARGET_ENDPOINT })} className="underline cursor-pointer font-bold" data-testid="cpa-100k-use-official">
+                {tx.hkUseOfficial}
+              </button>
+            </span>
+          )}
           {kind === 'leads' ? 'customer_name, customer_phone, stream_id → data.id' : 'customer_phone, stream_id, client_full_name → data.order_id'} · {tx.hkStreamHint}
         </span>
       </div>
