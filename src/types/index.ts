@@ -582,6 +582,10 @@ export interface ExternalCpaProduct {
   extraPayload: Record<string, string>;
   streamUrl: string;
   expectedPayout: number;
+  tgEnabled?: boolean;
+  tgChatId?: string;
+  tgForum?: boolean;
+  tgTopicId?: string;
   title: string;
   slug: string;
   isPublished?: boolean;

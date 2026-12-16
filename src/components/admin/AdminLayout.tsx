@@ -24,6 +24,7 @@ import {
   Link2,
   LayoutGrid,
   Network,
+  Workflow,
   Leaf,
 } from 'lucide-react';
 import { AdminUser } from '../../types/index.ts';
@@ -41,6 +42,8 @@ import { MetaIntegrationView } from './views/MetaIntegrationView.tsx';
 import { SettingsView } from './views/SettingsView.tsx';
 import { AuditLogsView } from './views/AuditLogsView.tsx';
 import { CpaNetworksView } from './views/CpaNetworksView.tsx';
+import { IntegrationsView } from './views/IntegrationsView.tsx';
+import { getIntegrationsTexts } from '../../i18n/integrationsTexts.ts';
 import { OrganicStatsView } from './views/OrganicStatsView.tsx';
 import { getOrganicTexts } from '../../i18n/organicTexts.ts';
 import { canManageCpaNetworksClient, getCpaNetworksTexts } from '../../i18n/cpaNetworksTexts.ts';
@@ -72,6 +75,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
   // External CPA networks: site owner only (SUPER_ADMIN or the cpa_networks.manage permission)
   const canManageCpaNetworks = canManageCpaNetworksClient(user);
   const cpaTx = getCpaNetworksTexts(language);
+  const integrationsTx = getIntegrationsTexts(language);
   const organicTx = getOrganicTexts(language);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -133,6 +137,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
         { id: 'affiliates', label: t.nav.affiliates, icon: Handshake },
         { id: 'owner-streams', label: t.nav.ownerStreams, icon: Link2 },
         ...(canManageCpaNetworks ? [{ id: 'cpa-networks', label: cpaTx.navTitle, icon: Network }] : []),
+        ...(canManageCpaNetworks ? [{ id: 'integrations', label: integrationsTx.navTitle, icon: Workflow }] : []),
         { id: 'campaigns', label: t.nav.campaigns, icon: Megaphone },
       ],
     },
@@ -504,6 +509,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
         {activeTab === 'affiliates' && <AffiliatesView />}
         {activeTab === 'owner-streams' && <OwnerStreamsView />}
         {activeTab === 'cpa-networks' && canManageCpaNetworks && <CpaNetworksView />}
+        {activeTab === 'integrations' && canManageCpaNetworks && <IntegrationsView />}
         {activeTab === 'campaigns' && <CampaignsView />}
         {activeTab === 'analytics' && <AnalyticsView />}
         {activeTab === 'organic-stats' && <OrganicStatsView />}

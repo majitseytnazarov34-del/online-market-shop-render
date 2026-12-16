@@ -16,7 +16,7 @@
 import crypto from 'crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { cpaDeliveries, cpaNetworks, externalCpaProducts, leads, products } from '../db/schema.ts';
+import { cpaDeliveries, cpaNetworks, externalCpaProducts, integrationLogs, leads, products } from '../db/schema.ts';
 import { nextSecretValue, secretHint } from './metaService.ts';
 import {
   build100kWebhookUrl,
@@ -378,6 +378,31 @@ export function buildCpaApiRequest(
 // 100k.uz Lead Source API (only for is100kNetwork(); other networks use buildCpaApiRequest)
 // ------------------------------------------------------------------------------------------
 
+/** Values for integration field templates ({name}, {phone}, ...): every order detail as text. */
+export function richOrderValues(ctx: CpaOrderContext): Record<string, string> {
+  return {
+    name: ctx.name || '',
+    phone: formatPhoneForNetwork(ctx.phone, 'plus998'),
+    region: ctx.region || '',
+    address: ctx.address || ctx.region || '',
+    quantity: String(ctx.quantity ?? ''),
+    price: String(ctx.price ?? ''),
+    total: String(ctx.total ?? ''),
+    product_title: ctx.productTitle || '',
+    order_id: ctx.orderId || '',
+    click_id: ctx.clickId || '',
+    offer_id: ctx.offerId || '',
+    stream_id: String(ctx.flowId || ctx.offerId || ''),
+    sku: ctx.sku || '',
+    stream: ctx.stream || '',
+    utm_source: ctx.utmSource || '',
+    utm_medium: ctx.utmMedium || '',
+    utm_campaign: ctx.utmCampaign || '',
+    utm_content: ctx.utmContent || '',
+    utm_term: ctx.utmTerm || '',
+  };
+}
+
 /** stream_id: product binding "Oqim ID" (external_flow_id), otherwise its offer id. Digits go as a number. */
 export function hundredkStreamId(ctx: Pick<CpaOrderContext, 'flowId' | 'offerId'>): string | number {
   const raw = String(ctx.flowId || ctx.offerId || '').trim();
@@ -387,7 +412,7 @@ export function hundredkStreamId(ctx: Pick<CpaOrderContext, 'flowId' | 'offerId'
 export function build100kRequest(
   network: Pick<CpaNetworkRow, 'apiUrl' | 'authToken'> & { authUsername?: string | null },
   ctx: CpaOrderContext,
-  options: { idempotencyKey?: string | null } = {}
+  options: { idempotencyKey?: string | null; extra?: Record<string, string> | null } = {}
 ): BuiltCpaRequest {
   const url = String(network.apiUrl || '').trim() || HUNDREDK_TARGET_ENDPOINT;
   const phone = formatPhoneForNetwork(ctx.phone, 'plus998');
@@ -397,6 +422,11 @@ export function build100kRequest(
     hundredkEndpointKind(url) === 'leads'
       ? { customer_name: name || 'Mijoz', customer_phone: phone, stream_id: streamId }
       : { customer_phone: phone, stream_id: streamId, ...(name ? { client_full_name: name } : {}) };
+  // Extra lead fields from the integration ("+ Maydon qo‘shish"); they may also override the defaults
+  for (const [key, value] of Object.entries(options.extra || {})) {
+    if (!/^[A-Za-z0-9_.\-]{1,64}$/.test(key) || value === '') continue;
+    payload[key] = key === 'stream_id' && /^\d{1,15}$/.test(value) ? Number(value) : value;
+  }
 
   const username = String(network.authUsername || '');
   const password = String(network.authToken || '');
@@ -1030,7 +1060,12 @@ export async function dispatchLeadToCpaNetwork(
   let request: BuiltCpaRequest;
   try {
     request = hundredk
-      ? build100kRequest(network, ctx, { idempotencyKey: `${lead.leadUuid}:${network.slug}` })
+      ? build100kRequest(network, ctx, {
+          idempotencyKey: `${lead.leadUuid}:${network.slug}`,
+          extra: Object.fromEntries(
+            Object.entries(safeJsonObject(ext.link.extraPayload)).map(([k, v]) => [k, renderCpaTemplate(v, richOrderValues(ctx))])
+          ),
+        })
       : buildCpaApiRequest(network, ctx, { extraPayload: ext.link.extraPayload, idempotencyKey: `${lead.leadUuid}:${network.slug}` });
   } catch (err) {
     return fail(`So‘rovni tayyorlab bo‘lmadi: ${(err as Error).message}`);
@@ -1294,16 +1329,18 @@ export async function apply100kWebhook(input: HundredkWebhookInput): Promise<Cpa
   const orderIdValue = webhookScalar(nested.order_id) ?? webhookScalar(raw.order_id) ?? webhookScalar(nested.id) ?? webhookScalar(src.external_order_id) ?? webhookScalar(raw.id);
   const orderId = orderIdValue === null ? '' : String(orderIdValue).slice(0, 120);
   const rawStatus = String(webhookScalar(src.status) ?? webhookScalar(raw.event) ?? '').toLowerCase().slice(0, 40);
-  if (!orderId) return { httpStatus: 400, body: { ok: false, error: 'order_id majburiy.' } };
+  if (!orderId && webhookScalar(src.click_id) === null) return { httpStatus: 400, body: { ok: false, error: 'order_id (yoki click_id) majburiy.' } };
   if (!rawStatus) return { httpStatus: 400, body: { ok: false, error: 'status majburiy.' } };
 
   // order_id stored on the lead (and in the delivery log, for orders sent before the lead column was filled)
-  let [lead] = await db
-    .select()
-    .from(leads)
-    .where(and(eq(leads.cpaNetworkId, network.id), eq(leads.cpaExternalOrderId, orderId)))
-    .limit(1);
-  if (!lead) {
+  let [lead] = orderId
+    ? await db
+        .select()
+        .from(leads)
+        .where(and(eq(leads.cpaNetworkId, network.id), eq(leads.cpaExternalOrderId, orderId)))
+        .limit(1)
+    : [];
+  if (!lead && orderId) {
     const [delivery] = await db
       .select({ leadId: cpaDeliveries.leadId })
       .from(cpaDeliveries)
@@ -1311,7 +1348,29 @@ export async function apply100kWebhook(input: HundredkWebhookInput): Promise<Cpa
       .limit(1);
     if (delivery) [lead] = await db.select().from(leads).where(eq(leads.id, delivery.leadId)).limit(1);
   }
+  const clickId = String(webhookScalar(src.click_id) ?? webhookScalar(src.sub_id) ?? '').slice(0, 80);
+  if (!lead && clickId) {
+    [lead] = await db.select().from(leads).where(and(eq(leads.cpaNetworkId, network.id), eq(leads.clickId, clickId))).limit(1);
+  }
+  const logIn = async (status: string, httpStatus: number, error: string, leadRow?: typeof leads.$inferSelect) => {
+    try {
+      await db.insert(integrationLogs).values({
+        integrationKey: leadRow?.productId ? `b:${leadRow.productId}` : `n:${network.id}`,
+        leadId: leadRow?.id ?? null,
+        channel: 'status',
+        direction: 'in',
+        status,
+        httpStatus,
+        requestSummary: `POST /api/cpa/webhook/${slug}`,
+        payload: JSON.stringify(raw).slice(0, 4000),
+        errorMessage: error,
+      });
+    } catch (err) {
+      console.warn('[100k Webhook] log yozilmadi:', (err as Error).message);
+    }
+  };
   if (!lead) {
+    await logIn('rejected', 404, `order_id=${orderId} bo‘yicha buyurtma topilmadi`);
     console.warn(`[100k Webhook] ${slug} order_id=${orderId} status=${rawStatus}: buyurtma topilmadi`);
     return { httpStatus: 404, body: { ok: false, error: 'order_id bo‘yicha buyurtma topilmadi.', order_id: orderId } };
   }
@@ -1345,6 +1404,7 @@ export async function apply100kWebhook(input: HundredkWebhookInput): Promise<Cpa
       updatedAt: now,
     })
     .where(eq(leads.id, lead.id));
+  await logIn('received', 200, '', lead);
   console.log(`[100k Webhook] ${slug} order_id=${orderId} status=${rawStatus} → buyurtma #${lead.id} "${update.leadStatus}"${note.reason ? ` (sabab: ${note.reason})` : ''}`);
   return { httpStatus: 200, body: { ok: true, order_id: orderId, status: rawStatus, orderStatus: update.leadStatus } };
 }
@@ -1476,6 +1536,10 @@ export async function listExternalCpaProducts() {
       extraPayload: externalCpaProducts.extraPayload,
       streamUrl: externalCpaProducts.streamUrl,
       expectedPayout: externalCpaProducts.expectedPayout,
+      tgEnabled: externalCpaProducts.tgEnabled,
+      tgChatId: externalCpaProducts.tgChatId,
+      tgForum: externalCpaProducts.tgForum,
+      tgTopicId: externalCpaProducts.tgTopicId,
       updatedAt: externalCpaProducts.updatedAt,
       title: products.title,
       slug: products.slug,

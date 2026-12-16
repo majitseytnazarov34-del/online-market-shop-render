@@ -8,6 +8,7 @@ import { logAudit } from '../audit.ts';
 import { MetaMarketingService } from '../metaService.ts';
 import { NotificationService } from '../telegramService.ts';
 import { sendLeadToYuboraman } from '../yuboramanService.ts';
+import { runSiteLeadIntegrations } from '../integrationService.ts';
 import { getSiteSettings } from '../siteSettings.ts';
 import { consumeOtpToken, requestOtp, verifyOtp } from '../otpService.ts';
 import { uz as uzTexts } from '../../i18n/translations/uz.ts';
@@ -810,6 +811,12 @@ router.post('/submit', async (req, res) => {
       } else {
         void dispatchLeadToCpaNetwork(newLead[0].id).catch(err => console.error('[CPA] background dispatch failed:', err));
       }
+    }
+
+    // Integrations (Telegram copy of the CPA product, "Sayt → Telegram / webhook"): background, never blocks the order
+    if (newLead[0]) {
+      const integrationLeadId = newLead[0].id;
+      setImmediate(() => void runSiteLeadIntegrations(integrationLeadId));
     }
 
     const safeOwnerUrl = matchedOwnerStream ? sanitizeHttpUrl(matchedOwnerStream.socialUrl) : null;

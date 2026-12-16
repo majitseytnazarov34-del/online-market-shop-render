@@ -299,3 +299,59 @@ export class NotificationService {
     }
   }
 }
+
+export interface TelegramChatSendResult {
+  ok: boolean;
+  httpStatus: number | null;
+  error: string;
+  response: string;
+}
+
+/**
+ * Integrations: sends one HTML message to a chosen chat (and forum topic) with the site bot
+ * (TELEGRAM_BOT_TOKEN). The default order alerts (TELEGRAM_CHAT_ID) are not affected.
+ */
+export async function sendTelegramToChat(
+  chatId: string,
+  topicId: string | null | undefined,
+  text: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<TelegramChatSendResult> {
+  const rawToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const botToken = rawToken && !['your_telegram_bot_token', 'MY_TELEGRAM_BOT_TOKEN'].includes(rawToken) ? rawToken : '';
+  if (!botToken) return { ok: false, httpStatus: null, error: 'TELEGRAM_BOT_TOKEN serverda sozlanmagan — Telegram xabar yuborilmadi.', response: '' };
+  if (!chatId) return { ok: false, httpStatus: null, error: 'Telegram Chat ID kiritilmagan.', response: '' };
+  const body: Record<string, unknown> = { chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true };
+  const topic = Number(topicId);
+  if (topicId && Number.isInteger(topic) && topic > 0) body.message_thread_id = topic;
+  try {
+    const res = await fetchImpl(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    const raw = (await res.text().catch(() => '')).slice(0, 2000);
+    let data: any = null;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      data = null;
+    }
+    if (!res.ok || !data?.ok) {
+      const desc = String(data?.description || `HTTP ${res.status}`);
+      const hint = /chat not found/i.test(desc)
+        ? ' — Chat ID noto‘g‘ri yoki bot guruhga qo‘shilmagan.'
+        : /thread not found|topic/i.test(desc)
+        ? ' — Forum mavzusi (Topic ID) topilmadi.'
+        : /bot was kicked|not a member|forbidden/i.test(desc)
+        ? ' — Bot guruhdan chiqarilgan yoki yozishga ruxsati yo‘q.'
+        : '';
+      return { ok: false, httpStatus: res.status, error: `Telegram: ${desc}${hint}`.slice(0, 400), response: raw.split(botToken).join('***') };
+    }
+    return { ok: true, httpStatus: res.status, error: '', response: raw.slice(0, 600) };
+  } catch (err: any) {
+    const reason = err?.name === 'TimeoutError' ? 'Telegram 8 soniyada javob bermadi.' : `Telegram serveriga ulanib bo‘lmadi: ${err?.message || err}`;
+    return { ok: false, httpStatus: null, error: reason, response: '' };
+  }
+}

@@ -33,6 +33,8 @@ import {
   cpaNetworks,
   externalCpaProducts,
   cpaDeliveries,
+  integrationLogs,
+  leadIntegrations,
 } from '../../db/schema.ts';
 import { ensureCatalogPermissions, ensureSchemaExtensions } from '../../db/seed.ts';
 import {
@@ -73,6 +75,18 @@ import {
   validateCpaNetworkInput,
 } from '../cpaNetworkService.ts';
 import { is100kNetwork, HUNDREDK_LEADS_ENDPOINT, HUNDREDK_TARGET_ENDPOINT } from '../../lib/cpa100k.ts';
+import {
+  fieldRowsToTemplates,
+  handleInboundLead,
+  listIntegrations,
+  normalizeFieldRows,
+  parseInboundLead,
+  retryFailed,
+  runSiteLeadIntegrations,
+  templatesToFieldRows,
+  testIntegrationDraft,
+  validateTelegramSettings,
+} from '../integrationService.ts';
 import { isLandingLocation } from '../../components/public/LandingSkeleton.tsx';
 import {
   firstAvailableVariant,
@@ -3790,6 +3804,99 @@ async function runTests() {
           buildCpaApiRequest({ apiUrl: 'https://x.example/o', httpMethod: 'POST', bodyFormat: 'json', authType: 'basic', authUsername: 'u1', authHeaderName: '', authToken: 'p-123456', fieldMapping: '{"phone":"phone"}', extraParams: '{}', phoneFormat: 'plus998' }, ctx as any).headers.Authorization === `Basic ${Buffer.from('u1:p-123456').toString('base64')}` &&
           is100kNetwork({ slug: 'other', apiUrl: 'https://100k.uz/api/target' }),
         'Test 99: 100k.uz — Basic Auth header only, target/leads bodies, null order_id is a failure, order_id saved, webhook checks X-Webhook-Secret and maps accepted/delivered/cancelled; other networks unchanged'
+      );
+    }
+
+    // 100. Integrations: Telegram settings validation, field rows, inbound parsing, binding Telegram copy with topic,
+    //      inbound Facebook / Google Ads lead → 100k.uz + Telegram, failure log + retry, list stats
+    {
+      const prevToken = process.env.TELEGRAM_BOT_TOKEN;
+      process.env.TELEGRAM_BOT_TOKEN = 'test-bot-token';
+      const tgOk = validateTelegramSettings({ enabled: true, chatId: '-4606069738', forum: true, topicId: '7' });
+      const tgBad = validateTelegramSettings({ enabled: true, chatId: 'abc' });
+      const tgTopicBad = validateTelegramSettings({ enabled: true, chatId: '-1001234567890', forum: true, topicId: 'x' });
+      const rowsRes = normalizeFieldRows([{ key: 'stream_id', mode: 'manual', value: '805702' }, { key: 'customer_phone', mode: 'form', value: 'phone' }, { key: 'sub1', mode: 'template', value: 'fb-{utm_campaign}' }]);
+      const badRows = normalizeFieldRows([{ key: 'x', mode: 'form', value: 'nope' }]);
+      const roundTrip = templatesToFieldRows(fieldRowsToTemplates(rowsRes.rows!));
+      const gads = parseInboundLead({ lead_id: 'L1', user_column_data: [{ column_id: 'FULL_NAME', string_value: 'Ali Valiyev' }, { column_id: 'PHONE_NUMBER', string_value: '+998 90 123 45 67' }], google_key: 'k' });
+      const fb = parseInboundLead({ field_data: [{ name: 'full_name', values: ['Vali'] }, { name: 'phone_number', values: ['901112233'] }] });
+
+      const calls: { url: string; body: any; headers: any }[] = [];
+      let failTelegram = true;
+      const fakeFetch = (async (url: any, init: any) => {
+        const u = String(url);
+        calls.push({ url: u, body: init?.body ? (() => { try { return JSON.parse(init.body); } catch { return init.body; } })() : null, headers: init?.headers });
+        if (u.includes('api.telegram.org')) {
+          return failTelegram
+            ? new Response('{"ok":false,"description":"Bad Request: chat not found"}', { status: 400 })
+            : new Response('{"ok":true,"result":{"message_id":1}}', { status: 200 });
+        }
+        return new Response('{"success":true,"data":{"order_id":4242}}', { status: 200 });
+      }) as unknown as typeof fetch;
+
+      const suffix = crypto.randomBytes(3).toString('hex');
+      const [net] = await db.insert(cpaNetworks).values({
+        slug: `100k-i${suffix}`, name: '100k int', mode: 'api', isEnabled: true, apiUrl: HUNDREDK_TARGET_ENDPOINT,
+        authType: 'basic', authUsername: 'u', authToken: 'p', postbackSecret: generatePostbackSecret(),
+      } as any).returning();
+      const [prod] = await db.insert(products).values({
+        uuid: `prod-int-${crypto.randomUUID()}`, title: 'Int test', slug: `int-${suffix}`, description: 'x', mainImage: '',
+        originalPrice: 300000, discountPrice: 199000, productType: 'cpa',
+      } as any).returning();
+      await db.insert(externalCpaProducts).values({
+        productId: prod.id, networkId: net.id, offerId: '', externalFlowId: '805702', streamUrl: '', expectedPayout: 0,
+        tgEnabled: true, tgChatId: '-4606069738', tgForum: true, tgTopicId: '7',
+      } as any);
+      const [lead] = await db.insert(leads).values({
+        leadUuid: `int-lead-${suffix}`, customerName: 'Int Mijoz', phoneNumber: '+998901234500', productId: prod.id,
+        productTitleSnapshot: prod.title, productSubdomain: prod.slug, originalPriceSnapshot: 300000, discountPriceSnapshot: 199000,
+        quantity: 2, totalAmount: 398000, status: 'Yangi',
+      } as any).returning();
+      await runSiteLeadIntegrations(lead.id, fakeFetch);
+      const [failLog] = await db.select().from(integrationLogs).where(eq(integrationLogs.leadId, lead.id));
+      const tgCall = calls.find(c => c.url.includes('api.telegram.org'));
+      failTelegram = false;
+      const retry = await retryFailed({ keys: [`b:${prod.id}`] }, fakeFetch);
+      const [afterRetry] = await db.select().from(integrationLogs).where(eq(integrationLogs.id, failLog.id));
+
+      const [integ] = await db.insert(leadIntegrations).values({
+        name: 'FB → 100k', source: 'facebook', destType: 'cpa_network', networkId: net.id,
+        fields: JSON.stringify([{ key: 'stream_id', mode: 'manual', value: '805702' }, { key: 'customer_phone', mode: 'form', value: 'phone' }, { key: 'client_full_name', mode: 'form', value: 'name' }]),
+        tgEnabled: true, tgChatId: '-4606069738', tgForum: false, tgTopicId: '', inboundToken: `ab${crypto.randomBytes(12).toString('hex')}`,
+      } as any).returning();
+      calls.length = 0;
+      const inbound = await handleInboundLead(integ.inboundToken, { full_name: 'Gani', phone_number: '901112244' }, fakeFetch);
+      const apiCall = calls.find(c => c.url === HUNDREDK_TARGET_ENDPOINT);
+      const noPhone = await handleInboundLead(integ.inboundToken, { full_name: 'X' }, fakeFetch);
+      const badToken = await handleInboundLead('zz', {}, fakeFetch);
+      const draft = await testIntegrationDraft({ destType: 'telegram', telegram: { enabled: true, chatId: '-4606069738', forum: true, topicId: '9' }, name: 'T' }, fakeFetch);
+      const list = await listIntegrations();
+      const bItem = list.find(i => i.key === `b:${prod.id}`);
+      const iItem = list.find(i => i.key === `i:${integ.id}`);
+
+      await db.delete(integrationLogs).where(inArray(integrationLogs.integrationKey, [`b:${prod.id}`, `i:${integ.id}`]));
+      await db.delete(leadIntegrations).where(eq(leadIntegrations.id, integ.id));
+      await db.delete(leads).where(eq(leads.id, lead.id));
+      await db.delete(products).where(eq(products.id, prod.id));
+      await db.delete(cpaNetworks).where(eq(cpaNetworks.id, net.id));
+      if (prevToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+      else process.env.TELEGRAM_BOT_TOKEN = prevToken;
+
+      assert(
+        tgOk.value?.topicId === '7' && Boolean(tgBad.error) && Boolean(tgTopicBad.error) &&
+          rowsRes.rows?.length === 3 && Boolean(badRows.error) && JSON.stringify(roundTrip) === JSON.stringify(rowsRes.rows) &&
+          gads.name === 'Ali Valiyev' && gads.phone === '+998 90 123 45 67' && fb.name === 'Vali' && fb.phone === '901112233' &&
+          failLog?.status === 'failed' && failLog.errorMessage.includes('Chat ID') &&
+          tgCall?.body?.chat_id === '-4606069738' && tgCall?.body?.message_thread_id === 7 && String(tgCall?.body?.text).includes('Int Mijoz') &&
+          retry.ok >= 1 && afterRetry.status === 'sent' && afterRetry.attempts === 2 &&
+          inbound.httpStatus === 200 && (inbound.body as any).delivered === true &&
+          apiCall?.body?.stream_id === 805702 && apiCall?.body?.customer_phone === '+998901112244' && apiCall?.body?.client_full_name === 'Gani' &&
+          String(apiCall?.headers?.Authorization || '').startsWith('Basic ') &&
+          noPhone.httpStatus === 400 && badToken.httpStatus === 404 &&
+          draft.length === 1 && draft[0].ok && calls.some(c => c.body?.message_thread_id === 9) &&
+          Boolean(bItem) && bItem!.telegram.enabled && bItem!.streamId === '805702' && bItem!.is100k && bItem!.stats.week === 1 &&
+          Boolean(iItem) && iItem!.source === 'facebook' && iItem!.stats.week === 1,
+        'Test 100: integrations — Telegram chat/topic validation, field rows, Facebook / Google Ads lead parsing, Telegram copy with topic + failure log + retry, inbound lead → 100k.uz Basic Auth, list stats'
       );
     }
 

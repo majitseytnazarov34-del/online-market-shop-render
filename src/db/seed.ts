@@ -252,6 +252,61 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS cpa_status_note text;
     `);
     await pool.query(`CREATE INDEX IF NOT EXISTS leads_cpa_external_order_idx ON leads (cpa_network_id, cpa_external_order_id);`);
+    // Integrations page: Telegram copy per CPA binding, custom integrations, delivery logs
+    await pool.query(`
+      ALTER TABLE external_cpa_products
+        ADD COLUMN IF NOT EXISTS tg_enabled boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS tg_chat_id text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS tg_forum boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS tg_topic_id text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS integration_name text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS folder text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS auto_retry boolean NOT NULL DEFAULT false;
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS lead_integrations (
+        id serial PRIMARY KEY,
+        name text NOT NULL,
+        folder text NOT NULL DEFAULT '',
+        source text NOT NULL DEFAULT 'site',
+        product_id integer REFERENCES products(id) ON DELETE SET NULL,
+        dest_type text NOT NULL DEFAULT 'telegram',
+        network_id integer REFERENCES cpa_networks(id) ON DELETE SET NULL,
+        webhook_url text NOT NULL DEFAULT '',
+        body_format text NOT NULL DEFAULT 'json',
+        fields text NOT NULL DEFAULT '[]',
+        tg_enabled boolean NOT NULL DEFAULT false,
+        tg_chat_id text NOT NULL DEFAULT '',
+        tg_forum boolean NOT NULL DEFAULT false,
+        tg_topic_id text NOT NULL DEFAULT '',
+        ai_enabled boolean NOT NULL DEFAULT false,
+        ai_prompt text NOT NULL DEFAULT '',
+        is_active boolean NOT NULL DEFAULT true,
+        auto_retry boolean NOT NULL DEFAULT false,
+        inbound_token text NOT NULL UNIQUE,
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS integration_logs (
+        id serial PRIMARY KEY,
+        integration_key text NOT NULL,
+        lead_id integer REFERENCES leads(id) ON DELETE SET NULL,
+        channel text NOT NULL,
+        direction text NOT NULL DEFAULT 'out',
+        status text NOT NULL,
+        http_status integer,
+        request_summary text NOT NULL DEFAULT '',
+        response_body text NOT NULL DEFAULT '',
+        error_message text NOT NULL DEFAULT '',
+        payload text NOT NULL DEFAULT '',
+        attempts integer NOT NULL DEFAULT 1,
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS integration_logs_key_idx ON integration_logs (integration_key, created_at);`);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS site_settings (
         key text PRIMARY KEY,

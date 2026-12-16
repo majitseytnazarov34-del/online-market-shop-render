@@ -6,6 +6,8 @@ import { fileURLToPath } from 'url';
 import authRoutes from './src/server/routes/authRoutes.ts';
 import productRoutes from './src/server/routes/productRoutes.ts';
 import leadRoutes from './src/server/routes/leadRoutes.ts';
+import integrationRoutes from './src/server/routes/integrationRoutes.ts';
+import { startIntegrationAutoRetry } from './src/server/integrationService.ts';
 import metaRoutes from './src/server/routes/metaRoutes.ts';
 import analyticsRoutes from './src/server/routes/analyticsRoutes.ts';
 import adminRoutes from './src/server/routes/adminRoutes.ts';
@@ -209,6 +211,8 @@ async function startServer() {
   // External CPA networks: admin-only management + public S2S postback (secret-protected)
   app.use('/api/cpa-networks', cpaNetworkRoutes);
   app.use('/api/cpa', cpaPostbackRoutes);
+  app.use('/api/integrations', integrationRoutes);
+  startIntegrationAutoRetry();
 
   // Subdomain / Hosting routing documentation endpoint
   app.get('/api/infrastructure/domains', (req, res) => {

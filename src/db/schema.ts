@@ -674,6 +674,17 @@ export const externalCpaProducts = pgTable('external_cpa_products', {
   streamUrl: text('stream_url').notNull().default(''),
   /** Commission the admin expects per approved order (before the postback reports the real payout) */
   expectedPayout: doublePrecision('expected_payout').notNull().default(0),
+  // ---- Integrations: optional Telegram copy of every order of this product (off for existing rows)
+  tgEnabled: boolean('tg_enabled').notNull().default(false),
+  /** Group / chat id, e.g. -4606069738 or -100…; the bot is TELEGRAM_BOT_TOKEN */
+  tgChatId: text('tg_chat_id').notNull().default(''),
+  tgForum: boolean('tg_forum').notNull().default(false),
+  /** Forum topic (message_thread_id), used only when tgForum is on */
+  tgTopicId: text('tg_topic_id').notNull().default(''),
+  integrationName: text('integration_name').notNull().default(''),
+  folder: text('folder').notNull().default(''),
+  /** Failed API / Telegram deliveries are retried automatically (off for existing rows) */
+  autoRetry: boolean('auto_retry').notNull().default(false),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
@@ -697,6 +708,62 @@ export const cpaDeliveries = pgTable('cpa_deliveries', {
   errorMessage: text('error_message').notNull().default(''),
   externalOrderId: text('external_order_id'),
   lastAttemptAt: timestamp('last_attempt_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+
+/**
+ * Lead integrations that are not a product ↔ CPA network binding: site orders → Telegram / webhook,
+ * and leads coming in from Facebook / Instagram or Google Ads (inbound webhook) → 100k.uz / CPA, Telegram, webhook.
+ */
+export const leadIntegrations = pgTable('lead_integrations', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  folder: text('folder').notNull().default(''),
+  /** site | facebook | google_ads */
+  source: text('source').notNull().default('site'),
+  /** site source: only orders of this product (null = every site order) */
+  productId: integer('product_id').references(() => products.id, { onDelete: 'set null' }),
+  /** telegram | webhook | cpa_network */
+  destType: text('dest_type').notNull().default('telegram'),
+  networkId: integer('network_id').references(() => cpaNetworks.id, { onDelete: 'set null' }),
+  webhookUrl: text('webhook_url').notNull().default(''),
+  /** json | form */
+  bodyFormat: text('body_format').notNull().default('json'),
+  /** JSON array: [{ key, mode: form|manual|template, value }] */
+  fields: text('fields').notNull().default('[]'),
+  tgEnabled: boolean('tg_enabled').notNull().default(false),
+  tgChatId: text('tg_chat_id').notNull().default(''),
+  tgForum: boolean('tg_forum').notNull().default(false),
+  tgTopicId: text('tg_topic_id').notNull().default(''),
+  aiEnabled: boolean('ai_enabled').notNull().default(false),
+  aiPrompt: text('ai_prompt').notNull().default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  autoRetry: boolean('auto_retry').notNull().default(false),
+  /** Secret part of the inbound URL /api/integrations/in/<token> (facebook / google_ads sources) */
+  inboundToken: text('inbound_token').notNull().unique(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** Telegram / webhook / inbound deliveries of integrations (CPA API deliveries stay in cpa_deliveries). */
+export const integrationLogs = pgTable('integration_logs', {
+  id: serial('id').primaryKey(),
+  /** "b:<productId>" (product ↔ network binding), "i:<id>" (lead_integrations) or "n:<networkId>" */
+  integrationKey: text('integration_key').notNull(),
+  leadId: integer('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+  /** telegram | webhook | api | inbound | status */
+  channel: text('channel').notNull(),
+  direction: text('direction').notNull().default('out'), // out | in
+  status: text('status').notNull(), // sent | failed | received | rejected
+  httpStatus: integer('http_status'),
+  requestSummary: text('request_summary').notNull().default(''),
+  responseBody: text('response_body').notNull().default(''),
+  errorMessage: text('error_message').notNull().default(''),
+  /** Inbound lead data (JSON) so a failed forward can be retried without a saved order */
+  payload: text('payload').notNull().default(''),
+  attempts: integer('attempts').notNull().default(1),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

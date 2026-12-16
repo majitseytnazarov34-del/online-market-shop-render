@@ -12,6 +12,7 @@ import { calculateDiscountPercent } from '../../lib/leadValidation.ts';
 import { normalizeProductType } from '../../lib/productType.ts';
 import { invalidateLandingCache } from '../landingCache.ts';
 import { is100kNetwork } from '../../lib/cpa100k.ts';
+import { validateTelegramSettings } from '../integrationService.ts';
 import {
   buildCpaRedirectUrl,
   canManageCpaNetworks,
@@ -302,6 +303,14 @@ router.put('/products/:productId', async (req: AuthRequest, res) => {
       return res.status(400).json({ error: 'API rejimidagi tarmoq uchun tashqi Offer ID yoki Product ID kiriting.' });
     }
 
+    // Optional Telegram copy of every order (product editor "Telegram'ga ham xabar yuborish"); kept when not sent
+    let telegram: { tgEnabled: boolean; tgChatId: string; tgForum: boolean; tgTopicId: string } | null = null;
+    if (req.body?.telegram !== undefined) {
+      const tg = validateTelegramSettings(req.body.telegram);
+      if (tg.error) return res.status(400).json({ error: tg.error });
+      telegram = { tgEnabled: tg.value!.enabled, tgChatId: tg.value!.chatId, tgForum: tg.value!.forum, tgTopicId: tg.value!.topicId };
+    }
+
     const values = {
       networkId,
       offerId,
@@ -311,6 +320,7 @@ router.put('/products/:productId', async (req: AuthRequest, res) => {
       isActive,
       extraPayload,
       expectedPayout: expectedPayoutRaw ?? 0,
+      ...(telegram || {}),
       updatedAt: new Date(),
     };
     await db

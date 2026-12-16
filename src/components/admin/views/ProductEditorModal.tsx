@@ -34,6 +34,7 @@ import {
   ExternalCpaFormState,
   ExternalCpaProductSection,
   saveExternalCpaConfig,
+  externalCpaTelegramError,
 } from './cpa/ExternalCpaProductSection.tsx';
 import { fillCpa, getCpaNetworksTexts } from '../../../i18n/cpaNetworksTexts.ts';
 import { apiRequest } from '../../../lib/api.ts';
@@ -925,6 +926,13 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
     if (canManageCpaNetworks && !isCatalogType && externalCpa.enabled && !externalCpa.networkId) {
       setError(`${cpaTx.extSectionTitle}: ${cpaTx.extChooseNetwork}`);
       return;
+    }
+    if (canManageCpaNetworks && !isCatalogType) {
+      const tgErr = externalCpaTelegramError(externalCpa);
+      if (tgErr) {
+        setError(`${cpaTx.extSectionTitle}: ${tgErr === 'chat' ? cpaTx.extTgErrChat : cpaTx.extTgErrTopic}`);
+        return;
+      }
     }
 
     if (!title.trim() || title.trim().length < 2) {
