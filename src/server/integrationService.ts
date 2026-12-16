@@ -789,6 +789,7 @@ export async function listIntegrations(): Promise<IntegrationItem[]> {
     if (hk && !streamId) warnings.push('100k.uz uchun Oqim ID (stream_id) kiritilmagan.');
     if (hk && network && network.mode === 'api' && (!network.authUsername || !network.authToken)) warnings.push('100k.uz Basic Auth login/paroli kiritilmagan.');
     if (b.tgEnabled && !botConfigured) warnings.push('TELEGRAM_BOT_TOKEN serverda sozlanmagan.');
+    if (b.deliveryChannel === 'targenix' && !b.targenixUrl) warnings.push('Targenix webhook URL kiritilmagan — lidlar yuborilmaydi.');
     const extras = templatesToFieldRows(safeJsonObject(b.extraPayload));
     const fields: FieldRow[] = hk
       ? [
@@ -805,7 +806,14 @@ export async function listIntegrations(): Promise<IntegrationItem[]> {
       folder: b.folder,
       source: 'site',
       destType: 'cpa_network',
-      destLabel: network ? network.name : '—',
+      destLabel:
+        b.deliveryChannel === 'yuboraman'
+          ? `Yuboraman.uz${network ? ` → ${network.name}` : ''}`
+          : b.deliveryChannel === 'targenix'
+            ? `Targenix${network ? ` → ${network.name}` : ''}`
+            : network
+              ? network.name
+              : '—',
       networkId: b.networkId,
       networkName: network?.name || '',
       networkSlug: network?.slug || '',

@@ -8,6 +8,7 @@ import { logAudit } from '../audit.ts';
 import { MetaMarketingService } from '../metaService.ts';
 import { NotificationService } from '../telegramService.ts';
 import { sendLeadToYuboraman } from '../yuboramanService.ts';
+import { resolveDeliveryChannel } from '../../lib/deliveryChannel.ts';
 import { runSiteLeadIntegrations } from '../integrationService.ts';
 import { getSiteSettings } from '../siteSettings.ts';
 import { consumeOtpToken, requestOtp, verifyOtp } from '../otpService.ts';
@@ -346,6 +347,7 @@ router.post('/submit', async (req, res) => {
     if (existingRecentLead.length > 0) {
       const dupLead = existingRecentLead[0];
       let dupOwnerStreamCta: { socialNetworkName: string; socialUrl: string; ctaButtonText: string; autoRedirectSeconds: number | null } | null = null;
+      let dupStreamChannel: string | null = null;
       if (dupLead.sourceType !== 'affiliate' && dupLead.ownerStreamId) {
         const ownRows = await db
           .select()
@@ -353,6 +355,7 @@ router.post('/submit', async (req, res) => {
           .where(eq(ownerStreams.id, dupLead.ownerStreamId))
           .limit(1);
         if (ownRows.length > 0) {
+          dupStreamChannel = ownRows[0].deliveryChannel;
           const safeUrl = sanitizeHttpUrl(ownRows[0].socialUrl);
           if (safeUrl) {
             dupOwnerStreamCta = {
@@ -375,7 +378,12 @@ router.post('/submit', async (req, res) => {
         sourceType: dupLead.sourceType === 'affiliate' ? 'affiliate' : 'direct',
         ownerStreamCta: dupOwnerStreamCta,
         cpaRedirectUrl:
-          externalCpa && externalCpa.network.isEnabled && externalCpa.link.isActive && externalCpa.network.mode === 'redirect' && dupLead.clickId
+          externalCpa &&
+          externalCpa.network.isEnabled &&
+          externalCpa.link.isActive &&
+          externalCpa.network.mode === 'redirect' &&
+          dupLead.clickId &&
+          resolveDeliveryChannel(externalCpa.link.deliveryChannel, dupStreamChannel) === 'site'
             ? buildCpaRedirectUrl(
                 externalCpa.link.streamUrl || externalCpa.network.redirectUrlTemplate,
                 {
@@ -751,9 +759,15 @@ router.post('/submit', async (req, res) => {
       referrer: cleanOpt(referrer) || undefined,
     }).catch(err => console.error('Background notification error:', err));
 
+    // Delivery channel of an active "Tashqi CPA" product (stream override first): exactly ONE of
+    // site CPA call / Yuboraman.uz / Targenix is used, inside dispatchLeadToCpaNetwork. Products
+    // without an active binding keep the original behaviour (every order → Yuboraman.uz webhook).
+    const cpaChannel = externalCpa ? resolveDeliveryChannel(externalCpa.link.deliveryChannel, matchedOwnerStream?.deliveryChannel) : null;
+    const channelGoverned = Boolean(externalCpa && externalCpa.link.isActive);
+
     // Yuboraman.uz webhook: the order is already saved; fire-and-forget so a failing webhook
     // never affects the order, Telegram, CAPI, CPA dispatch or the buyer's response.
-    try {
+    if (!channelGoverned) try {
       void sendLeadToYuboraman({
         leadUuid,
         leadId: newLead[0]?.id ?? null,
@@ -802,7 +816,7 @@ router.post('/submit', async (req, res) => {
     //    An inactive binding / disabled network is logged as "skipped" — the order itself is never affected.
     let cpaRedirectUrl: string | null = null;
     if (externalCpa && newLead[0]) {
-      if (externalCpa.network.mode === 'redirect') {
+      if (externalCpa.network.mode === 'redirect' && cpaChannel === 'site') {
         const result = await dispatchLeadToCpaNetwork(newLead[0].id).catch(err => {
           console.error('[CPA] redirect build failed:', err);
           return null;

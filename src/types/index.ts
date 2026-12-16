@@ -394,6 +394,11 @@ export interface OwnerStream {
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
+  /** A/B overrides (optional; null = the product's own setting) */
+  landingTemplate?: string | null;
+  coverImage?: string | null;
+  cpaStreamId?: string | null;
+  deliveryChannel?: 'site' | 'yuboraman' | 'targenix' | null;
   clicksCount: number;
   leadsCount: number;
   productTitle: string;
@@ -586,6 +591,10 @@ export interface ExternalCpaProduct {
   tgChatId?: string;
   tgForum?: boolean;
   tgTopicId?: string;
+  /** Single delivery channel: 'site' (default) | 'yuboraman' | 'targenix' */
+  deliveryChannel?: 'site' | 'yuboraman' | 'targenix';
+  yuboramanUrl?: string;
+  targenixUrl?: string;
   title: string;
   slug: string;
   isPublished?: boolean;

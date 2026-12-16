@@ -3,6 +3,7 @@
  * Partners (/api/partner) and merchants have their own auth and can never reach these routes.
  */
 import { Router, Response, NextFunction, Request } from 'express';
+import { isDeliveryChannel, isValidWebhookUrl, normalizeDeliveryChannel } from '../../lib/deliveryChannel.ts';
 import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { cpaDeliveries, cpaNetworks, externalCpaProducts, leads, products } from '../../db/schema.ts';
@@ -19,6 +20,7 @@ import {
   CPA_DELIVERY_STATUSES,
   dispatchLeadToCpaNetwork,
   generatePostbackSecret,
+  isAllowedOutboundUrl,
   getCpaNetworkStats,
   listExternalCpaProducts,
   safeJsonObject,
@@ -290,13 +292,32 @@ router.put('/products/:productId', async (req: AuthRequest, res) => {
       extraPayload = JSON.stringify(safeJsonObject(raw));
     }
 
+    // Single delivery channel (site CPA call | Yuboraman.uz | Targenix); kept when not sent
+    if (req.body?.deliveryChannel !== undefined && !isDeliveryChannel(req.body.deliveryChannel)) {
+      return res.status(400).json({ error: 'Yuborish kanalini tanlang: Sayt CPA, Yuboraman.uz yoki Targenix.' });
+    }
+    const deliveryChannel = normalizeDeliveryChannel(pick('deliveryChannel', v => v, existing?.deliveryChannel || 'site'));
+    const yuboramanUrl = pick('yuboramanUrl', v => (typeof v === 'string' ? v.trim().slice(0, 1000) : ''), existing?.yuboramanUrl || '');
+    const targenixUrl = pick('targenixUrl', v => (typeof v === 'string' ? v.trim().slice(0, 1000) : ''), existing?.targenixUrl || '');
+    if (!isValidWebhookUrl(yuboramanUrl) || (yuboramanUrl && !isAllowedOutboundUrl(yuboramanUrl))) {
+      return res.status(400).json({ error: 'Yuboraman.uz webhook URL noto‘g‘ri (https://… bo‘lishi kerak).' });
+    }
+    if (!isValidWebhookUrl(targenixUrl) || (targenixUrl && !isAllowedOutboundUrl(targenixUrl))) {
+      return res.status(400).json({ error: 'Targenix webhook URL noto‘g‘ri (https://… bo‘lishi kerak).' });
+    }
+    if (deliveryChannel === 'targenix' && !targenixUrl) {
+      return res.status(400).json({ error: 'Targenix orqali yuborish uchun Targenix webhook URL ni kiriting.' });
+    }
+    const siteChannel = deliveryChannel === 'site';
+
     if (streamUrl && !buildCpaRedirectUrl(streamUrl, { clickId: 'x', offerId: 'x' }, network.clickIdParam)) {
       return res.status(400).json({ error: 'Oqim havolasi noto‘g‘ri (http/https bo‘lishi kerak).' });
     }
-    if (network.mode === 'redirect' && !streamUrl && !network.redirectUrlTemplate) {
+    if (!siteChannel) {
+      // Yuboraman.uz / Targenix: the network call is not made by the site, so its ids are optional
+    } else if (network.mode === 'redirect' && !streamUrl && !network.redirectUrlTemplate) {
       return res.status(400).json({ error: 'Redirect rejimidagi tarmoq uchun oqim havolasini kiriting.' });
-    }
-    if (network.mode === 'api' && is100kNetwork(network)) {
+    } else if (network.mode === 'api' && is100kNetwork(network)) {
       // 100k.uz Lead Source API needs stream_id (flow ID, or the offer ID as a fallback)
       if (!externalFlowId && !offerId) return res.status(400).json({ error: '100k.uz uchun "Oqim ID" (stream_id) kiriting.' });
     } else if (network.mode === 'api' && !offerId && !externalProductId) {
@@ -321,6 +342,9 @@ router.put('/products/:productId', async (req: AuthRequest, res) => {
       extraPayload,
       expectedPayout: expectedPayoutRaw ?? 0,
       ...(telegram || {}),
+      deliveryChannel,
+      yuboramanUrl,
+      targenixUrl,
       updatedAt: new Date(),
     };
     await db

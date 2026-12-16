@@ -14,6 +14,7 @@ import { resolveKaaProductTexts } from '../lib/kaaTranslator.ts';
 import { resolveRegionFieldVisibility } from '../lib/leadValidation.ts';
 import { getSiteSettings } from './siteSettings.ts';
 import { getOrLoadLanding, type CachedResponse } from './landingCache.ts';
+import { applyStreamOverrides } from '../lib/streamOverrides.ts';
 
 /** Columns never sent to buyers (CPA economics, vendor and ranking internals). */
 const INTERNAL_PRODUCT_COLUMNS = [
@@ -108,6 +109,8 @@ export function loadPublicLandingByStream(rawCode: string): Promise<CachedRespon
     // Karakalpak landing is available ONLY for site-owner streams (never for CPA partner streams)
     let landingLanguage: 'uz' | 'kaa' = 'uz';
     let kaaStream: { kaaTitle: string | null; kaaDescription: string | null; kaaSourceKey: string | null } | null = null;
+    // Site-owner stream A/B overrides (own landing template / cover image); null = product's own
+    let streamOverrides: { landingTemplate: string | null; coverImage: string | null } | null = null;
     const affStreamRows = await db
       .select({ productId: affiliateStreams.productId })
       .from(affiliateStreams)
@@ -124,6 +127,8 @@ export function loadPublicLandingByStream(rawCode: string): Promise<CachedRespon
           kaaTitle: ownerStreams.kaaTitle,
           kaaDescription: ownerStreams.kaaDescription,
           kaaSourceKey: ownerStreams.kaaSourceKey,
+          landingTemplate: ownerStreams.landingTemplate,
+          coverImage: ownerStreams.coverImage,
         })
         .from(ownerStreams)
         .where(eq(ownerStreams.streamCode, code))
@@ -132,6 +137,8 @@ export function loadPublicLandingByStream(rawCode: string): Promise<CachedRespon
         targetProductId = ownStreamRows[0].productId;
         landingLanguage = normalizeLandingLanguage(ownStreamRows[0].landingLanguage);
         kaaStream = ownStreamRows[0];
+        const { landingTemplate, coverImage } = ownStreamRows[0];
+        if (landingTemplate || coverImage) streamOverrides = { landingTemplate: landingTemplate || null, coverImage: coverImage || null };
       }
     }
 
@@ -144,15 +151,17 @@ export function loadPublicLandingByStream(rawCode: string): Promise<CachedRespon
       .limit(1);
     if (prodRows.length === 0) return { status: 404, body: { error: 'Mahsulot topilmadi.' } };
 
-    const [streamProduct] = await withRegionFieldVisibility([prodRows[0]]);
+    const [baseStreamProduct] = await withRegionFieldVisibility([prodRows[0]]);
+    const streamProduct = applyStreamOverrides(baseStreamProduct, streamOverrides);
     if (landingLanguage === 'kaa' && kaaStream) {
       // Karakalpak landing: product name and description in Karakalpak (stored or auto-translated)
       const kaa = resolveKaaProductTexts(kaaStream, prodRows[0]);
       return {
         status: 200,
-        body: { product: { ...streamProduct, title: kaa.title, description: kaa.description }, landingLanguage },
+        body: { product: { ...streamProduct, title: kaa.title, description: kaa.description }, landingLanguage, ...(streamOverrides ? { streamOverrides } : {}) },
       };
     }
-    return { status: 200, body: { product: streamProduct, landingLanguage } };
+    return { status: 200, body: { product: streamProduct, landingLanguage, ...(streamOverrides ? { streamOverrides } : {}) } };
   });
 }
+

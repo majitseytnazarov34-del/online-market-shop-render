@@ -8,7 +8,7 @@ import { db } from '../../db/index.ts';
 import { cpaNetworks, externalCpaProducts, leadIntegrations, products } from '../../db/schema.ts';
 import { requireAuth, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
-import { canManageCpaNetworks, isAllowedOutboundUrl } from '../cpaNetworkService.ts';
+import { canManageCpaNetworks, isAllowedOutboundUrl, testChannelWebhook } from '../cpaNetworkService.ts';
 import { normalizeProductType } from '../../lib/productType.ts';
 import { is100kNetwork } from '../../lib/cpa100k.ts';
 import {
@@ -295,6 +295,14 @@ router.post('/test', async (req: AuthRequest, res) => {
     if (fields.error) return res.status(400).json({ error: fields.error });
     const tg = validateTelegramSettings({ ...(body.telegram || {}), enabled: body.destType === 'telegram' ? true : body.telegram?.enabled });
     if (tg.error) return res.status(400).json({ error: tg.error });
+    // Product editor, "Yuboraman.uz orqali" / "Targenix orqali" channel: only that webhook (+ optional Telegram)
+    if (body.channel === 'yuboraman' || body.channel === 'targenix') {
+      const r = await testChannelWebhook(body.channel, { yuboramanUrl: str(body.yuboramanUrl, 1000), targenixUrl: str(body.targenixUrl, 1000) }, str(body.streamId, 120));
+      const results: any[] = [{ channel: 'webhook', ok: r.ok, httpStatus: r.httpStatus, error: r.error, request: r.request, response: r.response }];
+      if (tg.value?.enabled) results.push(...(await testIntegrationDraft({ destType: '', telegram: tg.value, name: str(body.name, 160) || 'Integratsiya', streamId: str(body.streamId, 120) })));
+      await logAudit(req.user!.fullName, req.user!.id, 'TEST_INTEGRATION', 'INTEGRATION', str(body.key, 40) || body.channel, results.map(x => `${x.channel}: ${x.ok ? 'OK' : x.error}`).join('; ').slice(0, 500), req);
+      return res.json({ results });
+    }
     const results = await testIntegrationDraft({
       destType: str(body.destType, 20),
       networkId: Number(body.networkId) || null,

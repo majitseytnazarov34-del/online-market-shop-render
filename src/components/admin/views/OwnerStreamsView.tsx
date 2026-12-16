@@ -31,6 +31,9 @@ import { LandingLanguageFlag } from '../../common/LandingLanguageFlag.tsx';
 import { kaaSourceKey, translateUzToKaa } from '../../../lib/kaaTranslator.ts';
 import { kaaLanding } from '../../../i18n/landing/kaa.ts';
 import { AutoRedirectBar } from '../../public/AutoRedirectBar.tsx';
+import { getStreamAbTexts } from '../../../i18n/streamAbTexts.ts';
+import { LANDING_TEMPLATES } from '../../../lib/landingTemplates.ts';
+import { blobToDataUrl, optimizeImageBlob } from '../../../lib/imageOptimize.ts';
 import {
   AUTO_REDIRECT_DEFAULT_SECONDS,
   AUTO_REDIRECT_MAX_SECONDS,
@@ -106,6 +109,13 @@ export const OwnerStreamsView: React.FC = () => {
   const [formUtmSource, setFormUtmSource] = useState('');
   const [formUtmMedium, setFormUtmMedium] = useState('');
   const [formUtmCampaign, setFormUtmCampaign] = useState('');
+  // A/B overrides (all optional: '' = the product's own setting)
+  const abTx = getStreamAbTexts(language);
+  const [formTemplate, setFormTemplate] = useState('');
+  const [formCoverImage, setFormCoverImage] = useState('');
+  const [formCpaStreamId, setFormCpaStreamId] = useState('');
+  const [formChannel, setFormChannel] = useState('');
+  const [coverUploading, setCoverUploading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [previewCopied, setPreviewCopied] = useState(false);
@@ -170,6 +180,10 @@ export const OwnerStreamsView: React.FC = () => {
     setFormRedirectSeconds(String(AUTO_REDIRECT_DEFAULT_SECONDS));
     setFormUtmMedium('');
     setFormUtmCampaign('');
+    setFormTemplate('');
+    setFormCoverImage('');
+    setFormCpaStreamId('');
+    setFormChannel('');
     setFormError(null);
     setPreviewCopied(false);
     setIsModalOpen(true);
@@ -197,6 +211,10 @@ export const OwnerStreamsView: React.FC = () => {
     setFormRedirectSeconds(String(normalizeAutoRedirectSeconds(stream.autoRedirectSeconds)));
     setFormUtmMedium(stream.utmMedium || '');
     setFormUtmCampaign(stream.utmCampaign || '');
+    setFormTemplate(stream.landingTemplate || '');
+    setFormCoverImage(stream.coverImage || '');
+    setFormCpaStreamId(stream.cpaStreamId || '');
+    setFormChannel(stream.deliveryChannel || '');
     setFormError(null);
     setPreviewCopied(false);
     setIsModalOpen(true);
@@ -209,6 +227,25 @@ export const OwnerStreamsView: React.FC = () => {
     }
   };
 
+  const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || coverUploading) return;
+    setFormError(null);
+    setCoverUploading(true);
+    try {
+      const optimized = await optimizeImageBlob(file);
+      const dataUrl = await blobToDataUrl(optimized.blob);
+      const res = await apiRequest<{ url: string }>('/api/products/upload-image', { method: 'POST', body: JSON.stringify({ dataUrl }) });
+      if (!res?.url) throw new Error(abTx.uploadErr);
+      setFormCoverImage(res.url);
+    } catch (err: any) {
+      setFormError(err?.message || abTx.uploadErr);
+    } finally {
+      setCoverUploading(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -216,6 +253,11 @@ export const OwnerStreamsView: React.FC = () => {
     const safeUrl = sanitizeHttpUrl(formSocialUrl);
     if (!safeUrl) {
       setFormError(t.ownerStreams.errInvalidUrl);
+      return;
+    }
+
+    if (formCpaStreamId.trim() && !/^[A-Za-z0-9_.:-]{1,120}$/.test(formCpaStreamId.trim())) {
+      setFormError(abTx.streamIdErr);
       return;
     }
 
@@ -234,6 +276,10 @@ export const OwnerStreamsView: React.FC = () => {
         utmCampaign: formUtmCampaign.trim() || null,
         autoRedirectEnabled: formAutoRedirect,
         autoRedirectSeconds: normalizeAutoRedirectSeconds(formRedirectSeconds),
+        landingTemplate: formTemplate || null,
+        coverImage: formCoverImage.trim() || null,
+        cpaStreamId: formCpaStreamId.trim() || null,
+        deliveryChannel: formChannel || null,
       };
 
       if (editingStream) {
@@ -508,9 +554,9 @@ export const OwnerStreamsView: React.FC = () => {
                 {/* Top: Product thumb + Stream title + Actions */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
-                    {stream.productMainImage ? (
+                    {stream.coverImage || stream.productMainImage ? (
                       <img
-                        src={stream.productMainImage}
+                        src={stream.coverImage || stream.productMainImage}
                         alt={stream.productTitle}
                         referrerPolicy="no-referrer"
                         className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-[#32343d] shrink-0"
@@ -541,6 +587,21 @@ export const OwnerStreamsView: React.FC = () => {
                             </span>
                           );
                         })()}
+                        {(stream.landingTemplate || stream.coverImage || stream.cpaStreamId || stream.deliveryChannel) && (
+                          <span
+                            title={[
+                              stream.landingTemplate ? `${abTx.template}: ${LANDING_TEMPLATES.find(x => x.id === stream.landingTemplate)?.name || stream.landingTemplate}` : '',
+                              stream.coverImage ? abTx.cover : '',
+                              stream.cpaStreamId ? `stream_id: ${stream.cpaStreamId}` : '',
+                              stream.deliveryChannel ? `${abTx.channel}: ${stream.deliveryChannel}` : '',
+                            ].filter(Boolean).join(' · ')}
+                            data-testid={`owner-stream-ab-badge-${stream.id}`}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/30"
+                          >
+                            {abTx.badgeAb}
+                            {stream.cpaStreamId ? <span className="font-mono">· {stream.cpaStreamId}</span> : null}
+                          </span>
+                        )}
                         {stream.autoRedirectEnabled && (
                           <span
                             title={t.ownerStreams.autoRedirectLabel}
@@ -956,6 +1017,100 @@ export const OwnerStreamsView: React.FC = () => {
                         placeholder="utm_campaign"
                         className="bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#32343d] rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                       />
+                    </div>
+                  </div>
+
+                  {/* Optional A/B overrides of this stream */}
+                  <div className="pt-2 border-t border-slate-200 dark:border-[#2e2f36] space-y-2.5" data-testid="owner-stream-ab">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">{abTx.title}</p>
+                      <p className="text-[10px] text-slate-500 dark:text-zinc-500 mt-0.5 leading-snug">{abTx.hint}</p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                        {abTx.template}
+                        <select
+                          value={formTemplate}
+                          onChange={e => setFormTemplate(e.target.value)}
+                          data-testid="owner-stream-template"
+                          className="mt-1 w-full bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#32343d] rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                        >
+                          <option value="">{abTx.templateDefault}</option>
+                          {LANDING_TEMPLATES.map(tpl => (
+                            <option key={tpl.id} value={tpl.id}>
+                              {tpl.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                        {abTx.channel}
+                        <select
+                          value={formChannel}
+                          onChange={e => setFormChannel(e.target.value)}
+                          data-testid="owner-stream-channel"
+                          className="mt-1 w-full bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#32343d] rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                        >
+                          <option value="">{abTx.channelDefault}</option>
+                          <option value="site">{abTx.channelSite}</option>
+                          <option value="yuboraman">{abTx.channelYuboraman}</option>
+                          <option value="targenix">{abTx.channelTargenix}</option>
+                        </select>
+                      </label>
+                    </div>
+                    <p className="text-[10px] text-slate-500 dark:text-zinc-500 leading-snug">{abTx.channelHint}</p>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                      {abTx.streamId}
+                      <input
+                        type="text"
+                        value={formCpaStreamId}
+                        onChange={e => setFormCpaStreamId(e.target.value)}
+                        placeholder="805702"
+                        maxLength={120}
+                        data-testid="owner-stream-cpa-stream-id"
+                        className="mt-1 w-full bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#32343d] rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                      />
+                      <span className="block text-[10px] font-normal text-slate-500 dark:text-zinc-500 mt-1">{abTx.streamIdHint}</span>
+                    </label>
+                    <div className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                      {abTx.cover}
+                      <div className="mt-1 flex gap-2 items-start">
+                        {formCoverImage.trim() && (
+                          <img
+                            src={formCoverImage.trim()}
+                            alt=""
+                            className="w-14 h-14 rounded-xl object-cover border border-slate-200 dark:border-[#32343d] shrink-0"
+                            referrerPolicy="no-referrer"
+                            data-testid="owner-stream-cover-preview"
+                          />
+                        )}
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <input
+                            type="text"
+                            value={formCoverImage}
+                            onChange={e => setFormCoverImage(e.target.value)}
+                            placeholder={abTx.coverPh}
+                            data-testid="owner-stream-cover"
+                            className="w-full bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#32343d] rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                          />
+                          <div className="flex gap-2">
+                            <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#32343d] text-[11px] font-bold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-[#222227] cursor-pointer">
+                              {coverUploading ? abTx.uploading : abTx.upload}
+                              <input type="file" accept="image/*" className="hidden" onChange={e => void handleCoverUpload(e)} disabled={coverUploading} data-testid="owner-stream-cover-file" />
+                            </label>
+                            {formCoverImage && (
+                              <button
+                                type="button"
+                                onClick={() => setFormCoverImage('')}
+                                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#32343d] text-[11px] font-bold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-[#222227] cursor-pointer"
+                              >
+                                {abTx.clear}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="block text-[10px] font-normal text-slate-500 dark:text-zinc-500 mt-1">{abTx.coverHint}</span>
                     </div>
                   </div>
                 </form>

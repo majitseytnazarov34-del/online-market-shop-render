@@ -205,6 +205,7 @@ import {
   PUBLIC_LANDING_CACHE_CONTROL,
 } from '../landingCache.ts';
 import { loadPublicLandingBySlug, loadPublicLandingByStream, publicProductColumns } from '../landingData.ts';
+import { normalizeCoverImage, normalizeStreamIdOverride, resolveDeliveryChannel } from '../../lib/deliveryChannel.ts';
 import { parseStorefrontPath as parseStorefrontPathForLp } from '../../lib/siteLinks.ts';
 import {
   checkCustomerPhone,
@@ -3897,6 +3898,107 @@ async function runTests() {
           Boolean(bItem) && bItem!.telegram.enabled && bItem!.streamId === '805702' && bItem!.is100k && bItem!.stats.week === 1 &&
           Boolean(iItem) && iItem!.source === 'facebook' && iItem!.stats.week === 1,
         'Test 100: integrations — Telegram chat/topic validation, field rows, Facebook / Google Ads lead parsing, Telegram copy with topic + failure log + retry, inbound lead → 100k.uz Basic Auth, list stats'
+      );
+    }
+
+    // 101. Single delivery channel per CPA product (site / Yuboraman.uz / Targenix) + owner-stream A/B overrides
+    {
+      const calls: { url: string; body: any }[] = [];
+      const fakeFetch = (async (url: any, init: any) => {
+        calls.push({ url: String(url), body: init?.body ? (() => { try { return JSON.parse(init.body); } catch { return init.body; } })() : null });
+        if (String(url).includes('targenix-fail')) return new Response('down', { status: 502 });
+        return new Response('{"success":true,"data":{"order_id":5151}}', { status: 200 });
+      }) as unknown as typeof fetch;
+      const sfx = crypto.randomBytes(3).toString('hex');
+      const [net] = await db.insert(cpaNetworks).values({
+        slug: `100k-ch${sfx}`, name: '100k ch', mode: 'api', isEnabled: true, apiUrl: HUNDREDK_TARGET_ENDPOINT,
+        authType: 'basic', authUsername: 'u', authToken: 'p', postbackSecret: generatePostbackSecret(),
+      } as any).returning();
+      const [prod] = await db.insert(products).values({
+        uuid: `prod-ch-${crypto.randomUUID()}`, title: 'Kanal test', slug: `ch-${sfx}`, description: 'x', mainImage: 'https://img.example/main.jpg',
+        originalPrice: 300000, discountPrice: 199000, productType: 'cpa', isPublished: true, landingTemplate: 'organik',
+      } as any).returning();
+      // a binding saved the old way (no channel columns sent) → default 'site'
+      await db.insert(externalCpaProducts).values({ productId: prod.id, networkId: net.id, offerId: '', externalFlowId: '111111', streamUrl: '', expectedPayout: 0 } as any);
+      const [binding] = await db.select().from(externalCpaProducts).where(eq(externalCpaProducts.productId, prod.id));
+      const mkStream = async (code: string, extra: Record<string, unknown>) =>
+        (await db.insert(ownerStreams).values({
+          uuid: `own-${crypto.randomUUID()}`, streamCode: code, productId: prod.id, name: code, socialNetworkName: 'Telegram',
+          socialUrl: 'https://t.me/x', ctaButtonText: 'Kanal', ...extra,
+        } as any).returning())[0];
+      const sA = await mkStream(`aba${sfx}`, { coverImage: 'https://img.example/a.jpg', landingTemplate: 'blue-pro', cpaStreamId: '805702' });
+      const sB = await mkStream(`abb${sfx}`, { coverImage: '/uploads/b.webp', cpaStreamId: '905703', deliveryChannel: 'yuboraman' });
+      let n = 0;
+      const mkLead = async (ownerStreamId: number | null, streamCode: string | null = null) =>
+        (await db.insert(leads).values({
+          leadUuid: `ch-lead-${sfx}-${++n}`, customerName: 'Kanal Mijoz', phoneNumber: `+99890111${String(n).padStart(4, '0')}`, productId: prod.id,
+          productTitleSnapshot: prod.title, productSubdomain: prod.slug, originalPriceSnapshot: 300000, discountPriceSnapshot: 199000,
+          quantity: 1, totalAmount: 199000, status: 'Yangi', ownerStreamId, streamCode, cpaNetworkId: net.id, cpaStatus: 'pending',
+        } as any).returning())[0];
+
+      // product 'site' + stream A (stream_id override) → 100k API with 805702, no webhook
+      const leadA = await mkLead(sA.id);
+      const rA = await dispatchLeadToCpaNetwork(leadA.id, fakeFetch);
+      const callA = calls.splice(0);
+      // stream B overrides the channel → only Yuboraman (default URL), stream_id 905703, no 100k call
+      const leadB = await mkLead(sB.id, sB.streamCode);
+      const rB = await dispatchLeadToCpaNetwork(leadB.id, fakeFetch);
+      const callB = calls.splice(0);
+      const rBdup = await dispatchLeadToCpaNetwork(leadB.id, fakeFetch);
+      const callBdup = calls.splice(0);
+      // product → Targenix without URL: failure logged, nothing sent; with URL: only Targenix
+      await db.update(externalCpaProducts).set({ deliveryChannel: 'targenix' }).where(eq(externalCpaProducts.productId, prod.id));
+      const leadT = await mkLead(null);
+      const rTnoUrl = await dispatchLeadToCpaNetwork(leadT.id, fakeFetch);
+      const callTnoUrl = calls.splice(0);
+      await db.update(externalCpaProducts).set({ targenixUrl: 'https://app.targenix.uz/api/webhooks/ingest/abc123' }).where(eq(externalCpaProducts.productId, prod.id));
+      const rT = await dispatchLeadToCpaNetwork(leadT.id, fakeFetch);
+      const callT = calls.splice(0);
+      // stream A has no channel override → follows the product (Targenix) with its own stream_id
+      const leadA2 = await mkLead(sA.id);
+      await dispatchLeadToCpaNetwork(leadA2.id, fakeFetch);
+      const callA2 = calls.splice(0);
+      // failing webhook → 'failed' delivery, order untouched
+      await db.update(externalCpaProducts).set({ targenixUrl: 'https://targenix-fail.example/in' }).where(eq(externalCpaProducts.productId, prod.id));
+      const leadF = await mkLead(null);
+      const rF = await dispatchLeadToCpaNetwork(leadF.id, fakeFetch);
+      calls.splice(0);
+      const [leadFAfter] = await db.select().from(leads).where(eq(leads.id, leadF.id));
+
+      // landing: stream A shows its own cover + template; stream B its cover; product page unchanged
+      invalidateLandingCache('test 101');
+      const landA = await loadPublicLandingByStream(sA.streamCode);
+      const landB = await loadPublicLandingByStream(sB.streamCode);
+      const landSlug = await loadPublicLandingBySlug(prod.slug, 'promo');
+      const pA = (landA.body as any).product;
+      const pB = (landB.body as any).product;
+      const pS = (landSlug.body as any).product;
+
+      await db.delete(leads).where(eq(leads.productId, prod.id));
+      await db.delete(ownerStreams).where(eq(ownerStreams.productId, prod.id));
+      await db.delete(products).where(eq(products.id, prod.id));
+      await db.delete(cpaNetworks).where(eq(cpaNetworks.id, net.id));
+      invalidateLandingCache('test 101 end');
+
+      assert(
+        binding.deliveryChannel === 'site' && binding.yuboramanUrl === '' && binding.targenixUrl === '' &&
+          resolveDeliveryChannel('site', null) === 'site' && resolveDeliveryChannel('targenix', 'yuboraman') === 'yuboraman' &&
+          resolveDeliveryChannel(undefined, 'default') === 'site' &&
+          rA.status === 'sent' && callA.length === 1 && callA[0].url === HUNDREDK_TARGET_ENDPOINT && callA[0].body?.stream_id === 805702 &&
+          rB.status === 'sent' && callB.length === 1 && callB[0].url === YUBORAMAN_WEBHOOK_URL && callB[0].body?.stream_id === 905703 &&
+          callB[0].body?.phone === '+998901110002' && callB[0].body?.stream === sB.streamCode &&
+          rBdup.duplicate === true && callBdup.length === 0 &&
+          rTnoUrl.status === 'failed' && callTnoUrl.length === 0 &&
+          rT.status === 'sent' && callT.length === 1 && callT[0].url.startsWith('https://app.targenix.uz/') && callT[0].body?.stream_id === 111111 &&
+          callT[0].body?.pixel_id === undefined &&
+          callA2.length === 1 && callA2[0].url.startsWith('https://app.targenix.uz/') && callA2[0].body?.stream_id === 805702 &&
+          rF.status === 'failed' && leadFAfter.cpaStatus === 'failed' && leadFAfter.status === 'Yangi' &&
+          pA.mainImage === 'https://img.example/a.jpg' && pA.landingTemplate === 'blue-pro' &&
+          pB.mainImage === '/uploads/b.webp' && pB.landingTemplate === 'organik' &&
+          pS.mainImage === 'https://img.example/main.jpg' && pS.landingTemplate === 'organik' &&
+          normalizeCoverImage('javascript:alert(1)') === undefined && normalizeCoverImage('') === null &&
+          normalizeStreamIdOverride('80 5') === undefined && normalizeStreamIdOverride('805702') === '805702',
+        'Test 101: delivery channel — exactly one of site CPA / Yuboraman.uz / Targenix, stream overrides (stream_id, channel, cover image, template), no duplicates, product page unchanged'
       );
     }
 

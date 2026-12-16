@@ -9,6 +9,39 @@ import { AuthRequest, requireAuth, requirePermission } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import { normalizeAutoRedirectSeconds, sanitizeHttpUrl } from '../../lib/leadValidation.ts';
 import { invalidateLandingCacheOnWrite } from '../landingCache.ts';
+import { normalizeCoverImage, normalizeStreamChannelOverride, normalizeStreamIdOverride } from '../../lib/deliveryChannel.ts';
+import { LANDING_TEMPLATES } from '../../lib/landingTemplates.ts';
+
+type StreamOverrides = { landingTemplate: string | null; coverImage: string | null; cpaStreamId: string | null; deliveryChannel: string | null };
+
+/**
+ * Optional A/B overrides of a stream. A field that is not sent keeps its stored value (older admin
+ * clients never touch them); '' / null clears it (= the product's own setting).
+ */
+function parseStreamOverrides(body: any, existing: Partial<StreamOverrides> | null): { value?: StreamOverrides; error?: string } {
+  const keep = (k: keyof StreamOverrides) => (existing?.[k] ?? null) as string | null;
+  let landingTemplate = keep('landingTemplate');
+  if (body?.landingTemplate !== undefined) {
+    const raw = body.landingTemplate === null ? '' : String(body.landingTemplate).trim();
+    if (raw && !LANDING_TEMPLATES.some(t => t.id === raw)) return { error: 'Tanlangan landing shabloni topilmadi.' };
+    landingTemplate = raw || null;
+  }
+  let coverImage = keep('coverImage');
+  if (body?.coverImage !== undefined) {
+    const v = normalizeCoverImage(body.coverImage);
+    if (v === undefined) return { error: 'Oqim rasmi manzili noto‘g‘ri (yuklangan rasm yoki https:// havola bo‘lishi kerak).' };
+    coverImage = v;
+  }
+  let cpaStreamId = keep('cpaStreamId');
+  if (body?.cpaStreamId !== undefined) {
+    const v = normalizeStreamIdOverride(body.cpaStreamId);
+    if (v === undefined) return { error: 'Oqim ID (stream_id) faqat lotin harf, raqam va _ . : - belgilaridan iborat bo‘lsin.' };
+    cpaStreamId = v;
+  }
+  let deliveryChannel = keep('deliveryChannel');
+  if (body?.deliveryChannel !== undefined) deliveryChannel = normalizeStreamChannelOverride(body.deliveryChannel);
+  return { value: { landingTemplate, coverImage, cpaStreamId, deliveryChannel } };
+}
 
 const router = Router();
 // Owner stream create / edit / delete → public landing cache is cleared
@@ -143,6 +176,9 @@ router.post('/', requirePermission('products.create'), async (req: AuthRequest, 
       return res.status(404).json({ error: 'Tanlangan mahsulot topilmadi.' });
     }
 
+    const overrides = parseStreamOverrides(req.body, null);
+    if (overrides.error) return res.status(400).json({ error: overrides.error });
+
     const streamCode = await generateUniqueOwnerStreamCode();
     const createLanguage = normalizeLandingLanguage(req.body?.landingLanguage);
     const kaaTexts = createLanguage === 'kaa' ? buildKaaTexts(req.body, prodRows[0]) : {};
@@ -165,6 +201,7 @@ router.post('/', requirePermission('products.create'), async (req: AuthRequest, 
         utmSource,
         utmMedium,
         utmCampaign,
+        ...overrides.value!,
       })
       .returning();
 
@@ -251,6 +288,9 @@ router.put('/:id', requirePermission('products.edit'), async (req: AuthRequest, 
       return res.status(404).json({ error: 'Tanlangan mahsulot topilmadi.' });
     }
 
+    const overrides = parseStreamOverrides(req.body, existingRows[0]);
+    if (overrides.error) return res.status(400).json({ error: overrides.error });
+
     const nextLanguage =
       req.body?.landingLanguage !== undefined
         ? normalizeLandingLanguage(req.body.landingLanguage)
@@ -278,6 +318,7 @@ router.put('/:id', requirePermission('products.edit'), async (req: AuthRequest, 
         utmSource,
         utmMedium,
         utmCampaign,
+        ...overrides.value!,
         updatedAt: new Date(),
       })
       .where(eq(ownerStreams.id, id))

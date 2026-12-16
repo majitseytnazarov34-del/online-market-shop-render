@@ -263,6 +263,20 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS folder text NOT NULL DEFAULT '',
         ADD COLUMN IF NOT EXISTS auto_retry boolean NOT NULL DEFAULT false;
     `);
+    // Single delivery channel per CPA product + per-stream A/B overrides (all optional, safe defaults)
+    await pool.query(`
+      ALTER TABLE external_cpa_products
+        ADD COLUMN IF NOT EXISTS delivery_channel text NOT NULL DEFAULT 'site',
+        ADD COLUMN IF NOT EXISTS yuboraman_url text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS targenix_url text NOT NULL DEFAULT '';
+    `);
+    await pool.query(`
+      ALTER TABLE owner_streams
+        ADD COLUMN IF NOT EXISTS landing_template text,
+        ADD COLUMN IF NOT EXISTS cover_image text,
+        ADD COLUMN IF NOT EXISTS cpa_stream_id text,
+        ADD COLUMN IF NOT EXISTS delivery_channel text;
+    `);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS lead_integrations (
         id serial PRIMARY KEY,

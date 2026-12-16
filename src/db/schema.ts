@@ -460,6 +460,15 @@ export const ownerStreams = pgTable('owner_streams', {
   utmSource: text('utm_source'),
   utmMedium: text('utm_medium'),
   utmCampaign: text('utm_campaign'),
+  // ---- A/B overrides of this stream (all optional; null = the product's own setting)
+  /** Landing template id for this stream only */
+  landingTemplate: text('landing_template'),
+  /** Cover image shown instead of the product's main image on this stream's landing */
+  coverImage: text('cover_image'),
+  /** stream_id sent to the CPA network / webhook for orders of this stream */
+  cpaStreamId: text('cpa_stream_id'),
+  /** Delivery channel for orders of this stream: 'site' | 'yuboraman' | 'targenix' (null = product setting) */
+  deliveryChannel: text('delivery_channel'),
   clicksCount: integer('clicks_count').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -685,6 +694,13 @@ export const externalCpaProducts = pgTable('external_cpa_products', {
   folder: text('folder').notNull().default(''),
   /** Failed API / Telegram deliveries are retried automatically (off for existing rows) */
   autoRetry: boolean('auto_retry').notNull().default(false),
+  // ---- Single delivery channel of this product's orders (exactly one is used, never several):
+  // 'site' = the site's own CPA call (default, existing rows) | 'yuboraman' | 'targenix' (webhooks)
+  deliveryChannel: text('delivery_channel').notNull().default('site'),
+  /** Yuboraman.uz webhook URL ('' = the site's default Yuboraman webhook) */
+  yuboramanUrl: text('yuboraman_url').notNull().default(''),
+  /** Targenix ingest webhook URL (required when deliveryChannel = 'targenix') */
+  targenixUrl: text('targenix_url').notNull().default(''),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 

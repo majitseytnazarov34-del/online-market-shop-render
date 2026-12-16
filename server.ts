@@ -123,6 +123,11 @@ async function buildLandingInline(req: express.Request, templateFiles: string[] 
     if (streamCode && byStream) {
       data.stream = { code: streamCode, ...byStream };
       if (!landingProduct && byStream.status === 200) landingProduct = (byStream.body as any)?.product;
+      // Owner stream with its own cover / template (A/B): preload what this stream actually shows
+      const streamBody = byStream.body as any;
+      if (byStream.status === 200 && streamBody?.streamOverrides && (!landingProduct || landingProduct.id === streamBody.product?.id)) {
+        landingProduct = streamBody.product;
+      }
     }
     if (!data.bySlug && !data.stream) return '';
     heroImage = landingProduct?.mainImage;

@@ -5,6 +5,7 @@
  */
 
 import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import { applyStreamOverrides } from './lib/streamOverrides.ts';
 import { apiRequest } from './lib/api.ts';
 import { partnerApiRequest } from './lib/partnerApi.ts';
 import { Product, AdminUser, AffiliatePartner } from './types/index.ts';
@@ -60,6 +61,7 @@ function takeInlineBySlug(slug: string, view: StorefrontView, preview: boolean):
 interface ByStreamResult {
   product: Product;
   landingLanguage?: string;
+  streamOverrides?: { landingTemplate?: string | null; coverImage?: string | null } | null;
 }
 
 const slugCacheKey = (slug: string) => `slug:promo:${slug.trim().toLowerCase()}`;
@@ -399,6 +401,8 @@ export default function App() {
           try {
             const streamRes = await fetchProductByStream(route.streamCode, cacheOpts);
             if (streamRes.product?.id === product.id) {
+              // Site-owner stream A/B: its own landing template / cover image (none = product as is)
+              product = applyStreamOverrides(product, streamRes.streamOverrides);
               slugLanguage = normalizeLandingLanguage(streamRes.landingLanguage);
               if (slugLanguage === 'kaa') {
                 // Karakalpak landing: translated product name and description from the stream

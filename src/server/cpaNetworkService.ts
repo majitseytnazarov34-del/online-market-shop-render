@@ -16,7 +16,9 @@
 import crypto from 'crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { cpaDeliveries, cpaNetworks, externalCpaProducts, integrationLogs, leads, products } from '../db/schema.ts';
+import { cpaDeliveries, cpaNetworks, externalCpaProducts, integrationLogs, leads, ownerStreams, products } from '../db/schema.ts';
+import { buildYuboramanPayload, YUBORAMAN_WEBHOOK_URL, type YuboramanLeadInput } from './yuboramanService.ts';
+import { resolveDeliveryChannel, type DeliveryChannel } from '../lib/deliveryChannel.ts';
 import { nextSecretValue, secretHint } from './metaService.ts';
 import {
   build100kWebhookUrl,
@@ -1031,14 +1033,49 @@ export async function dispatchLeadToCpaNetwork(
   if (!network.isEnabled) return skip(`"${network.name}" tarmog‘i o‘chirilgan (nofaol) — buyurtma tarmoqqa yuborilmadi.`);
 
   const [productRow] = await db
-    .select({ slug: products.slug, variantsJson: products.variantsJson })
+    .select({ slug: products.slug, variantsJson: products.variantsJson, currency: products.currency })
     .from(products)
     .where(eq(products.id, productId))
     .limit(1);
-  const ctx = leadToContext(lead, ext.link, productRow || null);
+  // Site-owner stream A/B overrides: its own stream_id and / or its own delivery channel
+  const [streamRow] = lead.ownerStreamId
+    ? await db
+        .select({ name: ownerStreams.name, cpaStreamId: ownerStreams.cpaStreamId, deliveryChannel: ownerStreams.deliveryChannel })
+        .from(ownerStreams)
+        .where(eq(ownerStreams.id, lead.ownerStreamId))
+        .limit(1)
+    : [];
+  const link = applyStreamIdOverride(ext.link, network, streamRow?.cpaStreamId);
+  const ctx = leadToContext(lead, link, productRow || null);
+  const channel = resolveDeliveryChannel(ext.link.deliveryChannel, streamRow?.deliveryChannel);
+
+  // Exactly one channel: Yuboraman.uz / Targenix webhook INSTEAD of the site's own CPA call
+  if (channel !== 'site') {
+    const url = webhookChannelUrl(channel, ext.link);
+    if (!url) return fail('Targenix webhook URL kiritilmagan: mahsulotning “Tashqi CPA” bo‘limida Targenix URL ni kiriting.');
+    if (!isAllowedOutboundUrl(url)) return fail('Webhook URL ruxsat etilmagan manzilga qaratilgan.');
+    const payload = buildChannelPayload(channel, lead, ctx, productRow?.currency || null, streamRow?.name || null);
+    const summary = `POST ${maskWebhookUrl(url)} [${channel}]\n${JSON.stringify({ ...payload, phone: payload.phone ? '***' : '' })}`.slice(0, 4000);
+    const claimed = await claimApiDelivery(lead.id, network.id, summary);
+    if (!claimed) return { status: prior?.status === 'sent' ? 'sent' : 'pending', duplicate: true };
+    const r = await postChannelWebhook(url, payload, fetchImpl);
+    if (!r.ok) return fail(r.error, { httpStatus: r.httpStatus, responseBody: r.response, requestSummary: summary });
+    await upsertDelivery(lead.id, network.id, 'api', {
+      status: 'sent',
+      httpStatus: r.httpStatus,
+      responseBody: r.response,
+      requestSummary: summary,
+      errorMessage: '',
+      lastAttemptAt: now,
+      countAttempt: true,
+    });
+    await setLeadCpa('sent', ['none', 'pending', 'failed', 'sent', 'skipped']);
+    console.log(`[CPA] ${channel} lead=${lead.leadUuid} yuborildi (HTTP ${r.httpStatus})`);
+    return { status: 'sent' };
+  }
 
   if (mode === 'redirect') {
-    const url = buildCpaRedirectUrl(ext.link.streamUrl || network.redirectUrlTemplate, ctx, network.clickIdParam);
+    const url = buildCpaRedirectUrl(link.streamUrl || network.redirectUrlTemplate, ctx, network.clickIdParam);
     if (!url) return fail('Redirect havolasi sozlanmagan (mahsulot yoki tarmoq sozlamasida oqim havolasini kiriting).');
     await upsertDelivery(lead.id, network.id, mode, {
       status: 'redirected',
@@ -1063,10 +1100,10 @@ export async function dispatchLeadToCpaNetwork(
       ? build100kRequest(network, ctx, {
           idempotencyKey: `${lead.leadUuid}:${network.slug}`,
           extra: Object.fromEntries(
-            Object.entries(safeJsonObject(ext.link.extraPayload)).map(([k, v]) => [k, renderCpaTemplate(v, richOrderValues(ctx))])
+            Object.entries(safeJsonObject(link.extraPayload)).map(([k, v]) => [k, renderCpaTemplate(v, richOrderValues(ctx))])
           ),
         })
-      : buildCpaApiRequest(network, ctx, { extraPayload: ext.link.extraPayload, idempotencyKey: `${lead.leadUuid}:${network.slug}` });
+      : buildCpaApiRequest(network, ctx, { extraPayload: link.extraPayload, idempotencyKey: `${lead.leadUuid}:${network.slug}` });
   } catch (err) {
     return fail(`So‘rovni tayyorlab bo‘lmadi: ${(err as Error).message}`);
   }
@@ -1114,6 +1151,159 @@ export async function dispatchLeadToCpaNetwork(
     const reason = e?.name === 'TimeoutError' ? 'Tarmoq 10 soniyada javob bermadi (timeout).' : `Ulanish xatosi: ${e?.message || e}`;
     return fail(reason, { requestSummary: request.summary, httpStatus: null, responseBody: '' });
   }
+}
+
+// ------------------------------------------------------------------------------------------
+// Delivery channels (Yuboraman.uz / Targenix webhooks) and per-stream stream_id override
+// ------------------------------------------------------------------------------------------
+
+/** stream_id of a site-owner stream replaces the product's one (100k.uz: flow id; others: offer id). */
+export function applyStreamIdOverride(
+  link: ExternalCpaProductRow,
+  network: Pick<CpaNetworkRow, 'slug' | 'apiUrl'>,
+  streamId: string | null | undefined
+): ExternalCpaProductRow {
+  const sid = String(streamId || '').trim();
+  if (!sid) return link;
+  return is100kNetwork(network) ? { ...link, externalFlowId: sid } : { ...link, offerId: sid };
+}
+
+/** Webhook URL of the channel ('' when Targenix has none). Yuboraman falls back to the site's default webhook. */
+export function webhookChannelUrl(channel: DeliveryChannel, link: { yuboramanUrl?: string | null; targenixUrl?: string | null }): string {
+  if (channel === 'yuboraman') return String(link.yuboramanUrl || '').trim() || YUBORAMAN_WEBHOOK_URL;
+  if (channel === 'targenix') return String(link.targenixUrl || '').trim();
+  return '';
+}
+
+export function maskWebhookUrl(url: string): string {
+  return url.replace(/([A-Za-z0-9]{6})[A-Za-z0-9-]{10,}/g, '$1…');
+}
+
+/** Same JSON as the Yuboraman webhook (name / phone first) + stream_id / click_id / offer_id. */
+export function buildChannelPayload(
+  channel: DeliveryChannel,
+  lead: typeof leads.$inferSelect,
+  ctx: CpaOrderContext,
+  currency: string | null,
+  streamName: string | null
+): Record<string, unknown> {
+  const input: YuboramanLeadInput = {
+    leadUuid: lead.leadUuid,
+    leadId: lead.id,
+    customerName: lead.customerName,
+    phoneNumber: lead.phoneNumber,
+    region: lead.region,
+    productId: lead.productId || 0,
+    productTitle: lead.productTitleSnapshot,
+    productSlug: lead.productSubdomain || '',
+    landingPage: lead.landingPage,
+    quantity: lead.quantity || 1,
+    unitPrice: lead.discountPriceSnapshot,
+    totalAmount: lead.totalAmount || lead.discountPriceSnapshot,
+    deliveryFee: lead.deliveryFee,
+    currency,
+    selectedSize: lead.selectedSize,
+    selectedVariant: lead.selectedVariant,
+    sourceType: lead.sourceType,
+    leadSource: lead.leadSource,
+    streamCode: lead.streamCode,
+    streamName,
+    affiliateCode: lead.affiliateCode,
+    subId1: lead.subId1,
+    subId2: lead.subId2,
+    utmSource: lead.utmSource,
+    utmMedium: lead.utmMedium,
+    utmCampaign: lead.utmCampaign,
+    utmContent: lead.utmContent,
+    utmTerm: lead.utmTerm,
+    fbclid: lead.fbclid,
+    clientIp: lead.ipAddress,
+    userAgent: lead.userAgent,
+    referrer: lead.referrer,
+    createdAt: lead.createdAt,
+  };
+  const body: Record<string, unknown> = buildYuboramanPayload(input);
+  if (channel !== 'yuboraman') delete body.pixel_id;
+  const streamId = String(ctx.flowId || ctx.offerId || '').trim();
+  return { ...body, stream_id: /^\d{1,15}$/.test(streamId) ? Number(streamId) : streamId, click_id: ctx.clickId || '', offer_id: ctx.offerId || '' };
+}
+
+export interface ChannelWebhookResult {
+  ok: boolean;
+  httpStatus: number | null;
+  error: string;
+  response: string;
+}
+
+/** POST JSON with an 8 s timeout. Never throws. */
+export async function postChannelWebhook(url: string, payload: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<ChannelWebhookResult> {
+  try {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(8_000),
+      redirect: 'follow',
+    });
+    const text = (await res.text().catch(() => '')).slice(0, 4000);
+    if (!res.ok) return { ok: false, httpStatus: res.status, error: `Webhook HTTP ${res.status} qaytardi.`, response: text };
+    return { ok: true, httpStatus: res.status, error: '', response: text };
+  } catch (err) {
+    const e = err as Error;
+    const reason = e?.name === 'TimeoutError' ? 'Webhook 8 soniyada javob bermadi (timeout).' : `Ulanish xatosi: ${e?.message || e}`;
+    return { ok: false, httpStatus: null, error: reason, response: '' };
+  }
+}
+
+/** "Sinov lid yuborish" for the Yuboraman / Targenix channel: a sample order, nothing is saved. */
+export async function testChannelWebhook(
+  channel: DeliveryChannel,
+  link: { yuboramanUrl?: string | null; targenixUrl?: string | null },
+  streamId: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ ok: boolean; httpStatus: number | null; error: string; request: string; response: string }> {
+  const url = webhookChannelUrl(channel, link);
+  if (!url) return { ok: false, httpStatus: null, error: 'Targenix webhook URL kiritilmagan.', request: '', response: '' };
+  if (!isAllowedOutboundUrl(url)) return { ok: false, httpStatus: null, error: 'Webhook URL ruxsat etilmagan manzilga qaratilgan.', request: '', response: '' };
+  const now = new Date();
+  const fake = {
+    id: 0,
+    leadUuid: `test-${now.getTime().toString(36)}`,
+    customerName: 'TEST Buyurtma',
+    phoneNumber: '+998900000000',
+    region: 'Toshkent shahri',
+    productId: 0,
+    productTitleSnapshot: 'TEST mahsulot (kanal sinovi)',
+    productSubdomain: 'test',
+    landingPage: null,
+    quantity: 1,
+    discountPriceSnapshot: 1000,
+    totalAmount: 1000,
+    deliveryFee: 0,
+    selectedSize: null,
+    selectedVariant: null,
+    sourceType: 'direct',
+    leadSource: '',
+    streamCode: null,
+    affiliateCode: null,
+    subId1: null,
+    subId2: null,
+    utmSource: null,
+    utmMedium: null,
+    utmCampaign: null,
+    utmContent: null,
+    utmTerm: null,
+    fbclid: null,
+    ipAddress: null,
+    userAgent: null,
+    referrer: null,
+    createdAt: now,
+  } as unknown as typeof leads.$inferSelect;
+  const ctx = { ...leadToContext(fake, null), flowId: streamId, offerId: streamId, clickId: `test${now.getTime().toString(36)}` };
+  const payload = buildChannelPayload(channel, fake, ctx, "so'm", 'TEST');
+  const request = `POST ${maskWebhookUrl(url)} [${channel}]\n${JSON.stringify(payload)}`.slice(0, 4000);
+  const r = await postChannelWebhook(url, payload, fetchImpl);
+  return { ok: r.ok, httpStatus: r.httpStatus, error: r.error, request, response: r.response };
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1537,6 +1727,9 @@ export async function listExternalCpaProducts() {
       streamUrl: externalCpaProducts.streamUrl,
       expectedPayout: externalCpaProducts.expectedPayout,
       tgEnabled: externalCpaProducts.tgEnabled,
+      deliveryChannel: externalCpaProducts.deliveryChannel,
+      yuboramanUrl: externalCpaProducts.yuboramanUrl,
+      targenixUrl: externalCpaProducts.targenixUrl,
       tgChatId: externalCpaProducts.tgChatId,
       tgForum: externalCpaProducts.tgForum,
       tgTopicId: externalCpaProducts.tgTopicId,

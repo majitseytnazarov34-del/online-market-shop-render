@@ -4,6 +4,7 @@ import { apiRequest } from '../../../../lib/api.ts';
 import { useLanguage } from '../../../../i18n/LanguageContext.tsx';
 import { getCpaNetworksTexts } from '../../../../i18n/cpaNetworksTexts.ts';
 import type { CpaNetwork, ExternalCpaProduct } from '../../../../types/index.ts';
+import { normalizeDeliveryChannel, type DeliveryChannel } from '../../../../lib/deliveryChannel.ts';
 
 export interface ExternalCpaFormState {
   enabled: boolean;
@@ -19,6 +20,10 @@ export interface ExternalCpaFormState {
   tgChatId: string;
   tgForum: boolean;
   tgTopicId: string;
+  /** Exactly one delivery channel: site CPA call (default) | Yuboraman.uz | Targenix */
+  deliveryChannel: DeliveryChannel;
+  yuboramanUrl: string;
+  targenixUrl: string;
 }
 
 export const EMPTY_EXTERNAL_CPA_STATE: ExternalCpaFormState = {
@@ -33,7 +38,22 @@ export const EMPTY_EXTERNAL_CPA_STATE: ExternalCpaFormState = {
   tgChatId: '',
   tgForum: false,
   tgTopicId: '',
+  deliveryChannel: 'site',
+  yuboramanUrl: '',
+  targenixUrl: '',
 };
+
+const HTTPS_RE = /^https:\/\/[^\s]+$/i;
+
+/** Client-side check of the delivery channel before the product is saved (the server validates again). */
+export function externalCpaChannelError(state: ExternalCpaFormState): 'targenix' | 'url' | null {
+  if (!state.enabled) return null;
+  const y = state.yuboramanUrl.trim();
+  const t = state.targenixUrl.trim();
+  if (state.deliveryChannel === 'targenix' && !t) return 'targenix';
+  if ((y && !HTTPS_RE.test(y)) || (t && !HTTPS_RE.test(t))) return 'url';
+  return null;
+}
 
 /** Client-side check before the product is saved (the server validates again). */
 export function externalCpaTelegramError(state: ExternalCpaFormState): 'chat' | 'topic' | null {
@@ -64,8 +84,11 @@ export async function saveExternalCpaConfig(productId: number, state: ExternalCp
         // 100k.uz reads stream_id from the flow id; both stay equal so nothing older is lost
         ...(state.is100k ? { externalFlowId: state.offerId } : {}),
         streamUrl: state.streamUrl,
-        expectedPayout: state.expectedPayout,
+        // "Sotuv narxi" / "Kutilayotgan komissiya" are no longer edited here: the stored values are kept
         telegram: telegramPayload(state),
+        deliveryChannel: state.deliveryChannel,
+        yuboramanUrl: state.yuboramanUrl.trim(),
+        targenixUrl: state.targenixUrl.trim(),
       }),
     });
   } else if (state.wasLinked) {
@@ -75,13 +98,14 @@ export async function saveExternalCpaConfig(productId: number, state: ExternalCp
 
 interface Props {
   productId: number | null;
-  salePriceLabel: string;
+  /** Kept for compatibility with the editor; the sale price is no longer shown in this block. */
+  salePriceLabel?: string;
   state: ExternalCpaFormState;
   onChange: (state: ExternalCpaFormState) => void;
 }
 
 /** "Tashqi CPA mahsulot" block of the product editor. Rendered only for the site owner. */
-export const ExternalCpaProductSection: React.FC<Props> = ({ productId, salePriceLabel, state, onChange }) => {
+export const ExternalCpaProductSection: React.FC<Props> = ({ productId, state, onChange }) => {
   const { language } = useLanguage();
   const tx = getCpaNetworksTexts(language);
   const [networks, setNetworks] = useState<CpaNetwork[]>([]);
@@ -116,6 +140,9 @@ export const ExternalCpaProductSection: React.FC<Props> = ({ productId, salePric
                 tgChatId: link.tgChatId || '',
                 tgForum: Boolean(link.tgForum),
                 tgTopicId: link.tgTopicId || '',
+                deliveryChannel: normalizeDeliveryChannel(link.deliveryChannel),
+                yuboramanUrl: link.yuboramanUrl || '',
+                targenixUrl: link.targenixUrl || '',
               }
             : EMPTY_EXTERNAL_CPA_STATE
         );
@@ -134,6 +161,8 @@ export const ExternalCpaProductSection: React.FC<Props> = ({ productId, salePric
     setTestError(null);
     setTestResults(null);
     if (!state.networkId) return setTestError(tx.extChooseNetwork);
+    const chErr = externalCpaChannelError(state);
+    if (chErr) return setTestError(chErr === 'targenix' ? tx.extErrTargenixUrl : tx.extErrWebhookUrl);
     const tgErr = externalCpaTelegramError(state);
     if (tgErr) return setTestError(tgErr === 'chat' ? tx.extTgErrChat : tx.extTgErrTopic);
     setTesting(true);
@@ -143,6 +172,10 @@ export const ExternalCpaProductSection: React.FC<Props> = ({ productId, salePric
         body: JSON.stringify({
           key: productId ? `b:${productId}` : '',
           destType: 'cpa_network',
+          // Yuboraman.uz / Targenix channel: only that webhook is tested (same as real orders)
+          ...(state.deliveryChannel !== 'site'
+            ? { channel: state.deliveryChannel, yuboramanUrl: state.yuboramanUrl.trim(), targenixUrl: state.targenixUrl.trim() }
+            : {}),
           networkId: Number(state.networkId),
           streamId: state.offerId.trim(),
           telegram: telegramPayload(state),
@@ -226,6 +259,7 @@ export const ExternalCpaProductSection: React.FC<Props> = ({ productId, salePric
                   {selected?.is100k ? tx.extStreamHint100k : tx.extStreamHintOther}
                 </span>
               </label>
+              {state.deliveryChannel === 'site' && (
               <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 sm:col-span-2">
                 {tx.extStreamUrl}
                 <input
@@ -239,23 +273,77 @@ export const ExternalCpaProductSection: React.FC<Props> = ({ productId, salePric
                   {selected?.mode === 'redirect' ? tx.extStreamUrlHint : tx.modeApiDesc}
                 </span>
               </label>
-              <div className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                {tx.extSalePrice}
-                <div className="mt-1 px-3 py-2 rounded-xl bg-white/70 dark:bg-[#141417] border border-dashed border-slate-300 dark:border-[#32343d] font-mono text-sm text-emerald-700 dark:text-emerald-400">
-                  {salePriceLabel}
-                </div>
-              </div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                {tx.extPayout}
-                <input
-                  className={`${inputCls} mt-1 font-mono`}
-                  inputMode="decimal"
-                  value={state.expectedPayout}
-                  onChange={e => set({ expectedPayout: e.target.value })}
-                  data-testid="external-cpa-payout"
-                />
-              </label>
+              )}
             </div>
+          )}
+          {networks.length > 0 && (
+            <fieldset className="space-y-2" data-testid="external-cpa-channel">
+              <legend className="text-xs font-bold text-slate-800 dark:text-zinc-100 mb-1">{tx.extChannelTitle}</legend>
+              <div role="radiogroup" aria-label={tx.extChannelTitle} className="grid grid-cols-1 gap-2">
+                {(
+                  [
+                    ['site', tx.extChannelSite, tx.extChannelSiteDesc],
+                    ['yuboraman', tx.extChannelYuboraman, tx.extChannelYuboramanDesc],
+                    ['targenix', tx.extChannelTargenix, tx.extChannelTargenixDesc],
+                  ] as const
+                ).map(([id, title, desc]) => {
+                  const active = state.deliveryChannel === id;
+                  return (
+                    <div
+                      key={id}
+                      className={`rounded-xl border p-3 transition-colors ${
+                        active
+                          ? 'border-violet-500 bg-white dark:bg-[#1b1a24] ring-1 ring-violet-500/40'
+                          : 'border-slate-200 dark:border-[#32343d] bg-white/60 dark:bg-[#141417]'
+                      }`}
+                    >
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name={`external-cpa-channel-${productId ?? 'new'}`}
+                          value={id}
+                          checked={active}
+                          onChange={() => set({ deliveryChannel: id })}
+                          className="mt-0.5 w-4 h-4 accent-violet-600 cursor-pointer shrink-0"
+                          data-testid={`external-cpa-channel-${id}`}
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-xs font-bold text-slate-900 dark:text-white">{title}</span>
+                          <span className="block text-[10px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">{desc}</span>
+                        </span>
+                      </label>
+                      {active && id === 'yuboraman' && (
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mt-2.5">
+                          {tx.extYuboramanUrl}
+                          <input
+                            className={`${inputCls} mt-1 font-mono text-xs`}
+                            value={state.yuboramanUrl}
+                            onChange={e => set({ yuboramanUrl: e.target.value })}
+                            placeholder="https://yuboraman.uz/api/v1/sites/webhook/…"
+                            data-testid="external-cpa-yuboraman-url"
+                          />
+                          <span className="block text-[10px] font-normal text-slate-500 dark:text-zinc-500 mt-1">{tx.extYuboramanUrlHint}</span>
+                        </label>
+                      )}
+                      {active && id === 'targenix' && (
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mt-2.5">
+                          {tx.extTargenixUrl}
+                          <input
+                            className={`${inputCls} mt-1 font-mono text-xs`}
+                            value={state.targenixUrl}
+                            onChange={e => set({ targenixUrl: e.target.value })}
+                            placeholder="https://app.targenix.uz/api/webhooks/ingest/…"
+                            data-testid="external-cpa-targenix-url"
+                          />
+                          <span className="block text-[10px] font-normal text-slate-500 dark:text-zinc-500 mt-1">{tx.extTargenixUrlHint}</span>
+                        </label>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-slate-500 dark:text-zinc-500">{tx.extChannelStreamNote}</p>
+            </fieldset>
           )}
           {networks.length > 0 && (
             <div className="p-3 rounded-xl bg-white/70 dark:bg-[#141417] border border-violet-200 dark:border-violet-500/20 space-y-3" data-testid="external-cpa-telegram">
