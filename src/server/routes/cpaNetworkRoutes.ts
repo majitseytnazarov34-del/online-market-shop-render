@@ -11,6 +11,7 @@ import { logAudit } from '../audit.ts';
 import { calculateDiscountPercent } from '../../lib/leadValidation.ts';
 import { normalizeProductType } from '../../lib/productType.ts';
 import { invalidateLandingCache } from '../landingCache.ts';
+import { is100kNetwork } from '../../lib/cpa100k.ts';
 import {
   buildCpaRedirectUrl,
   canManageCpaNetworks,
@@ -103,7 +104,17 @@ router.post('/test', async (req: AuthRequest, res) => {
     }
     const parsed = validateCpaNetworkInput(req.body, existing);
     if (parsed.error || !parsed.values) return res.status(400).json({ error: parsed.error });
-    const offerId = typeof req.body?.testOfferId === 'string' ? req.body.testOfferId.trim().slice(0, 120) : '';
+    let offerId = typeof req.body?.testOfferId === 'string' ? req.body.testOfferId.trim().slice(0, 120) : '';
+    // 100k.uz needs a real stream_id: the card's quick test uses the network's first product binding
+    if (!offerId && id && is100kNetwork(parsed.values as { slug?: string; apiUrl?: string })) {
+      const [binding] = await db
+        .select({ flowId: externalCpaProducts.externalFlowId, offerId: externalCpaProducts.offerId })
+        .from(externalCpaProducts)
+        .where(eq(externalCpaProducts.networkId, id))
+        .orderBy(desc(externalCpaProducts.isActive), desc(externalCpaProducts.updatedAt))
+        .limit(1);
+      offerId = (binding?.flowId || binding?.offerId || '').trim();
+    }
     const result = await testCpaNetworkConnection(parsed.values as any, offerId);
     await logAudit(
       req.user!.fullName,
@@ -284,7 +295,10 @@ router.put('/products/:productId', async (req: AuthRequest, res) => {
     if (network.mode === 'redirect' && !streamUrl && !network.redirectUrlTemplate) {
       return res.status(400).json({ error: 'Redirect rejimidagi tarmoq uchun oqim havolasini kiriting.' });
     }
-    if (network.mode === 'api' && !offerId && !externalProductId) {
+    if (network.mode === 'api' && is100kNetwork(network)) {
+      // 100k.uz Lead Source API needs stream_id (flow ID, or the offer ID as a fallback)
+      if (!externalFlowId && !offerId) return res.status(400).json({ error: '100k.uz uchun "Oqim ID" (stream_id) kiriting.' });
+    } else if (network.mode === 'api' && !offerId && !externalProductId) {
       return res.status(400).json({ error: 'API rejimidagi tarmoq uchun tashqi Offer ID yoki Product ID kiriting.' });
     }
 
@@ -478,6 +492,8 @@ router.get('/deliveries', async (req: AuthRequest, res) => {
         cpaStatus: leads.cpaStatus,
         cpaPayout: leads.cpaPayout,
         cpaExpectedPayout: leads.cpaExpectedPayout,
+        cpaExternalStatus: leads.cpaExternalStatus,
+        cpaStatusNote: leads.cpaStatusNote,
         utmSource: leads.utmSource,
         utmCampaign: leads.utmCampaign,
       })

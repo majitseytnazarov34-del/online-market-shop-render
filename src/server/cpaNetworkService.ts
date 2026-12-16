@@ -18,6 +18,12 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { cpaDeliveries, cpaNetworks, externalCpaProducts, leads, products } from '../db/schema.ts';
 import { nextSecretValue, secretHint } from './metaService.ts';
+import {
+  build100kWebhookUrl,
+  hundredkEndpointKind,
+  is100kNetwork,
+  HUNDREDK_TARGET_ENDPOINT,
+} from '../lib/cpa100k.ts';
 
 export type CpaNetworkRow = typeof cpaNetworks.$inferSelect;
 export type ExternalCpaProductRow = typeof externalCpaProducts.$inferSelect;
@@ -31,7 +37,7 @@ export function canManageCpaNetworks(user: { role?: string; permissions?: string
   return Boolean(user && user.role === 'SUPER_ADMIN');
 }
 
-export const CPA_AUTH_TYPES = ['none', 'api_key', 'bearer', 'custom_header', 'query_param'] as const;
+export const CPA_AUTH_TYPES = ['none', 'api_key', 'bearer', 'custom_header', 'query_param', 'basic'] as const;
 export type CpaAuthType = (typeof CPA_AUTH_TYPES)[number];
 
 /** Rows saved before auth_type existed: a header name meant "send the token in that header". */
@@ -365,6 +371,95 @@ export function buildCpaApiRequest(
   return { url, method, headers, body, summary };
 }
 
+// ------------------------------------------------------------------------------------------
+// 100k.uz Lead Source API (only for is100kNetwork(); other networks use buildCpaApiRequest)
+// ------------------------------------------------------------------------------------------
+
+/** stream_id: product binding "Oqim ID" (external_flow_id), otherwise its offer id. Digits go as a number. */
+export function hundredkStreamId(ctx: Pick<CpaOrderContext, 'flowId' | 'offerId'>): string | number {
+  const raw = String(ctx.flowId || ctx.offerId || '').trim();
+  return /^\d{1,15}$/.test(raw) ? Number(raw) : raw;
+}
+
+export function build100kRequest(
+  network: Pick<CpaNetworkRow, 'apiUrl' | 'authToken'> & { authUsername?: string | null },
+  ctx: CpaOrderContext,
+  options: { idempotencyKey?: string | null } = {}
+): BuiltCpaRequest {
+  const url = String(network.apiUrl || '').trim() || HUNDREDK_TARGET_ENDPOINT;
+  const phone = formatPhoneForNetwork(ctx.phone, 'plus998');
+  const streamId = hundredkStreamId(ctx);
+  const name = String(ctx.name || '').trim();
+  const payload: Record<string, unknown> =
+    hundredkEndpointKind(url) === 'leads'
+      ? { customer_name: name || 'Mijoz', customer_phone: phone, stream_id: streamId }
+      : { customer_phone: phone, stream_id: streamId, ...(name ? { client_full_name: name } : {}) };
+
+  const username = String(network.authUsername || '');
+  const password = String(network.authToken || '');
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    // Credentials only in the Authorization header — never in the JSON body, URL or query string
+    Authorization: `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`,
+  };
+  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
+  const body = JSON.stringify(payload);
+  const shown = { ...headers, Authorization: `Basic *** (${username ? `${username.slice(0, 2)}…` : 'username yo‘q'})` };
+  const summary = `POST ${url}\n${JSON.stringify(shown)}\n${body}`.slice(0, 4000);
+  return { url, method: 'POST', headers, body, summary };
+}
+
+/**
+ * 100k.uz answer: 2xx with data.order_id (target endpoint) or data.id / order_id (leads endpoint).
+ * A 2xx with a null id means 100k.uz did NOT create the order — that is reported as a failure.
+ */
+export function interpret100kResponse(httpStatus: number, text: string): { ok: boolean; externalId: string | null; reason: string } {
+  let json: any = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  const pickId = (...vals: unknown[]) => {
+    for (const v of vals) if ((typeof v === 'string' && v.trim()) || (typeof v === 'number' && Number.isFinite(v))) return String(v).slice(0, 120);
+    return null;
+  };
+  const data = json && typeof json === 'object' && json.data && typeof json.data === 'object' ? json.data : null;
+  const externalId = pickId(data?.order_id, data?.id, json?.order_id, data?.lead_id);
+  const message = (() => {
+    if (!json || typeof json !== 'object') return '';
+    const m = json.message ?? json.error ?? json.detail ?? json.errors;
+    if (typeof m === 'string') return m;
+    if (m && typeof m === 'object') {
+      try {
+        return JSON.stringify(m);
+      } catch {
+        return '';
+      }
+    }
+    return '';
+  })().slice(0, 300);
+
+  if (httpStatus === 401 || httpStatus === 403) {
+    return { ok: false, externalId, reason: `HTTP ${httpStatus}: 100k.uz Basic Auth login/paroli noto‘g‘ri yoki ruxsat yo‘q${message ? ` (${message})` : ''}` };
+  }
+  if (httpStatus < 200 || httpStatus >= 300) {
+    return { ok: false, externalId, reason: `HTTP ${httpStatus}${message ? `: ${message}` : ''}` };
+  }
+  if (json && typeof json === 'object' && (json.success === false || json.ok === false)) {
+    return { ok: false, externalId, reason: `100k.uz rad etdi${message ? `: ${message}` : ''}` };
+  }
+  if (!externalId) {
+    return {
+      ok: false,
+      externalId: null,
+      reason: `100k.uz HTTP ${httpStatus} qaytardi, lekin data.order_id = null — buyurtma 100k.uz da YARATILMADI${message ? ` (${message})` : ''}`,
+    };
+  }
+  return { ok: true, externalId, reason: '' };
+}
+
 /** Network stream link + click_id. Uses {click_id} when present, otherwise appends ?<clickIdParam>=… */
 export function buildCpaRedirectUrl(
   template: string,
@@ -517,6 +612,21 @@ export function validateCpaNetworkInput(body: any, existing?: CpaNetworkRow | nu
     return { error: 'Query parametr nomi faqat lotin harflari, raqam, "_", "." va "-" dan iborat bo‘lishi kerak.' };
   }
   const authToken = nextSecretValue(body?.authToken, existing?.authToken || '');
+  let authUsername = body?.authUsername !== undefined ? str(body.authUsername, 200) : existing?.authUsername || '';
+  const webhookSecret = nextSecretValue(body?.webhookSecret, existing?.webhookSecret || '').slice(0, 200);
+  // 100k.uz Lead Source API: always HTTP Basic Auth (username + password), never a key in the body / URL
+  const hundredk = is100kNetwork({ slug, apiUrl });
+  if (hundredk && mode === 'api') {
+    authType = 'basic';
+    authHeaderName = '';
+    if (!authUsername) return { error: '100k.uz uchun HTTP Basic Auth Username kiriting.' };
+    if (!authToken) return { error: '100k.uz uchun HTTP Basic Auth Password kiriting.' };
+    if (/[:\r\n]/.test(authUsername)) return { error: 'Username ichida ":" yoki qator ko‘chishi bo‘lmasligi kerak.' };
+  } else if (authType === 'basic') {
+    if (!authUsername) return { error: 'HTTP Basic Auth uchun Username kiriting.' };
+  } else {
+    authUsername = existing?.authUsername || authUsername;
+  }
   if (mode === 'api' && authType !== 'none' && !authToken) {
     return { error: 'Tanlangan autentifikatsiya turi uchun API kalit / token kiriting.' };
   }
@@ -570,6 +680,8 @@ export function validateCpaNetworkInput(body: any, existing?: CpaNetworkRow | nu
       authType,
       authHeaderName,
       authToken,
+      authUsername,
+      webhookSecret,
       fieldMapping,
       extraParams,
       phoneFormat,
@@ -596,6 +708,11 @@ export function serializeCpaNetwork(n: CpaNetworkRow, baseUrl: string | null) {
     authHeaderName: n.authHeaderName,
     authToken: '',
     authTokenHint: secretHint(n.authToken),
+    authUsername: n.authUsername || '',
+    webhookSecret: '',
+    webhookSecretHint: secretHint(n.webhookSecret || ''),
+    is100k: is100kNetwork(n),
+    webhookUrl: is100kNetwork(n) ? build100kWebhookUrl(baseUrl, n.slug) : '',
     fieldMapping: safeJsonObject(n.fieldMapping),
     extraParams: safeJsonObject(n.extraParams),
     phoneFormat: n.phoneFormat,
@@ -903,9 +1020,15 @@ export async function dispatchLeadToCpaNetwork(
     return { status: 'redirected', redirectUrl: url };
   }
 
+  const hundredk = is100kNetwork(network);
+  if (hundredk && !String(ctx.flowId || ctx.offerId || '').trim()) {
+    return fail('100k.uz stream_id kiritilmagan: mahsulot bog‘lamasida "Oqim ID" (stream_id) ni kiriting.');
+  }
   let request: BuiltCpaRequest;
   try {
-    request = buildCpaApiRequest(network, ctx, { extraPayload: ext.link.extraPayload, idempotencyKey: `${lead.leadUuid}:${network.slug}` });
+    request = hundredk
+      ? build100kRequest(network, ctx, { idempotencyKey: `${lead.leadUuid}:${network.slug}` })
+      : buildCpaApiRequest(network, ctx, { extraPayload: ext.link.extraPayload, idempotencyKey: `${lead.leadUuid}:${network.slug}` });
   } catch (err) {
     return fail(`So‘rovni tayyorlab bo‘lmadi: ${(err as Error).message}`);
   }
@@ -926,7 +1049,7 @@ export async function dispatchLeadToCpaNetwork(
       redirect: 'follow',
     });
     const text = (await response.text().catch(() => '')).slice(0, 4000);
-    const verdict = interpretCpaApiResponse(response.status, text, network.responseIdPath);
+    const verdict = hundredk ? interpret100kResponse(response.status, text) : interpretCpaApiResponse(response.status, text, network.responseIdPath);
     if (!verdict.ok) {
       return fail(verdict.reason || `HTTP ${response.status}`, {
         httpStatus: response.status,
@@ -993,7 +1116,8 @@ export function sampleCpaOrderContext(offerId = 'TEST-OFFER'): CpaOrderContext {
 }
 
 export async function testCpaNetworkConnection(
-  network: Parameters<typeof buildCpaApiRequest>[0] & Pick<CpaNetworkRow, 'mode' | 'redirectUrlTemplate' | 'clickIdParam' | 'responseIdPath'>,
+  network: Parameters<typeof buildCpaApiRequest>[0] &
+    Pick<CpaNetworkRow, 'mode' | 'redirectUrlTemplate' | 'clickIdParam' | 'responseIdPath'> & { slug?: string; authUsername?: string | null },
   offerId: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<CpaTestResult> {
@@ -1002,13 +1126,19 @@ export async function testCpaNetworkConnection(
   const done = (r: Omit<CpaTestResult, 'durationMs'>): CpaTestResult => ({ ...r, durationMs: Date.now() - started });
 
   let request: { url: string; method: 'GET' | 'POST'; headers: Record<string, string>; body?: string; summary: string };
+  const hundredk = network.mode !== 'redirect' && is100kNetwork(network);
+  if (hundredk && !offerId.trim()) {
+    return done({ ok: false, httpStatus: null, request: '', response: '', error: '100k.uz test uchun stream_id (oqim ID) kiriting.', externalId: null });
+  }
   if (network.mode === 'redirect') {
     const url = buildCpaRedirectUrl(network.redirectUrlTemplate, ctx, network.clickIdParam);
     if (!url) return done({ ok: false, httpStatus: null, request: '', response: '', error: 'Oqim havolasi kiritilmagan yoki noto‘g‘ri.', externalId: null });
     request = { url, method: 'GET', headers: { Accept: 'text/html,*/*' }, summary: `GET ${url}` };
   } else {
     try {
-      request = buildCpaApiRequest(network, ctx, { idempotencyKey: ctx.orderId });
+      request = hundredk
+        ? build100kRequest(network, { ...ctx, flowId: offerId.trim() }, { idempotencyKey: ctx.orderId })
+        : buildCpaApiRequest(network, ctx, { idempotencyKey: ctx.orderId });
     } catch (err) {
       return done({ ok: false, httpStatus: null, request: '', response: '', error: `So‘rovni tayyorlab bo‘lmadi: ${(err as Error).message}`, externalId: null });
     }
@@ -1029,7 +1159,7 @@ export async function testCpaNetworkConnection(
       const ok = response.status < 400 || response.status === 0;
       return done({ ok, httpStatus: response.status, request: request.summary, response: text.slice(0, 600), error: ok ? '' : `HTTP ${response.status}`, externalId: null });
     }
-    const verdict = interpretCpaApiResponse(response.status, text, network.responseIdPath);
+    const verdict = hundredk ? interpret100kResponse(response.status, text) : interpretCpaApiResponse(response.status, text, network.responseIdPath);
     return done({ ok: verdict.ok, httpStatus: response.status, request: request.summary, response: text, error: verdict.reason, externalId: verdict.externalId });
   } catch (err) {
     const e = err as Error;
@@ -1096,6 +1226,124 @@ export async function applyCpaPostback(input: CpaPostbackInput): Promise<CpaPost
     .where(eq(leads.id, lead.id));
   console.log(`[CPA Postback] ${network.slug} click_id=${clickId} status=${status} payout=${payout ?? '-'} → buyurtma "${newStatus}"`);
   return { httpStatus: 200, body: { ok: true, click_id: clickId, status, payout, orderStatus: newStatus } };
+}
+
+// ------------------------------------------------------------------------------------------
+// 100k.uz status callbacks: POST /api/cpa/webhook/:slug (JSON, optional X-Webhook-Secret header)
+// ------------------------------------------------------------------------------------------
+
+export interface HundredkWebhookUpdate {
+  cpaStatus: CpaPostbackStatus;
+  leadStatus: string;
+  payout: number | null;
+}
+
+/** accepted → approved (Tasdiqlandi), delivered → approved (Yakunlandi), cancelled / archived → cancelled. */
+export function hundredkStatusUpdate(rawStatus: string, currentLeadStatus: string, currentPayout: number, adminBonus: number | null): HundredkWebhookUpdate | null {
+  const s = rawStatus.trim().toLowerCase();
+  if (s === 'accepted') {
+    return { cpaStatus: 'approved', leadStatus: leadStatusAfterPostback(currentLeadStatus, 'approved'), payout: adminBonus ?? currentPayout };
+  }
+  if (s === 'delivered') {
+    return { cpaStatus: 'approved', leadStatus: 'Yakunlandi', payout: adminBonus ?? currentPayout };
+  }
+  if (s === 'cancelled' || s === 'canceled') {
+    return { cpaStatus: 'cancelled', leadStatus: 'Bekor qilindi', payout: 0 };
+  }
+  if (s === 'archived') {
+    // an order archived after delivery stays completed; otherwise it will not be delivered
+    if (currentLeadStatus === 'Yakunlandi') return { cpaStatus: 'approved', leadStatus: currentLeadStatus, payout: currentPayout };
+    return { cpaStatus: 'cancelled', leadStatus: 'Bekor qilindi', payout: 0 };
+  }
+  return null;
+}
+
+function webhookScalar(v: unknown, max = 200): string | number | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim()) return v.trim().slice(0, max);
+  return null;
+}
+
+export interface HundredkWebhookInput {
+  slug: unknown;
+  secretHeader: unknown;
+  body: unknown;
+}
+
+export async function apply100kWebhook(input: HundredkWebhookInput): Promise<CpaPostbackResult> {
+  const slug = normalizeCpaSlug(input.slug);
+  const [network] = slug ? await db.select().from(cpaNetworks).where(eq(cpaNetworks.slug, slug)).limit(1) : [];
+  if (!network || !is100kNetwork(network)) {
+    return { httpStatus: 404, body: { ok: false, error: 'Webhook topilmadi.' } };
+  }
+  const expected = (network.webhookSecret || '').trim();
+  if (expected) {
+    const got = typeof input.secretHeader === 'string' ? input.secretHeader.trim() : '';
+    if (!got || !safeEqual(got, expected)) {
+      console.warn(`[100k Webhook] rad etildi: network=${slug} (X-Webhook-Secret mos kelmadi)`);
+      return { httpStatus: 401, body: { ok: false, error: 'X-Webhook-Secret noto‘g‘ri.' } };
+    }
+  }
+
+  const raw = input.body && typeof input.body === 'object' && !Array.isArray(input.body) ? (input.body as Record<string, any>) : {};
+  const nested = raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data) ? (raw.data as Record<string, any>) : {};
+  const src: Record<string, any> = { ...raw, ...nested };
+  const orderIdValue = webhookScalar(nested.order_id) ?? webhookScalar(raw.order_id) ?? webhookScalar(nested.id) ?? webhookScalar(src.external_order_id) ?? webhookScalar(raw.id);
+  const orderId = orderIdValue === null ? '' : String(orderIdValue).slice(0, 120);
+  const rawStatus = String(webhookScalar(src.status) ?? webhookScalar(raw.event) ?? '').toLowerCase().slice(0, 40);
+  if (!orderId) return { httpStatus: 400, body: { ok: false, error: 'order_id majburiy.' } };
+  if (!rawStatus) return { httpStatus: 400, body: { ok: false, error: 'status majburiy.' } };
+
+  // order_id stored on the lead (and in the delivery log, for orders sent before the lead column was filled)
+  let [lead] = await db
+    .select()
+    .from(leads)
+    .where(and(eq(leads.cpaNetworkId, network.id), eq(leads.cpaExternalOrderId, orderId)))
+    .limit(1);
+  if (!lead) {
+    const [delivery] = await db
+      .select({ leadId: cpaDeliveries.leadId })
+      .from(cpaDeliveries)
+      .where(and(eq(cpaDeliveries.networkId, network.id), eq(cpaDeliveries.externalOrderId, orderId)))
+      .limit(1);
+    if (delivery) [lead] = await db.select().from(leads).where(eq(leads.id, delivery.leadId)).limit(1);
+  }
+  if (!lead) {
+    console.warn(`[100k Webhook] ${slug} order_id=${orderId} status=${rawStatus}: buyurtma topilmadi`);
+    return { httpStatus: 404, body: { ok: false, error: 'order_id bo‘yicha buyurtma topilmadi.', order_id: orderId } };
+  }
+
+  const adminBonus = parseCpaPayout(src.admin_bonus);
+  const update = hundredkStatusUpdate(rawStatus, lead.status, lead.cpaPayout, adminBonus);
+  const note: Record<string, unknown> = {};
+  for (const key of ['reason', 'total_price', 'admin_bonus', 'currency', 'quantity']) {
+    const v = webhookScalar(src[key], 500);
+    if (v !== null) note[key] = v;
+  }
+  const now = new Date();
+  if (!update) {
+    // unknown status: keep a trace, change nothing else, still answer 2xx so 100k.uz does not retry forever
+    await db
+      .update(leads)
+      .set({ cpaExternalStatus: rawStatus, cpaStatusNote: JSON.stringify(note), updatedAt: now })
+      .where(eq(leads.id, lead.id));
+    console.warn(`[100k Webhook] ${slug} order_id=${orderId}: noma'lum status "${rawStatus}" — faqat qayd etildi`);
+    return { httpStatus: 200, body: { ok: true, ignored: true, order_id: orderId, status: rawStatus } };
+  }
+  await db
+    .update(leads)
+    .set({
+      cpaStatus: update.cpaStatus,
+      cpaPayout: update.payout ?? lead.cpaPayout,
+      cpaPostbackAt: now,
+      cpaExternalStatus: rawStatus,
+      cpaStatusNote: JSON.stringify(note),
+      status: update.leadStatus,
+      updatedAt: now,
+    })
+    .where(eq(leads.id, lead.id));
+  console.log(`[100k Webhook] ${slug} order_id=${orderId} status=${rawStatus} → buyurtma #${lead.id} "${update.leadStatus}"${note.reason ? ` (sabab: ${note.reason})` : ''}`);
+  return { httpStatus: 200, body: { ok: true, order_id: orderId, status: rawStatus, orderStatus: update.leadStatus } };
 }
 
 export interface CpaNetworkStats {
@@ -1249,6 +1497,8 @@ export const CPA_PRIVATE_LEAD_FIELDS = [
   'cpaPayout',
   'cpaExternalOrderId',
   'cpaPostbackAt',
+  'cpaExternalStatus',
+  'cpaStatusNote',
 ] as const;
 
 export function stripCpaLeadFields<T extends Record<string, unknown>>(lead: T): T {

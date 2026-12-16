@@ -4,7 +4,7 @@
  *   GET|POST /api/cpa/postback?network={slug}&secret={secret}&click_id={click_id}&status={status}&payout={payout}
  */
 import { Router, Request, Response } from 'express';
-import { applyCpaPostback } from '../cpaNetworkService.ts';
+import { apply100kWebhook, applyCpaPostback } from '../cpaNetworkService.ts';
 
 const router = Router();
 
@@ -52,5 +52,22 @@ async function handle(req: Request, res: Response) {
 
 router.get('/postback', handle);
 router.post('/postback', handle);
+
+/** 100k.uz status callbacks (accepted / cancelled / archived / delivered), JSON body. */
+router.post('/webhook/:slug', async (req: Request, res: Response) => {
+  const ip = (req.ip || req.socket.remoteAddress || 'unknown').toString();
+  if (!allow(ip)) return res.status(429).json({ ok: false, error: 'Too many requests' });
+  try {
+    const result = await apply100kWebhook({
+      slug: req.params.slug,
+      secretHeader: req.get('x-webhook-secret'),
+      body: req.body,
+    });
+    res.status(result.httpStatus).json(result.body);
+  } catch (err) {
+    console.error('[100k Webhook] error:', err);
+    res.status(500).json({ ok: false, error: 'Server error' });
+  }
+});
 
 export default router;

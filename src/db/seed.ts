@@ -240,6 +240,18 @@ export async function ensureSchemaExtensions(): Promise<void> {
     await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS cpa_deliveries_idempotency_key_unique ON cpa_deliveries (idempotency_key);`);
     await pool.query(`CREATE INDEX IF NOT EXISTS cpa_deliveries_network_status_idx ON cpa_deliveries (network_id, status);`);
     await pool.query(`DELETE FROM permissions WHERE code = 'cpa_networks.manage';`);
+    // 100k.uz Lead Source API: Basic Auth username, webhook secret, webhook status details
+    await pool.query(`
+      ALTER TABLE cpa_networks
+        ADD COLUMN IF NOT EXISTS auth_username text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS webhook_secret text NOT NULL DEFAULT '';
+    `);
+    await pool.query(`
+      ALTER TABLE leads
+        ADD COLUMN IF NOT EXISTS cpa_external_status text,
+        ADD COLUMN IF NOT EXISTS cpa_status_note text;
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS leads_cpa_external_order_idx ON leads (cpa_network_id, cpa_external_order_id);`);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS site_settings (
         key text PRIMARY KEY,

@@ -49,6 +49,9 @@ import {
   secretHint,
 } from '../metaService.ts';
 import {
+  apply100kWebhook,
+  build100kRequest,
+  interpret100kResponse,
   applyCpaPostback,
   buildCpaApiRequest,
   buildCpaRedirectUrl,
@@ -69,6 +72,7 @@ import {
   testCpaNetworkConnection,
   validateCpaNetworkInput,
 } from '../cpaNetworkService.ts';
+import { is100kNetwork, HUNDREDK_LEADS_ENDPOINT, HUNDREDK_TARGET_ENDPOINT } from '../../lib/cpa100k.ts';
 import { isLandingLocation } from '../../components/public/LandingSkeleton.tsx';
 import {
   firstAvailableVariant,
@@ -3133,7 +3137,7 @@ async function runTests() {
       const v1 = validateCpaNetworkInput({ name: '100k.uz', mode: 'api', apiUrl: '' });
       const v2 = validateCpaNetworkInput({ name: '100k.uz', mode: 'api', apiUrl: 'https://api.100k.uz/order', authToken: 'tok-abcdef', fieldMapping: { name: 'bad name!' } });
       const v3 = validateCpaNetworkInput({ name: 'Alijahon', mode: 'redirect', redirectUrlTemplate: 'https://alijahon.uz/s/1?sub={click_id}' });
-      const v4 = validateCpaNetworkInput({ name: '100k.uz', slug: '100K UZ', mode: 'api', apiUrl: 'https://api.100k.uz/order', authToken: 'tok-abcdef' });
+      const v4 = validateCpaNetworkInput({ name: '100k.uz', slug: '100K UZ', mode: 'api', apiUrl: 'https://api.100k.uz/order', authUsername: 'shop', authToken: 'tok-abcdef' });
       const ser = serializeCpaNetwork({ ...(v4.values as any), id: 1, postbackSecret: 'sec123', createdAt: new Date(), updatedAt: new Date() }, 'https://shop.example');
       const stripped = stripCpaLeadFields({ id: 1, customerName: 'A', clickId: 'ck1', cpaPayout: 5, cpaStatus: 'approved' } as any);
       assert(
@@ -3692,6 +3696,98 @@ async function runTests() {
       assert(
         (stale.body as any).n === 1 && staleMs < 20 && (staleAgain.body as any).n === 1 && (fresh.body as any).n === 2 && (tooOld.body as any).n === 3 && n === 3,
         'Test 98: landing cache serves an expired entry instantly (stale-while-revalidate) with one background refresh; very old entries reload'
+      );
+    }
+
+    // 99. 100k.uz Lead Source API: Basic Auth only in the header, target/leads bodies, null order_id = failure,
+    //     webhook with X-Webhook-Secret updates the order; other networks keep the generic integration
+    {
+      const v100 = validateCpaNetworkInput({ name: '100k.uz', slug: '100k', mode: 'api', apiUrl: HUNDREDK_TARGET_ENDPOINT, authType: 'bearer', authToken: 'pw-secret-1' });
+      const v100ok = validateCpaNetworkInput({ name: '100k.uz', slug: '100k', mode: 'api', apiUrl: HUNDREDK_TARGET_ENDPOINT, authUsername: 'shopuser', authToken: 'pw secret:1', webhookSecret: 'wh-abc-123' });
+      const vOther = validateCpaNetworkInput({ name: 'Alijahon.uz', slug: 'alijahon', mode: 'api', apiUrl: 'https://alijahon.uz/api/order', authType: 'bearer', authToken: 'tok-alij-1' });
+      const ser100 = serializeCpaNetwork({ id: 1, ...(v100ok.values as any), postbackSecret: 'pb', createdAt: new Date(), updatedAt: new Date() }, 'https://shop.example');
+      const serOther = serializeCpaNetwork({ id: 2, ...(vOther.values as any), postbackSecret: 'pb', createdAt: new Date(), updatedAt: new Date() }, 'https://shop.example');
+
+      const ctx = { orderId: 'o1', name: 'Ali Valiyev', phone: '+998901234567', offerId: 'OFF', flowId: '4512', clickId: 'ck1', quantity: 1, price: 1, total: 1, productTitle: 'x' };
+      const reqT = build100kRequest({ apiUrl: HUNDREDK_TARGET_ENDPOINT, authToken: 'pw secret:1', authUsername: 'shopuser' }, ctx);
+      const reqL = build100kRequest({ apiUrl: HUNDREDK_LEADS_ENDPOINT, authToken: 'pw secret:1', authUsername: 'shopuser' }, { ...ctx, flowId: 'abc-stream' });
+      const bodyT = JSON.parse(reqT.body!);
+      const bodyL = JSON.parse(reqL.body!);
+      const noLeak = [reqT.url, reqT.body!, reqT.summary, reqL.body!, reqL.summary].every(t => !t.includes('pw secret') && !t.includes('shopuser:'));
+
+      const suffix = crypto.randomBytes(3).toString('hex');
+      const [net] = await db.insert(cpaNetworks).values({
+        slug: `100k-t${suffix}`, name: '100k test', mode: 'api', isEnabled: true, apiUrl: HUNDREDK_TARGET_ENDPOINT,
+        httpMethod: 'POST', bodyFormat: 'json', authType: 'basic', authUsername: 'shopuser', authToken: 'pw-9',
+        webhookSecret: 'wh-secret-9', fieldMapping: '{}', extraParams: '{}', phoneFormat: 'plus998',
+        postbackSecret: generatePostbackSecret(), notes: '',
+      } as any).returning();
+      const [prod] = await db.insert(products).values({
+        uuid: `prod-100k-${crypto.randomUUID()}`, title: '100k test', slug: `hk-${suffix}`, description: 'x', mainImage: '',
+        originalPrice: 300000, discountPrice: 199000, productType: 'cpa',
+      } as any).returning();
+      await db.insert(externalCpaProducts).values({ productId: prod.id, networkId: net.id, offerId: '', externalFlowId: '777', streamUrl: '', expectedPayout: 30000 } as any);
+      const [lead] = await db.insert(leads).values({
+        leadUuid: `hk-lead-${suffix}`, customerName: 'Hk Test', phoneNumber: '+998901112233', productId: prod.id,
+        productTitleSnapshot: prod.title, productSubdomain: prod.slug, originalPriceSnapshot: 300000, discountPriceSnapshot: 199000,
+        status: 'Yangi', clickId: `ckhk${suffix}`, cpaNetworkId: net.id, cpaStatus: 'pending',
+      } as any).returning();
+
+      const calls: { url: string; init: any }[] = [];
+      const nullFetch = (async (url: any, init: any) => {
+        calls.push({ url: String(url), init });
+        return new Response('{"success":true,"data":{"order_id":null}}', { status: 200 });
+      }) as unknown as typeof fetch;
+      const okFetch = (async (url: any, init: any) => {
+        calls.push({ url: String(url), init });
+        return new Response('{"success":true,"data":{"order_id":98765}}', { status: 200 });
+      }) as unknown as typeof fetch;
+      const r1 = await dispatchLeadToCpaNetwork(lead.id, nullFetch);
+      const [d1] = await db.select().from(cpaDeliveries).where(eq(cpaDeliveries.leadId, lead.id));
+      const r2 = await dispatchLeadToCpaNetwork(lead.id, okFetch);
+      const [afterSend] = await db.select().from(leads).where(eq(leads.id, lead.id));
+      const sent = JSON.parse(calls[1].init.body);
+      const authHeader = calls[1].init.headers.Authorization;
+
+      const wrongSecret = await apply100kWebhook({ slug: net.slug, secretHeader: 'nope', body: { order_id: 98765, status: 'accepted' } });
+      const noSecret = await apply100kWebhook({ slug: net.slug, secretHeader: undefined, body: { order_id: 98765, status: 'accepted' } });
+      const accepted = await apply100kWebhook({ slug: net.slug, secretHeader: 'wh-secret-9', body: { order_id: 98765, status: 'accepted', total_price: 199000, admin_bonus: '25000', currency: 'UZS', quantity: 1 } });
+      const [afterAcc] = await db.select().from(leads).where(eq(leads.id, lead.id));
+      const delivered = await apply100kWebhook({ slug: net.slug, secretHeader: 'wh-secret-9', body: { data: { id: 98765, status: 'delivered' } } });
+      const [afterDel] = await db.select().from(leads).where(eq(leads.id, lead.id));
+      const cancelled = await apply100kWebhook({ slug: net.slug, secretHeader: 'wh-secret-9', body: { order_id: '98765', status: 'cancelled', reason: 'Mijoz rad etdi' } });
+      const [afterCan] = await db.select().from(leads).where(eq(leads.id, lead.id));
+      const unknownOrder = await apply100kWebhook({ slug: net.slug, secretHeader: 'wh-secret-9', body: { order_id: 1, status: 'accepted' } });
+      const otherSlug = await apply100kWebhook({ slug: 'alijahon', secretHeader: '', body: { order_id: 98765, status: 'accepted' } });
+
+      await db.delete(leads).where(eq(leads.id, lead.id));
+      await db.delete(products).where(eq(products.id, prod.id));
+      await db.delete(cpaNetworks).where(eq(cpaNetworks.id, net.id));
+
+      assert(
+        Boolean(v100.error) && !v100ok.error && v100ok.values?.authType === 'basic' && v100ok.values?.authUsername === 'shopuser' &&
+          vOther.values?.authType === 'bearer' && !is100kNetwork({ slug: 'alijahon', apiUrl: 'https://alijahon.uz/api/order' }) &&
+          is100kNetwork({ slug: '100k-uz', apiUrl: '' }) && is100kNetwork({ slug: 'x', apiUrl: 'https://api.100k.uz/a' }) &&
+          ser100.authToken === '' && ser100.webhookSecret === '' && Boolean(ser100.webhookSecretHint) && !JSON.stringify(ser100).includes('pw secret') &&
+          !JSON.stringify(ser100).includes('wh-abc-123') && ser100.webhookUrl === 'https://shop.example/api/cpa/webhook/100k' &&
+          serOther.is100k === false && serOther.webhookUrl === '' &&
+          Object.keys(bodyT).sort().join(',') === 'client_full_name,customer_phone,stream_id' && bodyT.stream_id === 4512 && bodyT.customer_phone === '+998901234567' &&
+          Object.keys(bodyL).sort().join(',') === 'customer_name,customer_phone,stream_id' && bodyL.stream_id === 'abc-stream' && bodyL.customer_name === 'Ali Valiyev' &&
+          reqT.headers.Authorization === `Basic ${Buffer.from('shopuser:pw secret:1').toString('base64')}` && noLeak &&
+          interpret100kResponse(200, '{"data":{"order_id":null}}').ok === false && interpret100kResponse(200, '{"data":{"id":5}}').externalId === '5' &&
+          interpret100kResponse(401, '{"message":"Unauthorized"}').reason.includes('Basic Auth') &&
+          r1.status === 'failed' && d1.errorMessage.includes('order_id = null') &&
+          r2.status === 'sent' && afterSend.cpaExternalOrderId === '98765' && calls[1].url === HUNDREDK_TARGET_ENDPOINT &&
+          sent.stream_id === 777 && sent.customer_phone === '+998901112233' && sent.client_full_name === 'Hk Test' && !('password' in sent) &&
+          authHeader === `Basic ${Buffer.from('shopuser:pw-9').toString('base64')}` &&
+          wrongSecret.httpStatus === 401 && noSecret.httpStatus === 401 &&
+          accepted.httpStatus === 200 && afterAcc.status === 'Tasdiqlandi' && afterAcc.cpaStatus === 'approved' && afterAcc.cpaPayout === 25000 &&
+          afterAcc.cpaExternalStatus === 'accepted' && JSON.parse(afterAcc.cpaStatusNote || '{}').total_price === 199000 &&
+          delivered.httpStatus === 200 && afterDel.status === 'Yakunlandi' && afterDel.cpaExternalStatus === 'delivered' &&
+          cancelled.httpStatus === 200 && afterCan.status === 'Bekor qilindi' && afterCan.cpaStatus === 'cancelled' && afterCan.cpaPayout === 0 &&
+          JSON.parse(afterCan.cpaStatusNote || '{}').reason === 'Mijoz rad etdi' &&
+          unknownOrder.httpStatus === 404 && otherSlug.httpStatus === 404,
+        'Test 99: 100k.uz — Basic Auth header only, target/leads bodies, null order_id is a failure, order_id saved, webhook checks X-Webhook-Secret and maps accepted/delivered/cancelled; other networks unchanged'
       );
     }
 

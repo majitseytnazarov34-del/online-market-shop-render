@@ -35,6 +35,12 @@ import type {
   ExternalCpaProduct,
 } from '../../../types/index.ts';
 import { ExternalCpaPricingEditor } from './cpa/ExternalCpaPricingEditor.tsx';
+import { HUNDREDK_LEADS_ENDPOINT, HUNDREDK_TARGET_ENDPOINT, hundredkEndpointKind, is100kNetwork } from '../../../lib/cpa100k.ts';
+
+/** Same rule as normalizeCpaSlug on the server (used to recognise a new "100k.uz" network). */
+function normalizeSlugClient(raw: string): string {
+  return raw.toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+}
 
 type Tab = 'networks' | 'products' | 'deliveries' | 'stats';
 
@@ -111,6 +117,11 @@ interface FormState {
   authToken: string;
   authTokenHint: string;
   clearToken: boolean;
+  authUsername: string;
+  webhookSecret: string;
+  webhookSecretHint: string;
+  clearWebhookSecret: boolean;
+  webhookUrl: string;
   fieldMapping: Record<string, string>;
   extraParams: string;
   phoneFormat: 'plus998' | '998' | 'local9';
@@ -134,6 +145,11 @@ const EMPTY_FORM: FormState = {
   authToken: '',
   authTokenHint: '',
   clearToken: false,
+  authUsername: '',
+  webhookSecret: '',
+  webhookSecretHint: '',
+  clearWebhookSecret: false,
+  webhookUrl: '',
   fieldMapping: { ...DEFAULT_MAPPING },
   extraParams: '{}',
   phoneFormat: 'plus998',
@@ -158,6 +174,11 @@ function formFromNetwork(n: CpaNetwork): FormState {
     authToken: '',
     authTokenHint: n.authTokenHint,
     clearToken: false,
+    authUsername: n.authUsername || '',
+    webhookSecret: '',
+    webhookSecretHint: n.webhookSecretHint || '',
+    clearWebhookSecret: false,
+    webhookUrl: n.webhookUrl || '',
     fieldMapping: { ...n.fieldMapping },
     extraParams: JSON.stringify(n.extraParams || {}, null, 2),
     phoneFormat: n.phoneFormat,
@@ -295,11 +316,15 @@ function NetworkFormModal({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<CpaTestResult | null>(null);
   const set = (patch: Partial<FormState>) => setForm(prev => ({ ...prev, ...patch }));
+  // 100k.uz Lead Source API gets its own form block (Basic Auth, endpoint, webhook); other networks keep the generic one
+  const hundredk = form.mode === 'api' && is100kNetwork({ slug: normalizeSlugClient(form.slug || form.name), apiUrl: form.apiUrl });
 
   /** Shared by "Save" and "Test": returns the request body or an error message. */
   const buildBody = (): { body?: Record<string, unknown>; error?: string } => {
     if (form.name.trim().length < 2) return { error: tx.fieldName };
-    if (form.mode === 'api' && !looksLikeHttpUrl(form.apiUrl.trim())) return { error: `${tx.fieldApiUrl}: http(s)://…` };
+    if (form.mode === 'api' && !hundredk && !looksLikeHttpUrl(form.apiUrl.trim())) return { error: `${tx.fieldApiUrl}: http(s)://…` };
+    if (hundredk && !form.authUsername.trim()) return { error: tx.hkUsername };
+    if (hundredk && !form.authToken.trim() && (!form.authTokenHint || form.clearToken)) return { error: tx.hkPassword };
     if (form.redirectUrlTemplate.trim() && !looksLikeHttpUrl(form.redirectUrlTemplate.trim())) return { error: `${tx.fieldRedirectUrl}: http(s)://…` };
     let extraParams: unknown = {};
     try {
@@ -330,6 +355,19 @@ function NetworkFormModal({
     // Token: sent only when typed (new value) or explicitly cleared — an empty field keeps the stored key
     if (form.authToken.trim()) body.authToken = form.authToken.trim();
     else if (form.clearToken) body.authToken = '';
+    if (hundredk) {
+      body.apiUrl = form.apiUrl.trim() || HUNDREDK_TARGET_ENDPOINT;
+      body.httpMethod = 'POST';
+      body.bodyFormat = 'json';
+      body.authType = 'basic';
+      body.authHeaderName = '';
+      body.phoneFormat = 'plus998';
+      body.authUsername = form.authUsername.trim();
+      // the Basic Auth password keeps spaces as typed
+      if (form.authToken) body.authToken = form.authToken;
+      if (form.webhookSecret.trim()) body.webhookSecret = form.webhookSecret.trim();
+      else if (form.clearWebhookSecret) body.webhookSecret = '';
+    }
     return { body };
   };
 
@@ -431,7 +469,11 @@ function NetworkFormModal({
           </div>
         </div>
 
-        {form.mode === 'api' && (
+        {hundredk && (
+          <HundredkSettings form={form} set={set} tx={tx} />
+        )}
+
+        {form.mode === 'api' && !hundredk && (
           <div className="space-y-4 p-4 rounded-2xl bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-[#2e2f36]">
             <label className={LABEL}>
               {tx.fieldApiUrl}
@@ -593,11 +635,11 @@ function NetworkFormModal({
             <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             {tx.testTitle}
           </div>
-          <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-snug">{tx.testHint}</p>
+          <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-snug">{hundredk ? tx.hkTestHint : tx.testHint}</p>
           <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
             <label className={`${LABEL} flex-1`}>
-              {tx.testOfferId}
-              <input className={`${INPUT} mt-1 font-mono`} value={testOfferId} onChange={e => setTestOfferId(e.target.value)} placeholder="TEST-OFFER" data-testid="cpa-test-offer" />
+              {hundredk ? tx.hkTestStream : tx.testOfferId}
+              <input className={`${INPUT} mt-1 font-mono`} value={testOfferId} onChange={e => setTestOfferId(e.target.value)} placeholder={hundredk ? '12345' : 'TEST-OFFER'} data-testid="cpa-test-offer" required={false} />
             </label>
             <button type="button" onClick={() => void runTest()} disabled={testing} className={`${BTN_PRIMARY} sm:w-auto w-full`} data-testid="cpa-test-btn">
               {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -633,6 +675,150 @@ function NetworkFormModal({
           </div>
         </div>
       </form>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------- 100k.uz settings
+
+function HundredkSettings({ form, set, tx }: { form: FormState; set: (patch: Partial<FormState>) => void; tx: CpaNetworksTexts }) {
+  const url = form.apiUrl.trim() || HUNDREDK_TARGET_ENDPOINT;
+  const kind = hundredkEndpointKind(url);
+  const custom = url !== HUNDREDK_TARGET_ENDPOINT && url !== HUNDREDK_LEADS_ENDPOINT;
+  const passwordPlaceholder = form.clearToken
+    ? tx.tokenWillClear
+    : form.authTokenHint
+    ? fillCpa(tx.tokenStored, { hint: form.authTokenHint })
+    : tx.tokenEmpty;
+  const secretPlaceholder = form.clearWebhookSecret
+    ? tx.tokenWillClear
+    : form.webhookSecretHint
+    ? fillCpa(tx.hkSecretStored, { hint: form.webhookSecretHint })
+    : '—';
+  return (
+    <div className="space-y-4 p-4 rounded-2xl bg-emerald-50/40 dark:bg-emerald-500/5 border border-emerald-200 dark:border-emerald-500/30" data-testid="cpa-100k-settings">
+      <div>
+        <div className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+          {tx.hkTitle}
+        </div>
+        <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-1 leading-snug">{tx.hkIntro}</p>
+      </div>
+
+      <div>
+        <span className={LABEL}>{tx.hkEndpoint}</span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1">
+          {([
+            [HUNDREDK_TARGET_ENDPOINT, tx.hkEndpointTarget, 'target'],
+            [HUNDREDK_LEADS_ENDPOINT, tx.hkEndpointLeads, 'leads'],
+          ] as const).map(([value, label, id]) => (
+            <button
+              key={id}
+              type="button"
+              data-testid={`cpa-100k-endpoint-${id}`}
+              onClick={() => set({ apiUrl: value })}
+              className={`text-left p-2.5 rounded-xl border text-xs font-bold cursor-pointer transition break-words ${
+                !custom && url === value
+                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                  : 'border-slate-300 dark:border-[#32343d] text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-[#222227]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <input
+          className={`${INPUT} mt-2 font-mono text-xs`}
+          type="url"
+          value={url}
+          onChange={e => set({ apiUrl: e.target.value })}
+          data-testid="cpa-100k-api-url"
+        />
+        <span className={HINT}>
+          {kind === 'leads' ? 'customer_name, customer_phone, stream_id → data.id' : 'customer_phone, stream_id, client_full_name → data.order_id'} · {tx.hkStreamHint}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <label className={LABEL}>
+          {tx.hkUsername}
+          <input
+            className={`${INPUT} mt-1 font-mono`}
+            value={form.authUsername}
+            onChange={e => set({ authUsername: e.target.value })}
+            autoComplete="off"
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-testid="cpa-100k-username"
+            required
+          />
+        </label>
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="cpa-100k-password" className={LABEL}>
+              {tx.hkPassword}
+            </label>
+          </div>
+          <input
+            id="cpa-100k-password"
+            type="password"
+            autoComplete="new-password"
+            data-lpignore="true"
+            data-1p-ignore="true"
+            className={`${INPUT} mt-1 font-mono`}
+            value={form.authToken}
+            onChange={e => set({ authToken: e.target.value, clearToken: false })}
+            placeholder={passwordPlaceholder}
+            data-testid="cpa-100k-password"
+          />
+        </div>
+      </div>
+      <span className={HINT}>{tx.fieldTokenSafeHint}</span>
+
+      <div>
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="cpa-100k-webhook-secret" className={LABEL}>
+            {tx.hkWebhookSecret}
+          </label>
+          {(form.webhookSecretHint || form.clearWebhookSecret) && (
+            <button
+              type="button"
+              onClick={() => set({ clearWebhookSecret: !form.clearWebhookSecret, webhookSecret: '' })}
+              className="text-[11px] font-bold text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+            >
+              {form.clearWebhookSecret ? tx.undo : tx.clear}
+            </button>
+          )}
+        </div>
+        <input
+          id="cpa-100k-webhook-secret"
+          type="password"
+          autoComplete="new-password"
+          data-lpignore="true"
+          data-1p-ignore="true"
+          className={`${INPUT} mt-1 font-mono`}
+          value={form.webhookSecret}
+          onChange={e => set({ webhookSecret: e.target.value, clearWebhookSecret: e.target.value ? false : form.clearWebhookSecret })}
+          placeholder={secretPlaceholder}
+          data-testid="cpa-100k-webhook-secret"
+        />
+        <span className={HINT}>{tx.hkWebhookSecretHint}</span>
+      </div>
+
+      <div className="p-3 rounded-xl bg-white/70 dark:bg-[#141417] border border-emerald-200 dark:border-emerald-500/30 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">{tx.hkWebhookUrl}</span>
+          {form.webhookUrl && <CopyButton text={form.webhookUrl} tx={tx} testId="cpa-100k-copy-webhook" />}
+        </div>
+        {form.webhookUrl ? (
+          <code className="block text-[11px] font-mono break-all text-slate-800 dark:text-zinc-200" data-testid="cpa-100k-webhook-url">
+            {form.webhookUrl}
+          </code>
+        ) : (
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400">{tx.hkWebhookAfterSave}</p>
+        )}
+        <p className="text-[10px] text-slate-500 dark:text-zinc-500 leading-snug">{tx.hkWebhookUrlHint}</p>
+      </div>
     </div>
   );
 }
@@ -786,11 +972,11 @@ function BindingFormModal({
             <input className={`${INPUT} mt-1 font-mono`} value={form.externalProductId} onChange={e => set({ externalProductId: e.target.value })} placeholder="P-77" data-testid="cpa-binding-ext-product" />
           </label>
           <label className={LABEL}>
-            {tx.bindingExtFlow}
-            <input className={`${INPUT} mt-1 font-mono`} value={form.externalFlowId} onChange={e => set({ externalFlowId: e.target.value })} placeholder="flow-1" data-testid="cpa-binding-flow" />
+            {network?.is100k && network.mode === 'api' ? `${tx.bindingExtFlow} · stream_id` : tx.bindingExtFlow}
+            <input className={`${INPUT} mt-1 font-mono`} value={form.externalFlowId} onChange={e => set({ externalFlowId: e.target.value })} placeholder={network?.is100k ? '12345' : 'flow-1'} data-testid="cpa-binding-flow" />
           </label>
         </div>
-        {network?.mode !== 'redirect' && <p className={HINT}>{tx.bindingIdsHint}</p>}
+        {network?.mode !== 'redirect' && <p className={HINT}>{network?.is100k ? tx.hkStreamHint : tx.bindingIdsHint}</p>}
 
         {(network?.mode === 'redirect' || form.streamUrl) && (
           <label className={LABEL}>
@@ -1245,6 +1431,20 @@ export const CpaNetworksView: React.FC = () => {
                 </code>
                 <p className="text-[10px] text-slate-500 dark:text-zinc-500 leading-snug">{tx.postbackHint}</p>
               </div>
+              {n.is100k && n.webhookUrl && (
+                <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-500/5 border border-emerald-200 dark:border-emerald-500/30 space-y-2" data-testid={`cpa-webhook-${n.slug}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">{tx.hkWebhookUrl}</span>
+                    <CopyButton text={n.webhookUrl} tx={tx} testId={`cpa-copy-webhook-${n.slug}`} />
+                  </div>
+                  <code className="block text-[11px] font-mono break-all text-slate-800 dark:text-zinc-200" data-testid={`cpa-webhook-url-${n.slug}`}>
+                    {n.webhookUrl}
+                  </code>
+                  <p className="text-[10px] text-slate-500 dark:text-zinc-500 leading-snug">
+                    {tx.hkWebhookUrlHint} {n.webhookSecretHint ? `X-Webhook-Secret: ${n.webhookSecretHint}` : tx.hkWebhookNoSecret}
+                  </p>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -1503,6 +1703,12 @@ export const CpaNetworksView: React.FC = () => {
                           <div>
                             <b>{tx.cpaStatus}:</b> {tx.cpaSt[d.cpaStatus] || d.cpaStatus} · {tx.payoutShort}: {money(d.cpaPayout)} ({money(d.cpaExpectedPayout)})
                           </div>
+                          {d.cpaExternalStatus && (
+                            <div data-testid={`cpa-external-status-${d.id}`}>
+                              <b>{tx.hkExternalStatus}:</b> <span className="font-mono">{d.cpaExternalStatus}</span>
+                              {d.cpaStatusNote && d.cpaStatusNote !== '{}' && <span className="font-mono break-all"> · {d.cpaStatusNote}</span>}
+                            </div>
+                          )}
                           <div>
                             <b>{tx.request}</b>
                             <pre className={PRE}>{d.requestSummary || '—'}</pre>

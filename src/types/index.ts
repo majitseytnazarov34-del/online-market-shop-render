@@ -529,7 +529,7 @@ export interface MetaEffectiveTracking {
 
 // ---------------------------------------------------------------- External CPA networks (admin only)
 export type CpaNetworkMode = 'api' | 'redirect';
-export type CpaAuthType = 'none' | 'api_key' | 'bearer' | 'custom_header' | 'query_param';
+export type CpaAuthType = 'none' | 'api_key' | 'bearer' | 'custom_header' | 'query_param' | 'basic';
 export type CpaDeliveryStatus = 'pending' | 'sent' | 'failed' | 'redirected' | 'skipped';
 
 export interface CpaNetwork {
@@ -547,6 +547,15 @@ export interface CpaNetwork {
   /** Always empty from the server; authTokenHint shows "••••abcd" when a token is stored. */
   authToken: string;
   authTokenHint: string;
+  /** HTTP Basic Auth username (100k.uz); the password is the auth token */
+  authUsername?: string;
+  /** Always empty from the server; webhookSecretHint shows "••••abcd" when set */
+  webhookSecret?: string;
+  webhookSecretHint?: string;
+  /** 100k.uz Lead Source API network (slug 100k… or api.100k.uz URL) */
+  is100k?: boolean;
+  /** Our status-callback URL for 100k.uz (empty for other networks) */
+  webhookUrl?: string;
   fieldMapping: Record<string, string>;
   extraParams: Record<string, string>;
   phoneFormat: 'plus998' | '998' | 'local9';
@@ -607,6 +616,8 @@ export interface CpaDelivery {
   cpaStatus: string;
   cpaPayout: number;
   cpaExpectedPayout: number;
+  cpaExternalStatus?: string | null;
+  cpaStatusNote?: string | null;
   utmSource: string | null;
   utmCampaign: string | null;
 }

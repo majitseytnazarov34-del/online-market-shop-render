@@ -251,6 +251,10 @@ export const leads = pgTable('leads', {
   cpaPayout: doublePrecision('cpa_payout').notNull().default(0),
   cpaExternalOrderId: text('cpa_external_order_id'),
   cpaPostbackAt: timestamp('cpa_postback_at'),
+  /** Raw status from the network webhook (100k.uz: accepted / cancelled / archived / delivered) */
+  cpaExternalStatus: text('cpa_external_status'),
+  /** Extra webhook details (JSON: reason, total_price, admin_bonus, currency, quantity) */
+  cpaStatusNote: text('cpa_status_note'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -627,6 +631,10 @@ export const cpaNetworks = pgTable('cpa_networks', {
   authHeaderName: text('auth_header_name').notNull().default(''),
   /** Secret: never returned to the browser (only a "••••abcd" hint). Also available as {api_key}. */
   authToken: text('auth_token').notNull().default(''),
+  /** HTTP Basic Auth username (100k.uz Lead Source API); the password is stored in auth_token */
+  authUsername: text('auth_username').notNull().default(''),
+  /** 100k.uz status callbacks: expected X-Webhook-Secret header (empty = not checked). Never sent to the browser. */
+  webhookSecret: text('webhook_secret').notNull().default(''),
   /** JSON: our field → network parameter name (name, phone, region, offer_id, click_id, ...) */
   fieldMapping: text('field_mapping').notNull().default('{}'),
   /** JSON: extra static parameters, values may use {placeholders} */
