@@ -32,6 +32,7 @@ import { kaaSourceKey, translateUzToKaa } from '../../../lib/kaaTranslator.ts';
 import { kaaLanding } from '../../../i18n/landing/kaa.ts';
 import { AutoRedirectBar } from '../../public/AutoRedirectBar.tsx';
 import { getStreamAbTexts } from '../../../i18n/streamAbTexts.ts';
+import { getLandingThemeTexts } from '../../../i18n/landingThemeTexts.ts';
 import { LANDING_TEMPLATES } from '../../../lib/landingTemplates.ts';
 import { blobToDataUrl, optimizeImageBlob } from '../../../lib/imageOptimize.ts';
 import {
@@ -111,10 +112,13 @@ export const OwnerStreamsView: React.FC = () => {
   const [formUtmCampaign, setFormUtmCampaign] = useState('');
   // A/B overrides (all optional: '' = the product's own setting)
   const abTx = getStreamAbTexts(language);
+  const themeTx = getLandingThemeTexts(language);
   const [formTemplate, setFormTemplate] = useState('');
   const [formCoverImage, setFormCoverImage] = useState('');
   const [formCpaStreamId, setFormCpaStreamId] = useState('');
   const [formChannel, setFormChannel] = useState('');
+  // '' = product's mode; 'dark' | 'light' = this stream's own landing mode
+  const [formTheme, setFormTheme] = useState<'' | 'dark' | 'light'>('');
   const [coverUploading, setCoverUploading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -184,6 +188,7 @@ export const OwnerStreamsView: React.FC = () => {
     setFormCoverImage('');
     setFormCpaStreamId('');
     setFormChannel('');
+    setFormTheme('');
     setFormError(null);
     setPreviewCopied(false);
     setIsModalOpen(true);
@@ -215,6 +220,7 @@ export const OwnerStreamsView: React.FC = () => {
     setFormCoverImage(stream.coverImage || '');
     setFormCpaStreamId(stream.cpaStreamId || '');
     setFormChannel(stream.deliveryChannel || '');
+    setFormTheme(stream.landingTheme === 'dark' || stream.landingTheme === 'light' ? stream.landingTheme : '');
     setFormError(null);
     setPreviewCopied(false);
     setIsModalOpen(true);
@@ -280,6 +286,7 @@ export const OwnerStreamsView: React.FC = () => {
         coverImage: formCoverImage.trim() || null,
         cpaStreamId: formCpaStreamId.trim() || null,
         deliveryChannel: formChannel || null,
+        landingTheme: formTheme || null,
       };
 
       if (editingStream) {
@@ -587,13 +594,14 @@ export const OwnerStreamsView: React.FC = () => {
                             </span>
                           );
                         })()}
-                        {(stream.landingTemplate || stream.coverImage || stream.cpaStreamId || stream.deliveryChannel) && (
+                        {(stream.landingTemplate || stream.coverImage || stream.cpaStreamId || stream.deliveryChannel || stream.landingTheme) && (
                           <span
                             title={[
                               stream.landingTemplate ? `${abTx.template}: ${LANDING_TEMPLATES.find(x => x.id === stream.landingTemplate)?.name || stream.landingTemplate}` : '',
                               stream.coverImage ? abTx.cover : '',
                               stream.cpaStreamId ? `stream_id: ${stream.cpaStreamId}` : '',
                               stream.deliveryChannel ? `${abTx.channel}: ${stream.deliveryChannel}` : '',
+                              stream.landingTheme ? `${themeTx.streamTitle}: ${stream.landingTheme === 'light' ? themeTx.light : themeTx.dark}` : '',
                             ].filter(Boolean).join(' · ')}
                             data-testid={`owner-stream-ab-badge-${stream.id}`}
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/30"
@@ -1059,6 +1067,20 @@ export const OwnerStreamsView: React.FC = () => {
                       </label>
                     </div>
                     <p className="text-[10px] text-slate-500 dark:text-zinc-500 leading-snug">{abTx.channelHint}</p>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                      {themeTx.streamTitle}
+                      <select
+                        value={formTheme}
+                        onChange={e => setFormTheme(e.target.value === 'dark' || e.target.value === 'light' ? e.target.value : '')}
+                        data-testid="owner-stream-theme"
+                        className="mt-1 w-full bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#32343d] rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                      >
+                        <option value="">{themeTx.streamDefault}</option>
+                        <option value="dark">{themeTx.dark}</option>
+                        <option value="light">{themeTx.light}</option>
+                      </select>
+                    </label>
+                    <p className="text-[10px] text-slate-500 dark:text-zinc-500 leading-snug">{themeTx.streamHint}</p>
                     <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
                       {abTx.streamId}
                       <input

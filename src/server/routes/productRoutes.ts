@@ -14,6 +14,7 @@ import {
   normalizeGalleryMode,
   normalizeLandingTemplate,
 } from '../../lib/landingTemplates.ts';
+import { normalizeLandingTheme } from '../../lib/landingTheme.ts';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import {
@@ -607,6 +608,7 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       timerMode: normalizeTimerMode(body.timerMode),
       timerAccent: normalizeTimerAccent(body.timerAccent),
       landingTemplate: normalizeLandingTemplate(body.landingTemplate),
+      landingTheme: normalizeLandingTheme(body.landingTheme),
       ctaAutoHide: normalizeCtaAutoHide(body.ctaAutoHide),
       galleryMode: normalizeGalleryMode(body.galleryMode),
       galleryIntervalSec: normalizeGalleryInterval(body.galleryIntervalSec),
@@ -865,6 +867,7 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
       timerAccent: body.timerAccent !== undefined ? normalizeTimerAccent(body.timerAccent) : existingRows[0].timerAccent,
       landingTemplate:
         body.landingTemplate !== undefined ? normalizeLandingTemplate(body.landingTemplate) : existingRows[0].landingTemplate,
+      landingTheme: body.landingTheme !== undefined ? normalizeLandingTheme(body.landingTheme) : existingRows[0].landingTheme,
       ctaAutoHide: body.ctaAutoHide !== undefined ? normalizeCtaAutoHide(body.ctaAutoHide) : existingRows[0].ctaAutoHide,
       galleryMode: body.galleryMode !== undefined ? normalizeGalleryMode(body.galleryMode) : existingRows[0].galleryMode,
       galleryIntervalSec:

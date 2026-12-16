@@ -967,6 +967,7 @@ export interface ProductEditorPreviewInput {
   timerMode?: string;
   timerAccent?: string;
   landingTemplate?: string;
+  landingTheme?: 'dark' | 'light';
   ctaAutoHide?: string;
   galleryMode?: string;
   galleryIntervalSec?: number;
@@ -1063,6 +1064,7 @@ export function buildPreviewProductFromEditorState(input: ProductEditorPreviewIn
     timerMode: input.timerMode,
     timerAccent: input.timerAccent,
     landingTemplate: input.landingTemplate,
+    landingTheme: input.landingTheme,
     ctaAutoHide: input.ctaAutoHide,
     galleryMode: input.galleryMode,
     galleryIntervalSec: input.galleryIntervalSec,

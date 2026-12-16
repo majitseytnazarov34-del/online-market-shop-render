@@ -10,11 +10,15 @@ export type { ThemeMode, ResolvedTheme };
 
 const STORAGE_KEY = 'oms_theme_mode';
 
-function getSystemTheme(): ResolvedTheme {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return 'dark';
-  }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+/**
+ * Light/dark mode of public pages (landing, promo, order form, streams). Never read from the visitor's
+ * device `prefers-color-scheme`: it is the product's / stream's manual mode chosen in admin, or 'dark'.
+ * The server writes it into the page (window.__OMS_PUBLIC_THEME__) so the first paint already matches.
+ */
+function getInitialPublicTheme(): ResolvedTheme {
+  if (typeof window === 'undefined') return 'dark';
+  const boot = (window as unknown as { __OMS_PUBLIC_THEME__?: unknown }).__OMS_PUBLIC_THEME__;
+  return boot === 'light' ? 'light' : 'dark';
 }
 
 function getInitialManualThemeMode(): ThemeMode {
@@ -27,7 +31,7 @@ function getInitialManualThemeMode(): ThemeMode {
   } catch {
     // ignore storage errors
   }
-  return getSystemTheme();
+  return 'dark';
 }
 
 function getInitialFollowSystemTheme(): boolean {
@@ -48,48 +52,28 @@ function applyThemeToDom(resolved: ResolvedTheme) {
 
 interface ThemeContextValue {
   themeMode: ThemeMode;
+  /** @deprecated kept for compatibility — same as publicTheme (no longer the device's OS mode) */
   systemTheme: ResolvedTheme;
+  /** Mode of public pages: product / stream manual mode, default 'dark' */
+  publicTheme: ResolvedTheme;
   resolvedTheme: ResolvedTheme;
   followSystemTheme: boolean;
   setThemeMode: (mode: ThemeMode) => void;
+  /** true = public page (uses publicTheme); false = admin / partner / vendor (manual switcher) */
   setFollowSystemTheme: (follow: boolean) => void;
+  setPublicTheme: (mode: ResolvedTheme) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [themeMode, setThemeModeState] = useState<ThemeMode>(getInitialManualThemeMode);
-  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(getSystemTheme);
+  const [publicTheme, setPublicThemeState] = useState<ResolvedTheme>(getInitialPublicTheme);
   const [followSystemTheme, setFollowSystemTheme] = useState<boolean>(getInitialFollowSystemTheme);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return;
-    }
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const syncSystemTheme = (matches: boolean) => {
-      setSystemTheme(matches ? 'dark' : 'light');
-    };
-
-    syncSystemTheme(mediaQuery.matches);
-
-    const handleChange = (event: MediaQueryListEvent) => {
-      syncSystemTheme(event.matches);
-    };
-
-    if (typeof mediaQuery.addEventListener === 'function') {
-      mediaQuery.addEventListener('change', handleChange);
-      return () => mediaQuery.removeEventListener('change', handleChange);
-    }
-
-    // Safari / older mobile WebView fallback
-    mediaQuery.addListener(handleChange);
-    return () => mediaQuery.removeListener(handleChange);
-  }, []);
 
   const resolvedTheme: ResolvedTheme = resolveEffectiveTheme({
     followSystemTheme,
-    systemTheme,
+    systemTheme: publicTheme,
     manualThemeMode: themeMode,
   });
 
@@ -107,16 +91,22 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const setPublicTheme = useCallback((mode: ResolvedTheme) => {
+    setPublicThemeState(mode === 'light' ? 'light' : 'dark');
+  }, []);
+
   const value = useMemo(
     () => ({
       themeMode,
-      systemTheme,
+      systemTheme: publicTheme,
+      publicTheme,
       resolvedTheme,
       followSystemTheme,
       setThemeMode,
       setFollowSystemTheme,
+      setPublicTheme,
     }),
-    [themeMode, systemTheme, resolvedTheme, followSystemTheme, setThemeMode]
+    [themeMode, publicTheme, resolvedTheme, followSystemTheme, setThemeMode, setPublicTheme]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

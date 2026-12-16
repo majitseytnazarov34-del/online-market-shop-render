@@ -18,6 +18,8 @@ interface DevicePreviewFrameProps {
   /** Visible height of the scaled frame in px */
   maxHeight: number;
   children: React.ReactNode;
+  /** Landing mode to preview ('dark' | 'light'); omitted = mirror the admin panel's own mode */
+  theme?: 'dark' | 'light';
 }
 
 function copyStyles(from: Document, to: Document) {
@@ -29,7 +31,20 @@ function copyStyles(from: Document, to: Document) {
   });
 }
 
-export const DevicePreviewFrame: React.FC<DevicePreviewFrameProps> = ({ device, maxHeight, children }) => {
+/** The iframe copies the admin's <html> classes; a chosen landing mode overrides only the `dark` class. */
+function syncFrameTheme(doc: Document, theme: 'dark' | 'light' | undefined) {
+  doc.documentElement.className = document.documentElement.className;
+  if (theme) {
+    doc.documentElement.classList.toggle('dark', theme === 'dark');
+    doc.documentElement.style.colorScheme = theme;
+  } else {
+    doc.documentElement.style.colorScheme = '';
+  }
+}
+
+export const DevicePreviewFrame: React.FC<DevicePreviewFrameProps> = ({ device, maxHeight, children, theme }) => {
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
   const { width, height } = PREVIEW_DEVICES[device];
   const wrapRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -61,7 +76,7 @@ export const DevicePreviewFrame: React.FC<DevicePreviewFrameProps> = ({ device, 
         doc.close();
       }
       copyStyles(document, doc);
-      doc.documentElement.className = document.documentElement.className;
+      syncFrameTheme(doc, themeRef.current);
       doc.body.style.margin = '0';
       let root = doc.getElementById('preview-root');
       if (!root) {
@@ -76,7 +91,7 @@ export const DevicePreviewFrame: React.FC<DevicePreviewFrameProps> = ({ device, 
     // Keep the theme in sync when the admin toggles light / dark
     const mo = new MutationObserver(() => {
       const doc = iframe.contentDocument;
-      if (doc) doc.documentElement.className = document.documentElement.className;
+      if (doc) syncFrameTheme(doc, themeRef.current);
     });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     return () => {
@@ -84,6 +99,12 @@ export const DevicePreviewFrame: React.FC<DevicePreviewFrameProps> = ({ device, 
       mo.disconnect();
     };
   }, []);
+
+  // Editor switched the landing mode → repaint the preview in that mode
+  useEffect(() => {
+    const doc = iframeRef.current?.contentDocument;
+    if (doc?.documentElement) syncFrameTheme(doc, theme);
+  }, [theme, mountNode]);
 
   const scale = Math.min(1, available / width);
   const frameHeight = Math.max(320, Math.round(maxHeight / scale));

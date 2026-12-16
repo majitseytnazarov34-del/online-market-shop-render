@@ -24,6 +24,8 @@ export interface Product {
   timerAccent?: string;
   /** Ad landing template id (src/lib/landingTemplates.ts); 'organik' = original landing */
   landingTemplate?: string;
+  /** Manual landing + order form mode: 'dark' (default) | 'light' */
+  landingTheme?: 'dark' | 'light';
   /** Floating order button auto-hide near the form: 'default' | 'on' | 'off' */
   ctaAutoHide?: string;
   /** 'manual' | 'auto' photo gallery */
@@ -399,6 +401,8 @@ export interface OwnerStream {
   coverImage?: string | null;
   cpaStreamId?: string | null;
   deliveryChannel?: 'site' | 'yuboraman' | 'targenix' | null;
+  /** Landing mode of this stream: 'dark' | 'light' (null = the product's mode) */
+  landingTheme?: 'dark' | 'light' | null;
   clicksCount: number;
   leadsCount: number;
   productTitle: string;

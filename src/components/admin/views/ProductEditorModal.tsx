@@ -83,6 +83,8 @@ import {
   type GalleryMode,
 } from '../../../lib/landingTemplates.ts';
 import { DevicePreviewFrame, PREVIEW_DEVICES, type PreviewDevice } from './DevicePreviewFrame.tsx';
+import { normalizeLandingTheme, type LandingTheme } from '../../../lib/landingTheme.ts';
+import { getLandingThemeTexts } from '../../../i18n/landingThemeTexts.ts';
 import { blobToDataUrl, fetchImageBlob, isLikelyOptimizedUrl, optimizeImageBlob } from '../../../lib/imageOptimize.ts';
 import type { ProductType } from '../../../types/index.ts';
 
@@ -137,6 +139,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   // All hooks MUST be called unconditionally before any early return
   const { t, dateLocale, language } = useLanguage();
   const cpaTx = getCpaNetworksTexts(language);
+  const themeTx = getLandingThemeTexts(language);
   const [externalCpa, setExternalCpa] = useState<ExternalCpaFormState>(EMPTY_EXTERNAL_CPA_STATE);
   // A fresh editor (other product / reopened) never reuses the previous product's external CPA link;
   // the section below loads the real value right after this reset.
@@ -180,6 +183,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   // Ad landing page template + floating button / photo gallery behaviour (CPA products)
   const [landingTemplate, setLandingTemplate] = useState<string>(ORGANIC_TEMPLATE_ID);
   const [ctaAutoHide, setCtaAutoHide] = useState<CtaAutoHideMode>('default');
+  // Manual landing + order form mode (never the visitor's OS mode); default dark
+  const [landingTheme, setLandingTheme] = useState<LandingTheme>('dark');
   const [galleryMode, setGalleryMode] = useState<GalleryMode>('manual');
   const [galleryIntervalSec, setGalleryIntervalSec] = useState<number>(GALLERY_INTERVAL_DEFAULT);
   const [previewDevice, setPreviewDevice] = useState<PreviewDevice>('phone');
@@ -307,6 +312,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setTimerAccent(normalizeTimerAccent(product.timerAccent));
       setLandingTemplate(normalizeLandingTemplate(product.landingTemplate));
       setCtaAutoHide(normalizeCtaAutoHide(product.ctaAutoHide));
+      setLandingTheme(normalizeLandingTheme(product.landingTheme));
       setGalleryMode(normalizeGalleryMode(product.galleryMode));
       setGalleryIntervalSec(normalizeGalleryInterval(product.galleryIntervalSec));
       setExpiredMessage(product.expiredMessage ?? 'Ushbu aksiya muddati tugadi!');
@@ -378,6 +384,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setTimerMode(DEFAULT_TIMER_MODE);
       setTimerAccent(DEFAULT_TIMER_ACCENT);
       setLandingTemplate(ORGANIC_TEMPLATE_ID);
+      setLandingTheme('dark');
       setCtaAutoHide('default');
       setGalleryMode('manual');
       setGalleryIntervalSec(GALLERY_INTERVAL_DEFAULT);
@@ -456,6 +463,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         timerMode,
         timerAccent,
         landingTemplate,
+        landingTheme,
         ctaAutoHide,
         galleryMode,
         galleryIntervalSec,
@@ -504,6 +512,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       timerMode,
       timerAccent,
       landingTemplate,
+      landingTheme,
       ctaAutoHide,
       galleryMode,
       galleryIntervalSec,
@@ -1051,6 +1060,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         timerMode,
         timerAccent,
         landingTemplate,
+        landingTheme,
         ctaAutoHide,
         galleryMode,
         galleryIntervalSec,
@@ -1961,6 +1971,48 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Landing + order form light/dark mode (manual; the visitor's device mode is never used) */}
+              <div className="bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-2xl p-4 sm:p-5 space-y-3" data-testid="landing-theme-section">
+                <div>
+                  <h4 className="text-xs uppercase font-bold text-amber-600 dark:text-amber-400 tracking-wider">{themeTx.title}</h4>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 leading-snug">{themeTx.hint}</p>
+                </div>
+                <div role="radiogroup" aria-label={themeTx.title} className="grid grid-cols-2 gap-2.5" data-testid="landing-theme">
+                  {(['dark', 'light'] as const).map(mode => {
+                    const selected = landingTheme === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        data-testid={`landing-theme-${mode}`}
+                        onClick={() => setLandingTheme(mode)}
+                        className={`p-2.5 rounded-xl border-2 transition cursor-pointer flex items-center gap-2.5 min-w-0 text-left ${
+                          selected
+                            ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/10'
+                            : 'border-slate-200 dark:border-[#32343d] bg-white dark:bg-[#18181c] hover:border-amber-400/60'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="w-9 h-9 rounded-lg shrink-0 border border-black/10 flex items-center justify-center text-base"
+                          style={{ background: mode === 'dark' ? '#0F0F12' : '#F8F9FA' }}
+                        >
+                          {mode === 'dark' ? '🌙' : '☀️'}
+                        </span>
+                        <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                          {mode === 'dark' ? themeTx.dark : themeTx.light}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {!isCatalogType && landingTemplate !== ORGANIC_TEMPLATE_ID && (
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">{themeTx.templateNote}</p>
+                )}
               </div>
 
               {/* Section 3A: Ad landing page template, floating order button and photo gallery (CPA products) */}
@@ -3060,6 +3112,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
 
               <DevicePreviewFrame
                 device={previewDevice}
+                theme={landingTheme}
                 maxHeight={Math.max(360, Math.min(680, Math.round((typeof window !== 'undefined' ? window.innerHeight : 900) * 0.92) - 330))}
               >
                 <ErrorBoundary resetKey={`${product?.id ?? 'new'}-${activeTab}`}>

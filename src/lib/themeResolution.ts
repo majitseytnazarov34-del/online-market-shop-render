@@ -10,9 +10,9 @@ export interface ThemeRouteContext {
 }
 
 /**
- * Determines whether the current route/view is a public customer storefront view
- * that must automatically follow the visitor's OS/device `prefers-color-scheme`.
- * Admin, Partner, Vendor-Apply, and Editor Preview views keep manual theme control.
+ * Determines whether the current route/view is a special portal (admin / partner / vendor-apply) with
+ * the manual theme switcher. Public storefront views use the page mode set in admin instead
+ * (product / stream landing mode, default 'dark'); the visitor's OS `prefers-color-scheme` is never used.
  */
 export function isSpecialPortalPath(pathname: string, search = ''): boolean {
   const cleanPath = (pathname || '/').trim();
@@ -55,6 +55,10 @@ export function shouldFollowDeviceSystemTheme(ctx: ThemeRouteContext): boolean {
   return true;
 }
 
+/**
+ * followSystemTheme = public page → `systemTheme` here is the public page mode (product / stream
+ * manual mode or 'dark'), not the device's OS mode.
+ */
 export function resolveEffectiveTheme(params: {
   followSystemTheme: boolean;
   systemTheme: ResolvedTheme;

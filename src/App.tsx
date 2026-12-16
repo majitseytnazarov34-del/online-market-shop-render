@@ -6,6 +6,7 @@
 
 import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import { applyStreamOverrides } from './lib/streamOverrides.ts';
+import { DEFAULT_LANDING_THEME, normalizeLandingTheme } from './lib/landingTheme.ts';
 import { apiRequest } from './lib/api.ts';
 import { partnerApiRequest } from './lib/partnerApi.ts';
 import { Product, AdminUser, AffiliatePartner } from './types/index.ts';
@@ -295,7 +296,7 @@ export default function App() {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [partnerUser, setPartnerUser] = useState<AffiliatePartner | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const { setFollowSystemTheme } = useTheme();
+  const { setFollowSystemTheme, setPublicTheme } = useTheme();
 
   useEffect(() => {
     const shouldAutoFollowSystem =
@@ -305,6 +306,15 @@ export default function App() {
       !isSecretLoginOpen;
     setFollowSystemTheme(shouldAutoFollowSystem);
   }, [isPartnerMode, isVendorApplyMode, isAdminMode, adminUser, isSecretLoginOpen, setFollowSystemTheme]);
+
+  // Public pages never follow the device's OS mode: a product / stream landing (and its order form) uses
+  // the manual mode set in admin (stream's mode is already applied to currentProduct), everything else 'dark'.
+  useEffect(() => {
+    if (isLoading) return;
+    setPublicTheme(
+      publicView !== 'home' && currentProduct ? normalizeLandingTheme(currentProduct.landingTheme) : DEFAULT_LANDING_THEME
+    );
+  }, [isLoading, publicView, currentProduct, setPublicTheme]);
 
   const loadRouteContent = useCallback(async (
     route: RouteState,

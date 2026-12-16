@@ -205,6 +205,8 @@ import {
   PUBLIC_LANDING_CACHE_CONTROL,
 } from '../landingCache.ts';
 import { loadPublicLandingBySlug, loadPublicLandingByStream, publicProductColumns } from '../landingData.ts';
+import { normalizeLandingTheme, normalizeStreamLandingTheme, resolveLandingTheme } from '../../lib/landingTheme.ts';
+import { applyStreamOverrides } from '../../lib/streamOverrides.ts';
 import { normalizeCoverImage, normalizeStreamIdOverride, resolveDeliveryChannel } from '../../lib/deliveryChannel.ts';
 import { parseStorefrontPath as parseStorefrontPathForLp } from '../../lib/siteLinks.ts';
 import {
@@ -2473,7 +2475,7 @@ async function runTests() {
           systemTheme: 'dark',
           manualThemeMode: 'light',
         }) === 'light',
-      'Test 63: Customer storefront automatically follows device prefers-color-scheme (ignoring stale manual mode) while Admin/Partner/Vendor/Preview retain manual theme control'
+      'Test 63: Public storefront uses the public page mode (ignoring stale manual mode) while Admin/Partner/Vendor/Preview retain manual theme control'
     );
 
     // 64. 3-line Trust Badges placeholders (uz/ru/en) + empty-save stays empty & non-empty shows on customer page
@@ -3999,6 +4001,60 @@ async function runTests() {
           normalizeCoverImage('javascript:alert(1)') === undefined && normalizeCoverImage('') === null &&
           normalizeStreamIdOverride('80 5') === undefined && normalizeStreamIdOverride('805702') === '805702',
         'Test 101: delivery channel — exactly one of site CPA / Yuboraman.uz / Targenix, stream overrides (stream_id, channel, cover image, template), no duplicates, product page unchanged'
+      );
+    }
+
+    // 102. Manual landing light/dark mode: stream → product → 'dark' (never the visitor's OS mode)
+    {
+      const sfx = crypto.randomBytes(3).toString('hex');
+      // product inserted without the new column → default 'dark'
+      const [pDef] = await db.insert(products).values({
+        uuid: `prod-th-${crypto.randomUUID()}`, title: 'Rejim test', slug: `th-${sfx}`, description: 'x', mainImage: 'https://img.example/m.jpg',
+        originalPrice: 200000, discountPrice: 149000, productType: 'cpa', isPublished: true,
+      } as any).returning();
+      const [pLight] = await db.insert(products).values({
+        uuid: `prod-thl-${crypto.randomUUID()}`, title: 'Rejim test L', slug: `thl-${sfx}`, description: 'x', mainImage: 'https://img.example/l.jpg',
+        originalPrice: 200000, discountPrice: 149000, productType: 'cpa', isPublished: true, landingTheme: 'light',
+      } as any).returning();
+      const mkStream = async (productId: number, code: string, extra: Record<string, unknown>) =>
+        (await db.insert(ownerStreams).values({
+          uuid: `own-${crypto.randomUUID()}`, streamCode: code, productId, name: code, socialNetworkName: 'Telegram',
+          socialUrl: 'https://t.me/x', ctaButtonText: 'Kanal', ...extra,
+        } as any).returning())[0];
+      const sNone = await mkStream(pLight.id, `thn${sfx}`, {});
+      const sDark = await mkStream(pLight.id, `thd${sfx}`, { landingTheme: 'dark' });
+      const sLight = await mkStream(pDef.id, `thl${sfx}`, { landingTheme: 'light' });
+      invalidateLandingCache('test 102');
+      const lDef = await loadPublicLandingBySlug(pDef.slug, 'promo');
+      const lLight = await loadPublicLandingBySlug(pLight.slug, 'promo');
+      const lNone = await loadPublicLandingByStream(sNone.streamCode);
+      const lDark = await loadPublicLandingByStream(sDark.streamCode);
+      const lStreamLight = await loadPublicLandingByStream(sLight.streamCode);
+      // client-side reload of /promo/:slug?stream=CODE applies the same overrides
+      const clientApplied = applyStreamOverrides(
+        (lLight.body as any).product,
+        (lDark.body as any).streamOverrides
+      );
+      await db.delete(ownerStreams).where(eq(ownerStreams.productId, pDef.id));
+      await db.delete(ownerStreams).where(eq(ownerStreams.productId, pLight.id));
+      await db.delete(products).where(eq(products.id, pDef.id));
+      await db.delete(products).where(eq(products.id, pLight.id));
+      invalidateLandingCache('test 102 end');
+
+      assert(
+        pDef.landingTheme === 'dark' &&
+          (lDef.body as any).product.landingTheme === 'dark' &&
+          (lLight.body as any).product.landingTheme === 'light' &&
+          (lNone.body as any).product.landingTheme === 'light' && !(lNone.body as any).streamOverrides &&
+          (lDark.body as any).product.landingTheme === 'dark' && (lDark.body as any).streamOverrides?.landingTheme === 'dark' &&
+          (lStreamLight.body as any).product.landingTheme === 'light' &&
+          (lStreamLight.body as any).product.mainImage === 'https://img.example/m.jpg' &&
+          clientApplied.landingTheme === 'dark' &&
+          resolveLandingTheme(undefined) === 'dark' && resolveLandingTheme('light') === 'light' &&
+          resolveLandingTheme('light', 'dark') === 'dark' && resolveLandingTheme('dark', 'light') === 'light' &&
+          resolveLandingTheme('light', '') === 'light' && resolveLandingTheme('bogus', 'bogus') === 'dark' &&
+          normalizeStreamLandingTheme('default') === null && normalizeLandingTheme('LIGHT') === 'light',
+        "Test 102: landing mode — product default 'dark', product 'light', stream override wins (server + client), empty stream = product's mode"
       );
     }
 

@@ -112,6 +112,8 @@ export const products = pgTable('products', {
   timerAccent: text('timer_accent').notNull().default('brand'),
   // Ad landing page template (src/lib/landingTemplates.ts); 'organik' = the original landing, always available
   landingTemplate: text('landing_template').notNull().default('organik'),
+  // Manual light/dark mode of the landing + order form: 'dark' | 'light' (never the visitor's OS mode)
+  landingTheme: text('landing_theme').notNull().default('dark'),
   // Floating order button near the form: 'default' (template's own rule) | 'on' | 'off'
   ctaAutoHide: text('cta_auto_hide').notNull().default('default'),
   // Photo gallery: 'manual' | 'auto' (photos only; a video never autoplays) and the auto interval in seconds
@@ -469,6 +471,8 @@ export const ownerStreams = pgTable('owner_streams', {
   cpaStreamId: text('cpa_stream_id'),
   /** Delivery channel for orders of this stream: 'site' | 'yuboraman' | 'targenix' (null = product setting) */
   deliveryChannel: text('delivery_channel'),
+  /** Light/dark mode of this stream's landing: 'dark' | 'light' (null = the product's mode) */
+  landingTheme: text('landing_theme'),
   clicksCount: integer('clicks_count').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

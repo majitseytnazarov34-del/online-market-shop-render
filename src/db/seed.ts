@@ -275,7 +275,12 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS landing_template text,
         ADD COLUMN IF NOT EXISTS cover_image text,
         ADD COLUMN IF NOT EXISTS cpa_stream_id text,
-        ADD COLUMN IF NOT EXISTS delivery_channel text;
+        ADD COLUMN IF NOT EXISTS delivery_channel text,
+        ADD COLUMN IF NOT EXISTS landing_theme text;
+    `);
+    await pool.query(`
+      ALTER TABLE products
+        ADD COLUMN IF NOT EXISTS landing_theme text NOT NULL DEFAULT 'dark';
     `);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS lead_integrations (

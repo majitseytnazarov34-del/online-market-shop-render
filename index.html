@@ -22,16 +22,10 @@
             path === '/vendor-apply' ||
             path.indexOf('/vendor-apply/') === 0 ||
             search.indexOf('admin=true') !== -1;
-          var prefersDark =
-            typeof window.matchMedia === 'function' &&
-            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          // The visitor's OS mode (prefers-color-scheme) is never used: public pages start dark and the
+          // server-inlined landing script switches to the product's / stream's manual mode when it is 'light'.
           var savedMode = isSpecialPortal ? localStorage.getItem('oms_theme_mode') : null;
-          var resolved =
-            savedMode === 'light' || savedMode === 'dark'
-              ? savedMode
-              : prefersDark
-              ? 'dark'
-              : 'light';
+          var resolved = savedMode === 'light' ? 'light' : 'dark';
           if (resolved === 'dark') {
             document.documentElement.classList.add('dark');
           } else {
@@ -44,16 +38,8 @@
             document.documentElement.classList.add('lp-boot');
           }
         } catch (e) {
-          var fallbackDark =
-            typeof window.matchMedia === 'function' &&
-            window.matchMedia('(prefers-color-scheme: dark)').matches;
-          if (fallbackDark) {
-            document.documentElement.classList.add('dark');
-            document.documentElement.style.colorScheme = 'dark';
-          } else {
-            document.documentElement.classList.remove('dark');
-            document.documentElement.style.colorScheme = 'light';
-          }
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
         }
       })();
     </script>

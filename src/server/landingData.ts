@@ -15,6 +15,7 @@ import { resolveRegionFieldVisibility } from '../lib/leadValidation.ts';
 import { getSiteSettings } from './siteSettings.ts';
 import { getOrLoadLanding, type CachedResponse } from './landingCache.ts';
 import { applyStreamOverrides } from '../lib/streamOverrides.ts';
+import { normalizeStreamLandingTheme } from '../lib/landingTheme.ts';
 
 /** Columns never sent to buyers (CPA economics, vendor and ranking internals). */
 const INTERNAL_PRODUCT_COLUMNS = [
@@ -110,7 +111,7 @@ export function loadPublicLandingByStream(rawCode: string): Promise<CachedRespon
     let landingLanguage: 'uz' | 'kaa' = 'uz';
     let kaaStream: { kaaTitle: string | null; kaaDescription: string | null; kaaSourceKey: string | null } | null = null;
     // Site-owner stream A/B overrides (own landing template / cover image); null = product's own
-    let streamOverrides: { landingTemplate: string | null; coverImage: string | null } | null = null;
+    let streamOverrides: { landingTemplate: string | null; coverImage: string | null; landingTheme?: 'dark' | 'light' } | null = null;
     const affStreamRows = await db
       .select({ productId: affiliateStreams.productId })
       .from(affiliateStreams)
@@ -129,6 +130,7 @@ export function loadPublicLandingByStream(rawCode: string): Promise<CachedRespon
           kaaSourceKey: ownerStreams.kaaSourceKey,
           landingTemplate: ownerStreams.landingTemplate,
           coverImage: ownerStreams.coverImage,
+          landingTheme: ownerStreams.landingTheme,
         })
         .from(ownerStreams)
         .where(eq(ownerStreams.streamCode, code))
@@ -138,7 +140,11 @@ export function loadPublicLandingByStream(rawCode: string): Promise<CachedRespon
         landingLanguage = normalizeLandingLanguage(ownStreamRows[0].landingLanguage);
         kaaStream = ownStreamRows[0];
         const { landingTemplate, coverImage } = ownStreamRows[0];
-        if (landingTemplate || coverImage) streamOverrides = { landingTemplate: landingTemplate || null, coverImage: coverImage || null };
+        const landingTheme = normalizeStreamLandingTheme(ownStreamRows[0].landingTheme);
+        if (landingTemplate || coverImage || landingTheme) {
+          streamOverrides = { landingTemplate: landingTemplate || null, coverImage: coverImage || null };
+          if (landingTheme) streamOverrides.landingTheme = landingTheme;
+        }
       }
     }
 

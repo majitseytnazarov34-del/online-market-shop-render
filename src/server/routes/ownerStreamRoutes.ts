@@ -11,8 +11,15 @@ import { normalizeAutoRedirectSeconds, sanitizeHttpUrl } from '../../lib/leadVal
 import { invalidateLandingCacheOnWrite } from '../landingCache.ts';
 import { normalizeCoverImage, normalizeStreamChannelOverride, normalizeStreamIdOverride } from '../../lib/deliveryChannel.ts';
 import { LANDING_TEMPLATES } from '../../lib/landingTemplates.ts';
+import { normalizeStreamLandingTheme } from '../../lib/landingTheme.ts';
 
-type StreamOverrides = { landingTemplate: string | null; coverImage: string | null; cpaStreamId: string | null; deliveryChannel: string | null };
+type StreamOverrides = {
+  landingTemplate: string | null;
+  coverImage: string | null;
+  cpaStreamId: string | null;
+  deliveryChannel: string | null;
+  landingTheme: string | null;
+};
 
 /**
  * Optional A/B overrides of a stream. A field that is not sent keeps its stored value (older admin
@@ -40,7 +47,9 @@ function parseStreamOverrides(body: any, existing: Partial<StreamOverrides> | nu
   }
   let deliveryChannel = keep('deliveryChannel');
   if (body?.deliveryChannel !== undefined) deliveryChannel = normalizeStreamChannelOverride(body.deliveryChannel);
-  return { value: { landingTemplate, coverImage, cpaStreamId, deliveryChannel } };
+  let landingTheme = keep('landingTheme');
+  if (body?.landingTheme !== undefined) landingTheme = normalizeStreamLandingTheme(body.landingTheme);
+  return { value: { landingTemplate, coverImage, cpaStreamId, deliveryChannel, landingTheme } };
 }
 
 const router = Router();

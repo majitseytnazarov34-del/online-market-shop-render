@@ -26,6 +26,7 @@ import { getSiteSettings } from './src/server/siteSettings.ts';
 import { MetaMarketingService } from './src/server/metaService.ts';
 import { isValidStreamCode, loadPublicLandingBySlug, loadPublicLandingByStream } from './src/server/landingData.ts';
 import { ORGANIC_TEMPLATE_ID, normalizeLandingTemplate } from './src/lib/landingTemplates.ts';
+import { normalizeLandingTheme } from './src/lib/landingTheme.ts';
 import fs from 'fs';
 import zlib from 'zlib';
 
@@ -140,7 +141,14 @@ async function buildLandingInline(req: express.Request, templateFiles: string[] 
     const modulePreload = usesTemplate
       ? templateFiles.map(f => `<link rel="modulepreload" crossorigin href="${escapeHtmlAttr(f)}">`).join('')
       : '';
-    return `${preload}${modulePreload}<script>window.__LANDING_DATA__=${jsonForInlineScript(data)}</script>`;
+    // Manual landing mode (stream → product → 'dark'; never the visitor's OS mode) applied before first paint
+    const theme = normalizeLandingTheme(landingProduct?.landingTheme);
+    const themeScript =
+      `window.__OMS_PUBLIC_THEME__='${theme}';` +
+      (theme === 'light'
+        ? `document.documentElement.classList.remove('dark');document.documentElement.style.colorScheme='light';`
+        : '');
+    return `${preload}${modulePreload}<script>${themeScript}window.__LANDING_DATA__=${jsonForInlineScript(data)}</script>`;
   } catch {
     return '';
   }
