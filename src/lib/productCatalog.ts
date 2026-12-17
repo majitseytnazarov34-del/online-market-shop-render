@@ -339,6 +339,8 @@ export interface CatalogSortableItem {
   vendorName?: string | null;
   stockQuantity?: number;
   salesCount?: number;
+  /** Admin list: real stock / sales (null = unknown); preferred over the stored numbers when present */
+  cardStats?: { stock: number | null; sales: number | null } | null;
   conversionRate?: number;
   isTop?: boolean;
   isSandbox?: boolean;
@@ -381,12 +383,16 @@ export function filterAndSortCatalogItems<T extends CatalogSortableItem>(
     return Number.isFinite(t) ? t : 0;
   };
 
+  // Admin cards: sort by the real numbers (unknown = last) instead of placeholder 50 / 0
+  const stockOf = (p: (typeof list)[number]) => (p.cardStats ? p.cardStats.stock ?? -1 : p.stockQuantity ?? 0);
+  const salesOf = (p: (typeof list)[number]) => (p.cardStats ? p.cardStats.sales ?? -1 : p.salesCount ?? 0);
+
   list = [...list].sort((a, b) => {
     switch (sortMode) {
       case 'top': {
         const topDiff = Number(Boolean(b.isTop)) - Number(Boolean(a.isTop));
         if (topDiff !== 0) return topDiff;
-        const salesDiff = (b.salesCount ?? 0) - (a.salesCount ?? 0);
+        const salesDiff = salesOf(b) - salesOf(a);
         if (salesDiff !== 0) return salesDiff;
         return getTime(b.createdAt) - getTime(a.createdAt) || b.id - a.id;
       }
@@ -396,14 +402,14 @@ export function filterAndSortCatalogItems<T extends CatalogSortableItem>(
         return getTime(b.createdAt) - getTime(a.createdAt) || b.id - a.id;
       }
       case 'stock': {
-        const stockDiff = (b.stockQuantity ?? 0) - (a.stockQuantity ?? 0);
+        const stockDiff = stockOf(b) - stockOf(a);
         if (stockDiff !== 0) return stockDiff;
-        const salesDiff = (b.salesCount ?? 0) - (a.salesCount ?? 0);
+        const salesDiff = salesOf(b) - salesOf(a);
         if (salesDiff !== 0) return salesDiff;
         return getTime(b.createdAt) - getTime(a.createdAt) || b.id - a.id;
       }
       case 'top_sales': {
-        const salesDiff = (b.salesCount ?? 0) - (a.salesCount ?? 0);
+        const salesDiff = salesOf(b) - salesOf(a);
         if (salesDiff !== 0) return salesDiff;
         const convDiff = (b.conversionRate ?? 0) - (a.conversionRate ?? 0);
         if (convDiff !== 0) return convDiff;

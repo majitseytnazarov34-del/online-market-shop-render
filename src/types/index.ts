@@ -59,7 +59,11 @@ export interface Product {
   vendorName?: string | null;
   vendorDispatchTime?: string | null;
   stockQuantity?: number;
+  /** Optional manual stock (admin); null = unknown → the admin card shows no stock */
+  stockManual?: number | null;
   salesCount?: number;
+  /** Admin list only: real "Zaxira / Sotuv" numbers for the product card (no placeholders) */
+  cardStats?: import('../lib/productCardStats.ts').ProductCardStats;
   conversionRate?: number;
   isTop?: boolean;
   isSandbox?: boolean;

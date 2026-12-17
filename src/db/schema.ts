@@ -145,6 +145,8 @@ export const products = pgTable('products', {
   cpaCommissionValue: doublePrecision('cpa_commission_value').notNull().default(0),
   cpaTargetStatus: text('cpa_target_status').notNull().default('Tasdiqlandi'), // 'Tasdiqlandi' | 'Yakunlandi'
   stockQuantity: integer('stock_quantity').notNull().default(50),
+  // Optional real stock entered by hand; null = unknown (admin card shows no stock)
+  stockManual: integer('stock_manual'),
   salesCount: integer('sales_count').notNull().default(0),
   isTop: boolean('is_top').notNull().default(false),
   isSandbox: boolean('is_sandbox').notNull().default(false),

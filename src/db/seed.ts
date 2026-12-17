@@ -282,6 +282,17 @@ export async function ensureSchemaExtensions(): Promise<void> {
       ALTER TABLE products
         ADD COLUMN IF NOT EXISTS landing_theme text NOT NULL DEFAULT 'dark';
     `);
+    {
+      // Optional manual stock. Added once: stock values that differ from the old placeholder default 50
+      // were typed by an admin, so they are kept as the manual stock; the placeholder 50 is not shown.
+      const hasStockManual = await pool.query(
+        `SELECT 1 FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'stock_manual' LIMIT 1`
+      );
+      if (hasStockManual.rowCount === 0) {
+        await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS stock_manual integer;`);
+        await pool.query(`UPDATE products SET stock_manual = stock_quantity WHERE stock_manual IS NULL AND stock_quantity <> 50;`);
+      }
+    }
     await pool.query(`
       CREATE TABLE IF NOT EXISTS lead_integrations (
         id serial PRIMARY KEY,

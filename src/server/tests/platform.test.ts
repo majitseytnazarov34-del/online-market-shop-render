@@ -207,6 +207,7 @@ import {
 import { loadPublicLandingBySlug, loadPublicLandingByStream, publicProductColumns } from '../landingData.ts';
 import { normalizeLandingTheme, normalizeStreamLandingTheme, resolveLandingTheme } from '../../lib/landingTheme.ts';
 import { applyStreamOverrides } from '../../lib/streamOverrides.ts';
+import { computeProductCardStats, parseOptionalStock } from '../../lib/productCardStats.ts';
 import { normalizeCoverImage, normalizeStreamIdOverride, resolveDeliveryChannel } from '../../lib/deliveryChannel.ts';
 import { parseStorefrontPath as parseStorefrontPathForLp } from '../../lib/siteLinks.ts';
 import {
@@ -4055,6 +4056,34 @@ async function runTests() {
           resolveLandingTheme('light', '') === 'light' && resolveLandingTheme('bogus', 'bogus') === 'dark' &&
           normalizeStreamLandingTheme('default') === null && normalizeLandingTheme('LIGHT') === 'light',
         "Test 102: landing mode — product default 'dark', product 'light', stream override wins (server + client), empty stream = product's mode"
+      );
+    }
+
+    // 103. Admin product card: real stock / sales only (no placeholder "Zaxira: 50 · Sotuv: 0")
+    {
+      const bound = { isActive: true, externalFlowId: '805702' };
+      const sent = (cpaStatus: string, status = 'Yangi', count = 1, units = 1) => ({ status, cpaStatus, count, units });
+      const noStream = computeProductCardStats({ stockManual: null, binding: { isActive: true, externalFlowId: '' }, streamIdOverrides: 0, leads: [sent('sent')] });
+      const streamOnly = computeProductCardStats({ stockManual: null, binding: { isActive: true, externalFlowId: ' ' }, streamIdOverrides: 1, leads: [sent('approved', 'Yangi', 2, 3)] });
+      const noneSent = computeProductCardStats({ stockManual: null, binding: bound, streamIdOverrides: 0, leads: [sent('none')] });
+      const real = computeProductCardStats({
+        stockManual: 12, binding: bound, streamIdOverrides: 0,
+        leads: [sent('approved', 'Yangi', 2, 2), sent('cancelled'), sent('sent', 'Yakunlandi', 1, 3), sent('pending')],
+      });
+      const zeroReal = computeProductCardStats({ stockManual: null, binding: bound, streamIdOverrides: 0, leads: [sent('pending')] });
+      const paused = computeProductCardStats({ stockManual: null, binding: { isActive: false, externalFlowId: '805702' }, streamIdOverrides: 0, leads: [] });
+      const site = computeProductCardStats({ stockManual: 0, binding: null, streamIdOverrides: 0, leads: [sent('none', 'Tasdiqlandi', 1, 4), sent('none')] });
+      assert(
+        noStream.sales === null && noStream.missingStreamId && noStream.stock === null &&
+          streamOnly.sales === 3 && streamOnly.salesSource === 'cpa' &&
+          noneSent.sales === null && !noneSent.missingStreamId &&
+          real.sales === 5 && real.stock === 12 &&
+          zeroReal.sales === 0 &&
+          paused.sales === null && paused.stock === null && !paused.externalCpa &&
+          site.sales === 4 && site.salesSource === 'site' && site.stock === 0 &&
+          parseOptionalStock('') === null && parseOptionalStock(null) === null && parseOptionalStock('7') === 7 &&
+          parseOptionalStock(-1) === undefined && parseOptionalStock('abc') === undefined,
+        'Test 103: product card stats — stock only when entered, CPA sales only with stream_id + real network data, no placeholder 50 / 0'
       );
     }
 

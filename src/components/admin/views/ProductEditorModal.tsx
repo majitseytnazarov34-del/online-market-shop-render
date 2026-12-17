@@ -85,6 +85,7 @@ import {
 import { DevicePreviewFrame, PREVIEW_DEVICES, type PreviewDevice } from './DevicePreviewFrame.tsx';
 import { normalizeLandingTheme, type LandingTheme } from '../../../lib/landingTheme.ts';
 import { getLandingThemeTexts } from '../../../i18n/landingThemeTexts.ts';
+import { getProductCardStatsTexts } from '../../../i18n/productCardStatsTexts.ts';
 import { blobToDataUrl, fetchImageBlob, isLikelyOptimizedUrl, optimizeImageBlob } from '../../../lib/imageOptimize.ts';
 import type { ProductType } from '../../../types/index.ts';
 
@@ -140,6 +141,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const { t, dateLocale, language } = useLanguage();
   const cpaTx = getCpaNetworksTexts(language);
   const themeTx = getLandingThemeTexts(language);
+  const statsTx = getProductCardStatsTexts(language);
   const [externalCpa, setExternalCpa] = useState<ExternalCpaFormState>(EMPTY_EXTERNAL_CPA_STATE);
   // A fresh editor (other product / reopened) never reuses the previous product's external CPA link;
   // the section below loads the real value right after this reset.
@@ -154,7 +156,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [description, setDescription] = useState('');
   const [vendorOptions, setVendorOptions] = useState<VendorOption[]>([]);
   const [vendorId, setVendorId] = useState<string>('');
-  const [stockQuantity, setStockQuantity] = useState('50');
+  // Optional manual stock: '' = unknown (not shown on the admin card)
+  const [stockQuantity, setStockQuantity] = useState('');
   const [salesCount, setSalesCount] = useState('0');
   const [leadBonus, setLeadBonus] = useState('0');
   const [preorderCount, setPreorderCount] = useState('0');
@@ -280,7 +283,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setIsSlugManuallyEdited(true);
       setDescription(product.description || '');
       setVendorId(product.vendorId ? String(product.vendorId) : '');
-      setStockQuantity(String(product.stockQuantity ?? 50));
+      setStockQuantity(product.stockManual === null || product.stockManual === undefined ? '' : String(product.stockManual));
       setSalesCount(String(product.salesCount ?? 0));
       setLeadBonus(String(product.leadBonus ?? 0));
       setPreorderCount(String(product.preorderCount ?? 0));
@@ -359,7 +362,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       setIsSlugManuallyEdited(false);
       setDescription('');
       setVendorId('');
-      setStockQuantity('50');
+      setStockQuantity('');
       setSalesCount('0');
       setLeadBonus('0');
       setPreorderCount('0');
@@ -1036,7 +1039,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         ...(isAdminAuthenticated
           ? {
               vendorId: vendorId ? Number(vendorId) : null,
-              stockQuantity: Math.max(0, Math.round(Number(stockQuantity) || 0)),
+              // '' → null: no stock shown on the card (the stored stock_quantity stays as it was)
+              stockManual: stockQuantity.trim() === '' ? null : Math.max(0, Math.round(Number(stockQuantity) || 0)),
               salesCount: Math.max(0, Math.round(Number(salesCount) || 0)),
               leadBonus: Math.max(0, Math.round(Number(leadBonus) || 0)),
               preorderCount: Math.max(0, Math.round(Number(preorderCount) || 0)),
@@ -1377,15 +1381,19 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
 
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                          {t.productEditor.stockQuantityLabel}
+                          {statsTx.stockOptionalLabel}
                         </label>
                         <input
                           type="number"
                           min="0"
                           value={stockQuantity}
+                          placeholder="—"
+                          title={statsTx.stockOptionalHint}
+                          data-testid="product-stock-manual"
                           onChange={e => setStockQuantity(e.target.value)}
                           className="w-full bg-white dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-amber-500"
                         />
+                        <p className="mt-1 text-[10.5px] text-slate-500 dark:text-zinc-400 leading-snug">{statsTx.stockOptionalHint}</p>
                       </div>
 
                       <div>

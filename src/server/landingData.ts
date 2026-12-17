@@ -34,6 +34,7 @@ const INTERNAL_PRODUCT_COLUMNS = [
   'preorderCount',
   'isContest',
   'deactivatedAt',
+  'stockManual',
 ] as const;
 
 const allProductColumns = getTableColumns(products);

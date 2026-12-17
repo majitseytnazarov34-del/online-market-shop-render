@@ -39,6 +39,7 @@ import { filterAndSortCatalogItems } from '../../../lib/productCatalog.ts';
 import { ProductEditorModal } from './ProductEditorModal.tsx';
 import { ExternalCpaPricingEditor } from './cpa/ExternalCpaPricingEditor.tsx';
 import { getCpaNetworksTexts } from '../../../i18n/cpaNetworksTexts.ts';
+import { getProductCardStatsTexts } from '../../../i18n/productCardStatsTexts.ts';
 import type { ExternalCpaProduct } from '../../../types/index.ts';
 import { ResetDataModal } from './ResetDataModal.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
@@ -118,6 +119,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 }) => {
   const { t, dateLocale, language } = useLanguage();
   const cpaTx = getCpaNetworksTexts(language);
+  const statsTx = getProductCardStatsTexts(language);
   const [externalCpaMap, setExternalCpaMap] = useState<Map<number, ExternalCpaProduct>>(new Map());
   const isCatalogList = productType === 'catalog';
   // Public page of a product in this list: catalog page or CPA target landing
@@ -315,6 +317,44 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     { key: 'gallery', label: t.products.viewGallery, icon: Images },
   ];
 
+  // Real "Zaxira / Sotuv" only (server cardStats); no placeholder 50 / 0 numbers
+  const renderCardStats = (p: Product) => {
+    const cs = p.cardStats;
+    if (!cs) return null;
+    const parts: React.ReactNode[] = [];
+    if (cs.stock !== null) {
+      parts.push(
+        <span key="stock" title={statsTx.stockHint} data-testid={`card-stock-${p.id}`}>
+          {t.products.stockShort} <b className="text-slate-700 dark:text-zinc-200">{cs.stock}</b>
+        </span>
+      );
+    }
+    if (cs.sales !== null) {
+      parts.push(
+        <span key="sales" title={cs.salesSource === 'cpa' ? statsTx.salesCpaHint : statsTx.salesSiteHint} data-testid={`card-sales-${p.id}`}>
+          {t.products.salesShort} <b className="text-emerald-600 dark:text-emerald-400">{cs.sales}</b>
+        </span>
+      );
+    } else if (cs.externalCpa) {
+      parts.push(
+        <span key="sales" title={cs.missingStreamId ? statsTx.noStreamIdHint : statsTx.noCpaDataHint} data-testid={`card-sales-${p.id}`}>
+          {t.products.salesShort} <span className="italic">{statsTx.noData}</span>
+        </span>
+      );
+    }
+    if (parts.length === 0) return null;
+    return (
+      <span className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums" data-testid={`card-stats-${p.id}`}>
+        {parts.map((node, i) => (
+          <React.Fragment key={i}>
+            {i > 0 && <span className="mx-1" aria-hidden="true">·</span>}
+            {node}
+          </React.Fragment>
+        ))}
+      </span>
+    );
+  };
+
   const renderCatalogMetaBadges = (p: Product) => (
     <div className="flex flex-wrap items-center gap-1 mt-1">
       {externalCpaMap.has(p.id) && (
@@ -343,11 +383,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           <span>{t.products.badgeSandbox}</span>
         </span>
       )}
-      <span className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums">
-        {t.products.stockShort} <b className="text-slate-700 dark:text-zinc-200">{p.stockQuantity ?? 0}</b>
-        <span className="mx-1" aria-hidden="true">·</span>
-        {t.products.salesShort} <b className="text-emerald-600 dark:text-emerald-400">{p.salesCount ?? 0}</b>
-      </span>
+      {renderCardStats(p)}
     </div>
   );
 

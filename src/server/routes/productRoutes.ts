@@ -4,7 +4,8 @@ import fs from 'fs/promises';
 import path from 'path';
 import express, { Router } from 'express';
 import { db } from '../../db/index.ts';
-import { products, productCreatives, sessions, vendors, leads } from '../../db/schema.ts';
+import { products, productCreatives, sessions, vendors, leads, externalCpaProducts, ownerStreams } from '../../db/schema.ts';
+import { computeProductCardStats, parseOptionalStock, type ProductCardLeadGroup, type ProductCardStats } from '../../lib/productCardStats.ts';
 import { eq, desc, and, gt, sql } from 'drizzle-orm';
 import { normalizeProductType } from '../../lib/productType.ts';
 import { normalizeTimerStyle, normalizeTimerMode, normalizeTimerAccent } from '../../lib/timerStyles.ts';
@@ -143,6 +144,61 @@ const CONFIRMED_OR_COMPLETED = new Set([
   'Yakunlandi',
 ]);
 
+/**
+ * Admin product cards: real "Zaxira / Sotuv" numbers only (src/lib/productCardStats.ts).
+ * Never fails the list — on any error the cards simply show no stats.
+ */
+async function attachAdminCardStats<T extends { id: number; stockManual?: number | null }>(rows: T[]): Promise<(T & { cardStats?: ProductCardStats })[]> {
+  if (rows.length === 0) return rows;
+  try {
+    const [leadGroups, bindings, streamRows] = await Promise.all([
+      db
+        .select({
+          productId: leads.productId,
+          status: leads.status,
+          cpaStatus: leads.cpaStatus,
+          count: sql<number>`count(*)::int`,
+          units: sql<number>`coalesce(sum(greatest(${leads.quantity}, 1)), 0)::int`,
+        })
+        .from(leads)
+        .groupBy(leads.productId, leads.status, leads.cpaStatus),
+      db
+        .select({
+          productId: externalCpaProducts.productId,
+          isActive: externalCpaProducts.isActive,
+          externalFlowId: externalCpaProducts.externalFlowId,
+        })
+        .from(externalCpaProducts),
+      db
+        .select({ productId: ownerStreams.productId, count: sql<number>`count(*)::int` })
+        .from(ownerStreams)
+        .where(sql`coalesce(trim(${ownerStreams.cpaStreamId}), '') <> ''`)
+        .groupBy(ownerStreams.productId),
+    ]);
+    const leadMap = new Map<number, ProductCardLeadGroup[]>();
+    for (const g of leadGroups) {
+      if (!g.productId) continue;
+      const list = leadMap.get(g.productId) || [];
+      list.push({ status: g.status, cpaStatus: g.cpaStatus, count: Number(g.count), units: Number(g.units) });
+      leadMap.set(g.productId, list);
+    }
+    const bindingMap = new Map(bindings.map(b => [b.productId, b]));
+    const streamMap = new Map(streamRows.map(r => [r.productId, Number(r.count)]));
+    return rows.map(p => ({
+      ...p,
+      cardStats: computeProductCardStats({
+        stockManual: p.stockManual ?? null,
+        binding: bindingMap.get(p.id) || null,
+        streamIdOverrides: streamMap.get(p.id) || 0,
+        leads: leadMap.get(p.id) || [],
+      }),
+    }));
+  } catch (error) {
+    console.error('[products] card stats failed:', error);
+    return rows;
+  }
+}
+
 async function enrichProductsList(rows: (typeof products.$inferSelect)[]) {
   if (rows.length === 0) return [];
   const [vendorRows, leadRows, creativeRows] = await Promise.all([
@@ -230,7 +286,7 @@ router.get('/', async (req: AuthRequest, res) => {
     }
 
     if (isAdmin) {
-      const enriched = await enrichProductsList(filtered);
+      const enriched = await attachAdminCardStats(await enrichProductsList(filtered));
       return res.json({ products: await withRegionFieldVisibility(enriched) });
     }
 
@@ -557,7 +613,12 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       return res.status(400).json({ error: vendorResolution.error });
     }
 
-    const stockQuantity = parseNonNegativeInt(body.stockQuantity, 50);
+    // Optional manual stock ('' / null = unknown, not shown on the admin card)
+    const stockManual = body.stockManual !== undefined ? parseOptionalStock(body.stockManual) : null;
+    if (stockManual === undefined) {
+      return res.status(400).json({ error: 'Zaxira (ombor qoldig‘i) manfiy bo‘lmasligi kerak.' });
+    }
+    const stockQuantity = stockManual ?? parseNonNegativeInt(body.stockQuantity, 50);
     if (stockQuantity === null) {
       return res.status(400).json({ error: 'Zaxira (ombor qoldig‘i) manfiy bo‘lmasligi kerak.' });
     }
@@ -640,6 +701,7 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       cpaCommissionValue,
       cpaTargetStatus,
       stockQuantity,
+      stockManual,
       salesCount,
       isTop,
       isSandbox,
@@ -783,8 +845,16 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
       nextVendorId = vendorResolution.vendorId;
     }
 
+    // Optional manual stock: not sent = unchanged; '' / null = cleared (card shows no stock)
+    const nextStockManual =
+      body.stockManual !== undefined ? parseOptionalStock(body.stockManual) : existingRows[0].stockManual;
+    if (nextStockManual === undefined) {
+      return res.status(400).json({ error: 'Zaxira (ombor qoldig‘i) manfiy bo‘lmasligi kerak.' });
+    }
     const nextStockQuantity =
-      body.stockQuantity !== undefined
+      body.stockManual !== undefined && nextStockManual !== null
+        ? nextStockManual
+        : body.stockQuantity !== undefined
         ? parseNonNegativeInt(body.stockQuantity, existingRows[0].stockQuantity)
         : existingRows[0].stockQuantity;
     if (nextStockQuantity === null) {
@@ -919,6 +989,7 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
       cpaCommissionValue: nextCpaValue,
       cpaTargetStatus: nextCpaTargetStatus,
       stockQuantity: nextStockQuantity,
+      stockManual: nextStockManual,
       salesCount: nextSalesCount,
       isTop: nextIsTop,
       isSandbox: nextIsSandbox,
