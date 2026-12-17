@@ -4142,7 +4142,9 @@ async function runTests() {
         item(1, 'Poyabzal'),
         item(2, 'Poyabzal'),
         item(3, 'Poyabzal', { discountPercent: 20 }),
+        item(7, 'Poyabzal', { discountPercent: 40, createdAt: '2025-12-01T00:00:00Z' }),
         item(4, 'poyabzal ', { inStock: false }),
+        item(8, 'Kiyim', { inStock: false, popularity: 999 }),
         item(5, 'Kiyim', { popularity: 50 }),
         item(6, 'Kiyim', { popularity: 5, discountPercent: 30 }),
         ...Array.from({ length: 10 }, (_, i) => item(20 + i, 'Uy')),
@@ -4151,10 +4153,12 @@ async function runTests() {
       const ids = recs.map(r => r.id);
       const noCat = pickCatalogRecommendations({ id: 5, category: '' }, items, 8);
       assert(
-        recs.length === 8 && !ids.includes(1) && ids[0] === 3 && ids[1] === 2 && ids[2] === 5 && ids[3] === 6 &&
-          ids.indexOf(4) === -1 &&
-          noCat.length === 8 && !noCat.some(r => r.id === 5) && noCat[0].id === 6,
-        'Test 105: catalog recommendations — current product excluded, same category in stock first (discount → newest), popular fill, limit 8'
+        recs.length === 8 && !ids.includes(1) && ids[0] === 3 && ids[1] === 7 && ids[2] === 2 && ids[3] === 5 && ids[4] === 6 &&
+          ids.indexOf(4) === -1 && ids.indexOf(8) === -1 &&
+          noCat.length === 8 && !noCat.some(r => r.id === 5 || r.id === 8 || r.id === 4) && noCat[0].id === 6 &&
+          pickCatalogRecommendations({ id: 9, category: 'Poyabzal' }, [item(9, 'Poyabzal')], 8).length === 0 &&
+          pickCatalogRecommendations({ id: 4, category: 'Poyabzal' }, items, 8).every(r => r.id !== 4),
+        'Test 105: catalog recommendations — current product excluded, same category in stock first (discount → newest), in-stock popular fill, no sold-out, limit 8'
       );
     }
 

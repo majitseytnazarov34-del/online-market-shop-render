@@ -156,8 +156,8 @@ const timeOf = (d: RecommendationCandidate['createdAt']) => {
 
 /**
  * "Sizga ham yoqishi mumkin": never the current product; first the same category and in stock
- * (discounted first, then newest), then — up to `limit` — popular / discounted products of other
- * categories (in stock first).
+ * (discounted first, then newest), then — up to `limit` — in-stock popular / discounted products of
+ * other categories. Sold-out products are never recommended.
  */
 export function pickCatalogRecommendations<T extends RecommendationCandidate>(
   current: { id: number; category?: string | null },
@@ -173,7 +173,6 @@ export function pickCatalogRecommendations<T extends RecommendationCandidate>(
         .sort(
           (a, b) =>
             Number(hasDiscount(b)) - Number(hasDiscount(a)) ||
-            (Number(b.discountPercent) || 0) - (Number(a.discountPercent) || 0) ||
             timeOf(b.createdAt) - timeOf(a.createdAt) ||
             b.id - a.id
         )
@@ -182,10 +181,10 @@ export function pickCatalogRecommendations<T extends RecommendationCandidate>(
   if (picked.length >= limit) return picked;
   const taken = new Set(picked.map(p => p.id));
   const fill = others
-    .filter(p => !taken.has(p.id) && !(cat && normCategory(p.category) === cat && isCatalogInStock(p)))
+    // only products that can be bought: sold-out items are never recommended
+    .filter(p => !taken.has(p.id) && isCatalogInStock(p))
     .sort(
       (a, b) =>
-        Number(isCatalogInStock(b)) - Number(isCatalogInStock(a)) ||
         (Number(b.popularity) || 0) - (Number(a.popularity) || 0) ||
         Number(hasDiscount(b)) - Number(hasDiscount(a)) ||
         (Number(b.discountPercent) || 0) - (Number(a.discountPercent) || 0) ||
