@@ -205,9 +205,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({ onNavigate
         {/* Top Performing Products */}
         <div className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl p-5 shadow-xs dark:shadow-lg flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">{t.dashboard.topProductsTitle}</h3>
-              <Package className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            <div className="flex items-center justify-between gap-2 mb-3 min-w-0" data-testid="top-products-header">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white min-w-0 leading-snug">{t.dashboard.topProductsTitle}</h3>
+              <Package className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
             </div>
 
             <div className="space-y-3 mt-4">

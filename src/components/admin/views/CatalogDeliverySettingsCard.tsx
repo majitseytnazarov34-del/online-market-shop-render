@@ -7,12 +7,20 @@ import { getOrganicTexts } from '../../../i18n/organicTexts.ts';
 
 interface DeliveryForm {
   catalogDeliveryFee: string;
+  catalogDeliveryTime: string;
+  supportPhone: string;
   supportTelegram: string;
   supportHours: string;
 }
 
 interface SettingsResponse {
-  settings: { catalogDeliveryFee?: number; supportTelegram?: string; supportHours?: string };
+  settings: {
+    catalogDeliveryFee?: number;
+    catalogDeliveryTime?: string;
+    supportTelegram?: string;
+    supportPhone?: string;
+    supportHours?: string;
+  };
 }
 
 /** Admin → Settings: catalog delivery fee and the "Har kuni yordam" support card (site_settings). */
@@ -20,7 +28,13 @@ export const CatalogDeliverySettingsCard: React.FC = () => {
   const { language } = useLanguage();
   const tx = getOrganicTexts(language);
   const { refreshBrand } = useBrand();
-  const [form, setForm] = useState<DeliveryForm>({ catalogDeliveryFee: '0', supportTelegram: '', supportHours: '' });
+  const [form, setForm] = useState<DeliveryForm>({
+    catalogDeliveryFee: '0',
+    catalogDeliveryTime: '',
+    supportTelegram: '',
+    supportPhone: '',
+    supportHours: '',
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -28,7 +42,9 @@ export const CatalogDeliverySettingsCard: React.FC = () => {
   const fill = (s: SettingsResponse['settings']) =>
     setForm({
       catalogDeliveryFee: String(s.catalogDeliveryFee ?? 0),
+      catalogDeliveryTime: s.catalogDeliveryTime || '',
       supportTelegram: s.supportTelegram || '',
+      supportPhone: s.supportPhone || '',
       supportHours: s.supportHours || '',
     });
 
@@ -52,7 +68,9 @@ export const CatalogDeliverySettingsCard: React.FC = () => {
         method: 'PUT',
         body: JSON.stringify({
           catalogDeliveryFee: Number(form.catalogDeliveryFee.replace(/\s+/g, '')) || 0,
+          catalogDeliveryTime: form.catalogDeliveryTime.trim(),
           supportTelegram: form.supportTelegram.trim(),
+          supportPhone: form.supportPhone.trim(),
           supportHours: form.supportHours.trim(),
         }),
       });
@@ -87,7 +105,7 @@ export const CatalogDeliverySettingsCard: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="catalog-delivery-fee" className={labelCls}>{tx.deliveryFeeLabel}</label>
           <input
@@ -104,6 +122,27 @@ export const CatalogDeliverySettingsCard: React.FC = () => {
           <p className={hintCls}>{tx.deliveryFeeHint}</p>
         </div>
         <div>
+          <label htmlFor="catalog-delivery-time" className={labelCls}>{tx.deliveryTimeLabel}</label>
+          <input
+            id="catalog-delivery-time"
+            maxLength={80}
+            disabled={loading}
+            value={form.catalogDeliveryTime}
+            onChange={e => setForm(f => ({ ...f, catalogDeliveryTime: e.target.value }))}
+            placeholder="Odatda 1–3 kun"
+            className={inputCls}
+          />
+          <p className={hintCls}>{tx.deliveryTimeHint}</p>
+        </div>
+      </div>
+
+      <div className="pt-3 border-t border-slate-200 dark:border-[#2e2f36]">
+        <h4 className="text-xs font-bold text-slate-900 dark:text-white">{tx.supportSectionTitle}</h4>
+        <p className={hintCls}>{tx.supportSectionHint}</p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div>
           <label htmlFor="catalog-support-telegram" className={labelCls}>{tx.supportTelegramLabel}</label>
           <input
             id="catalog-support-telegram"
@@ -114,6 +153,20 @@ export const CatalogDeliverySettingsCard: React.FC = () => {
             className={inputCls}
           />
           <p className={hintCls}>{tx.supportTelegramHint}</p>
+        </div>
+        <div>
+          <label htmlFor="catalog-support-phone" className={labelCls}>{tx.supportPhoneLabel}</label>
+          <input
+            id="catalog-support-phone"
+            type="tel"
+            maxLength={24}
+            disabled={loading}
+            value={form.supportPhone}
+            onChange={e => setForm(f => ({ ...f, supportPhone: e.target.value }))}
+            placeholder="+998 90 123 45 67"
+            className={inputCls}
+          />
+          <p className={hintCls}>{tx.supportPhoneHint}</p>
         </div>
         <div>
           <label htmlFor="catalog-support-hours" className={labelCls}>{tx.supportHoursLabel}</label>

@@ -2,6 +2,7 @@
  * Site brand (name, logo, SEO title) loaded from the admin-editable `site_settings` table.
  * Every public page reads the brand from here instead of hardcoded names.
  */
+import { DEFAULT_CATALOG_DELIVERY_TIME, normalizeSupportPhone } from '../lib/catalogDelivery.ts';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 export interface BrandSettings {
@@ -16,6 +17,10 @@ export interface BrandSettings {
   supportTelegram: string;
   /** Support working hours text */
   supportHours: string;
+  /** Catalog default delivery time text ("Odatda 1–3 kun") */
+  catalogDeliveryTime: string;
+  /** Call-operator phone ('' = hidden) */
+  supportPhone: string;
 }
 
 export const DEFAULT_BRAND: BrandSettings = {
@@ -27,6 +32,8 @@ export const DEFAULT_BRAND: BrandSettings = {
   catalogDeliveryFee: 0,
   supportTelegram: '',
   supportHours: '09:00 – 21:00',
+  catalogDeliveryTime: DEFAULT_CATALOG_DELIVERY_TIME,
+  supportPhone: '',
 };
 
 interface BrandContextValue extends BrandSettings {
@@ -60,6 +67,11 @@ async function fetchBrand(): Promise<BrandSettings> {
     supportTelegram:
       typeof s.supportTelegram === 'string' && /^https:\/\/(t\.me|telegram\.me)\//i.test(s.supportTelegram) ? s.supportTelegram : '',
     supportHours: typeof s.supportHours === 'string' ? s.supportHours : DEFAULT_BRAND.supportHours,
+    catalogDeliveryTime:
+      typeof s.catalogDeliveryTime === 'string' && s.catalogDeliveryTime.trim()
+        ? s.catalogDeliveryTime.trim()
+        : DEFAULT_CATALOG_DELIVERY_TIME,
+    supportPhone: typeof s.supportPhone === 'string' ? normalizeSupportPhone(s.supportPhone) || '' : '',
   };
 }
 

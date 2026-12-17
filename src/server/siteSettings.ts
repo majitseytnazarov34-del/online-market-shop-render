@@ -5,6 +5,11 @@
 import { db } from '../db/index.ts';
 import { siteSettings } from '../db/schema.ts';
 import { invalidateLandingCache } from './landingCache.ts';
+import {
+  DEFAULT_CATALOG_DELIVERY_TIME,
+  normalizeSupportPhone,
+  normalizeTelegramLink,
+} from '../lib/catalogDelivery.ts';
 
 export interface PublicSiteSettings {
   /** Show "Viloyat / Hudud" select on order forms (default: true) */
@@ -23,6 +28,10 @@ export interface PublicSiteSettings {
   supportTelegram: string;
   /** Catalog product page: support working hours text, e.g. "09:00 – 21:00" */
   supportHours: string;
+  /** Catalog product page: default delivery time text, e.g. "Odatda 1–3 kun" */
+  catalogDeliveryTime: string;
+  /** Catalog product page: call-center phone (shown as a tel: link; empty = hidden) */
+  supportPhone: string;
 }
 
 export const DEFAULT_BRAND_NAME = 'Online Market Shop';
@@ -36,6 +45,8 @@ const DEFAULTS: PublicSiteSettings = {
   catalogDeliveryFee: 0,
   supportTelegram: '',
   supportHours: '09:00 – 21:00',
+  catalogDeliveryTime: DEFAULT_CATALOG_DELIVERY_TIME,
+  supportPhone: '',
 };
 
 const KEYS = {
@@ -47,26 +58,16 @@ const KEYS = {
   catalogDeliveryFee: 'catalog_delivery_fee',
   supportTelegram: 'support_telegram',
   supportHours: 'support_hours',
+  catalogDeliveryTime: 'catalog_delivery_time',
+  supportPhone: 'support_phone',
 } as const;
 
-const LIMITS = { brandName: 60, logoUrl: 1000, siteTitle: 120, siteDescription: 300, supportHours: 60 } as const;
+const LIMITS = { brandName: 60, logoUrl: 1000, siteTitle: 120, siteDescription: 300, supportHours: 60, catalogDeliveryTime: 80 } as const;
 export const MAX_DELIVERY_FEE = 1_000_000;
 
 /** Accepts "@username", "username", "t.me/username" or a https://t.me/... link. Empty clears it. */
 export function normalizeSupportTelegram(raw: unknown): string | null {
-  if (typeof raw !== 'string') return raw === undefined || raw === null ? '' : null;
-  const value = raw.trim();
-  if (!value) return '';
-  const handle = value.replace(/^@/, '');
-  if (/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(handle)) return `https://t.me/${handle}`;
-  const withScheme = /^t\.me\//i.test(value) ? `https://${value}` : value;
-  try {
-    const parsed = new URL(withScheme);
-    if (parsed.protocol !== 'https:' || !/^(t\.me|telegram\.me)$/i.test(parsed.hostname)) return null;
-    return parsed.toString().slice(0, 300);
-  } catch {
-    return null;
-  }
+  return normalizeTelegramLink(raw);
 }
 
 function parseDeliveryFee(raw: unknown): number | null {
@@ -112,6 +113,10 @@ export async function getSiteSettings(): Promise<PublicSiteSettings> {
       catalogDeliveryFee: parseDeliveryFee(map.get(KEYS.catalogDeliveryFee) ?? '') ?? DEFAULTS.catalogDeliveryFee,
       supportTelegram: (map.get(KEYS.supportTelegram) || '').trim(),
       supportHours: map.has(KEYS.supportHours) ? (map.get(KEYS.supportHours) || '').trim() : DEFAULTS.supportHours,
+      catalogDeliveryTime: map.has(KEYS.catalogDeliveryTime)
+        ? (map.get(KEYS.catalogDeliveryTime) || '').trim()
+        : DEFAULTS.catalogDeliveryTime,
+      supportPhone: (map.get(KEYS.supportPhone) || '').trim(),
     };
     cache = { value, at: Date.now() };
     return value;
@@ -172,6 +177,14 @@ export async function updateSiteSettings(
   }
   if (patch.supportHours !== undefined) {
     writes.push([KEYS.supportHours, cleanText(patch.supportHours, LIMITS.supportHours)]);
+  }
+  if (patch.catalogDeliveryTime !== undefined) {
+    writes.push([KEYS.catalogDeliveryTime, cleanText(patch.catalogDeliveryTime, LIMITS.catalogDeliveryTime)]);
+  }
+  if (patch.supportPhone !== undefined) {
+    const phone = normalizeSupportPhone(patch.supportPhone);
+    if (phone === null) return { error: 'Telefon raqami noto‘g‘ri. Masalan: +998 90 123 45 67' };
+    writes.push([KEYS.supportPhone, phone]);
   }
 
   if (writes.length === 0) return { error: 'Saqlash uchun hech qanday qiymat yuborilmadi.' };

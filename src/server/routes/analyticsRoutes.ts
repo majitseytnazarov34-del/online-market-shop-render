@@ -5,6 +5,7 @@ import { desc } from 'drizzle-orm';
 import { requireAuth, requirePermission, AuthRequest } from '../auth.ts';
 
 import { loadOrganicStats, resolveOrganicRange } from '../organicStats.ts';
+import { isStatisticsLead } from '../../lib/leadBuckets.ts';
 
 const router = Router();
 
@@ -23,7 +24,8 @@ router.get('/organic', requireAuth, requirePermission('leads.view'), async (req:
 // GET /api/analytics/overview
 router.get('/overview', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const allLeads = await db.select().from(leads);
+    // Archived and test orders are excluded from every dashboard number (they stay in the database)
+    const allLeads = (await db.select().from(leads)).filter(isStatisticsLead);
     const allCampaigns = await db.select().from(adCampaigns);
     const allProducts = await db.select().from(products);
 

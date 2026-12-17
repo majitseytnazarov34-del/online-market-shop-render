@@ -147,6 +147,19 @@ export const products = pgTable('products', {
   stockQuantity: integer('stock_quantity').notNull().default(50),
   // Optional real stock entered by hand; null = unknown (admin card shows no stock)
   stockManual: integer('stock_manual'),
+  // ---- Catalog products (/shop/product/:slug); all optional, empty = site-wide setting
+  /** Catalog category (free text, used for "Sizga ham yoqishi mumkin") */
+  category: text('category').notNull().default(''),
+  /** "Sotuvda bor" (true) / "Mahsulot tugagan" (false): sold-out blocks ordering */
+  inStock: boolean('in_stock').notNull().default(true),
+  /** Delivery fee for this product (so'm, 0 = "Bepul"); null = Admin → Sozlamalar default */
+  deliveryFeeOverride: integer('delivery_fee_override'),
+  /** Delivery time text, e.g. "Odatda 1–3 kun"; null = default */
+  deliveryTime: text('delivery_time'),
+  /** Customer support contacts for this product; null = default */
+  supportTelegram: text('support_telegram'),
+  supportPhone: text('support_phone'),
+  supportHours: text('support_hours'),
   salesCount: integer('sales_count').notNull().default(0),
   isTop: boolean('is_top').notNull().default(false),
   isSandbox: boolean('is_sandbox').notNull().default(false),
@@ -214,6 +227,10 @@ export const leads = pgTable('leads', {
   selectedVariant: text('selected_variant'), // catalog: chosen variant label
   leadSource: text('lead_source').notNull().default(''), // 'organic_catalog' | '' (promo / ads / streams)
   deliveryFee: integer('delivery_fee').notNull().default(0), // catalog delivery fee shown to the buyer
+  /** Archived order: hidden from the default list and from dashboard statistics (kept in the database) */
+  archivedAt: timestamp('archived_at'),
+  /** Test order ("O'chirish (Test)"): hidden from the default list and from dashboard statistics */
+  isTest: boolean('is_test').notNull().default(false),
   phoneVerified: boolean('phone_verified').notNull().default(false),
   status: text('status').notNull().default('Yangi'), // Yangi, Bog‘lanildi, Tasdiqlandi, Yetkazishga berildi, Yakunlandi, Bekor qilindi
   utmSource: text('utm_source'),

@@ -297,6 +297,8 @@ router.put('/site-settings', requireAuth, requirePermission('settings.edit'), as
       'catalogDeliveryFee',
       'supportTelegram',
       'supportHours',
+      'catalogDeliveryTime',
+      'supportPhone',
     ] as const;
     const patch: Record<string, unknown> = {};
     for (const key of allowed) {

@@ -23,6 +23,9 @@ import {
   GripVertical,
   Handshake,
   Store,
+  Archive,
+  ArchiveRestore,
+  FlaskConical,
 } from 'lucide-react';
 import { Lead, LeadNote, LeadStatus } from '../../../types/index.ts';
 import { apiRequest } from '../../../lib/api.ts';
@@ -30,6 +33,8 @@ import { ResetDataModal } from './ResetDataModal.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import { analyzeLeadQuality } from '../../../lib/leadValidation.ts';
 import { displayPromoLabel } from '../../../lib/siteLinks.ts';
+import { getLeadBucketTexts } from '../../../i18n/leadBucketTexts.ts';
+import type { LeadBucket } from '../../../lib/leadBuckets.ts';
 
 const LEADS_RESET_SCOPES = ['leads', 'tracking'];
 export const LEADS_VIEW_MODE_STORAGE_KEY = 'oms_admin_leads_view_mode';
@@ -100,7 +105,8 @@ interface LeadsViewProps {
 }
 
 export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
-  const { t, dateLocale } = useLanguage();
+  const { t, dateLocale, language } = useLanguage();
+  const bucketTx = getLeadBucketTexts(language);
   const statusList: { key: LeadStatus; label: string; color: string; headerAccent: string }[] = [
     {
       key: 'Yangi',
@@ -156,6 +162,10 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
     affiliate: 0,
   });
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  // Active / archived / test orders (archived & test are excluded from dashboard statistics)
+  const [bucket, setBucket] = useState<LeadBucket>('active');
+  const [bucketCounts, setBucketCounts] = useState<Record<LeadBucket, number>>({ active: 0, archived: 0, test: 0 });
+  const [bucketActionLeadId, setBucketActionLeadId] = useState<number | null>(null);
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [qualityFilter, setQualityFilter] = useState<QualityFilter>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -190,7 +200,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
 
   useEffect(() => {
     loadLeads();
-  }, [selectedStatus, sourceFilter]);
+  }, [selectedStatus, sourceFilter, bucket]);
 
   const loadLeads = async () => {
     setIsLoading(true);
@@ -198,12 +208,15 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
       const params = new URLSearchParams({ limit: '500' });
       if (selectedStatus !== 'all') params.set('status', selectedStatus);
       if (sourceFilter !== 'all') params.set('source', sourceFilter);
+      if (bucket !== 'active') params.set('bucket', bucket);
       const data = await apiRequest<{
         leads: Lead[];
         statusCounts: Record<string, number>;
         sourceCounts?: { all: number; direct: number; affiliate: number };
+        bucketCounts?: Record<LeadBucket, number>;
       }>(`/api/leads?${params.toString()}`);
       setLeads(data.leads || []);
+      if (data.bucketCounts) setBucketCounts(data.bucketCounts);
       setStatusCounts(data.statusCounts || {});
       if (data.sourceCounts) {
         setSourceCounts(data.sourceCounts);
@@ -322,6 +335,41 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
       setNewNoteText('');
     } catch (err: any) {
       showBanner('error', err.message || t.leads.errNote);
+    }
+  };
+
+  // Archive / restore, mark as test / restore: the order moves between the Faol / Arxiv / Test tabs
+  const changeLeadBucket = async (lead: Lead, action: 'archive' | 'unarchive' | 'test' | 'untest') => {
+    if (bucketActionLeadId) return;
+    setBucketActionLeadId(lead.id);
+    try {
+      if (action === 'archive' || action === 'unarchive') {
+        await apiRequest(`/api/leads/${lead.id}/archive`, {
+          method: 'PATCH',
+          body: JSON.stringify({ archived: action === 'archive' }),
+        });
+      } else {
+        await apiRequest(`/api/leads/${lead.id}/test`, {
+          method: 'PATCH',
+          body: JSON.stringify({ isTest: action === 'test' }),
+        });
+      }
+      setSelectedLead(null);
+      showBanner(
+        'success',
+        action === 'archive'
+          ? bucketTx.archived
+          : action === 'unarchive'
+          ? bucketTx.unarchived
+          : action === 'test'
+          ? bucketTx.markedTest
+          : bucketTx.unmarkedTest
+      );
+      loadLeads();
+    } catch (err: any) {
+      showBanner('error', err?.message || bucketTx.actionError);
+    } finally {
+      setBucketActionLeadId(null);
     }
   };
 
@@ -588,6 +636,39 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
           <span>{statusBanner.text}</span>
         </div>
       )}
+
+      {/* Active / archived / test orders */}
+      <div className="flex flex-wrap items-center gap-2" data-testid="lead-buckets">
+        {(['active', 'archived', 'test'] as const).map(b => {
+          const label = b === 'active' ? bucketTx.bucketActive : b === 'archived' ? bucketTx.bucketArchived : bucketTx.bucketTest;
+          const Icon = b === 'active' ? ShoppingBag : b === 'archived' ? Archive : FlaskConical;
+          const active = bucket === b;
+          return (
+            <button
+              key={b}
+              type="button"
+              data-testid={`lead-bucket-${b}`}
+              aria-pressed={active}
+              onClick={() => {
+                setBucket(b);
+                setSelectedStatus('all');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer ${
+                active
+                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-black dark:border-white'
+                  : 'bg-white dark:bg-[#1c1c20] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-[#2e2f36] hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{label}</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-black/10 dark:bg-white/10">
+                {bucketCounts[b] || 0}
+              </span>
+            </button>
+          );
+        })}
+        {bucket !== 'active' && <p className="text-[11px] text-slate-500 dark:text-zinc-400">{bucketTx.bucketHint}</p>}
+      </div>
 
       {/* Status Filter Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
@@ -1884,15 +1965,37 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
             </div>
 
             {/* Bottom Actions */}
-            <div className="pt-4 border-t border-slate-200 dark:border-[#2e2f36] flex items-center justify-between mt-4">
-              <button
-                type="button"
-                onClick={() => setLeadToDeleteId(selectedLead.id)}
-                className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{t.leads.deleteOrderBtn}</span>
-              </button>
+            <div className="pt-4 border-t border-slate-200 dark:border-[#2e2f36] flex flex-wrap items-center justify-between gap-3 mt-4">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <button
+                  type="button"
+                  data-testid="lead-archive-btn"
+                  disabled={bucketActionLeadId === selectedLead.id}
+                  onClick={() => changeLeadBucket(selectedLead, selectedLead.archivedAt ? 'unarchive' : 'archive')}
+                  className="text-slate-700 dark:text-zinc-300 hover:text-amber-600 dark:hover:text-amber-400 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {selectedLead.archivedAt ? <ArchiveRestore className="w-3.5 h-3.5 shrink-0" /> : <Archive className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{selectedLead.archivedAt ? bucketTx.unarchive : bucketTx.archive}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="lead-test-btn"
+                  disabled={bucketActionLeadId === selectedLead.id}
+                  onClick={() => changeLeadBucket(selectedLead, selectedLead.isTest ? 'untest' : 'test')}
+                  className="text-orange-600 dark:text-orange-400 hover:text-orange-700 dark:hover:text-orange-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+                  <span>{selectedLead.isTest ? bucketTx.unmarkTest : bucketTx.markTest}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeadToDeleteId(selectedLead.id)}
+                  className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{t.leads.deleteOrderBtn}</span>
+                </button>
+              </div>
 
               <button
                 type="button"

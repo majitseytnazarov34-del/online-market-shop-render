@@ -79,6 +79,7 @@ import {
   resolveProductTrustBadges,
 } from '../../lib/productCatalog.ts';
 import { useBrand, useDocumentTitle } from '../../brand/BrandContext.tsx';
+import { isCatalogInStock, resolveCatalogDelivery, resolveCatalogSupport } from '../../lib/catalogDelivery.ts';
 import { BrandLogo } from '../catalog/BrandLogo.tsx';
 import { CATALOG_TEXT } from '../catalog/catalogText.ts';
 import { handleSpaLinkClick } from '../../lib/siteLinks.ts';
@@ -152,7 +153,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const kaaTranslations = kaaActive ? kaaLanding : undefined;
   const dateLocale = previewMode ? contextDateLocale : 'uz-UZ';
   const isCatalog = variant === 'catalog' && !previewMode;
-  const { brandName, catalogDeliveryFee, supportTelegram, supportHours } = useBrand();
+  const brand = useBrand();
+  const { brandName } = brand;
   useDocumentTitle(product.title || null, !previewMode);
 
   // Karakalpak landing: mark the document language for browsers / screen readers
@@ -414,7 +416,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const unitPrice = isCatalog ? catalogPrice.price : Number(product.discountPrice || 0);
   const unitOriginalPrice = isCatalog ? catalogPrice.oldPrice : Number(product.originalPrice || 0);
   const totalAmount = unitPrice * effectiveQuantity;
-  const deliveryFee = isCatalog ? catalogDeliveryFee : 0;
+  // Catalog delivery: the product's own fee / time override, else Admin → Sozlamalar (server uses the same rule)
+  const catalogDelivery = resolveCatalogDelivery(product, brand);
+  const catalogSupport = React.useMemo(
+    () => resolveCatalogSupport(product, brand),
+    [product.supportTelegram, product.supportPhone, product.supportHours, brand.supportTelegram, brand.supportPhone, brand.supportHours]
+  );
+  const catalogOutOfStock = isCatalog && !isCatalogInStock(product);
+  const deliveryFee = isCatalog ? catalogDelivery.fee : 0;
 
   // Sync product-scoped state when switching products (preserve selected gallery slide in live editor preview)
   useEffect(() => {
@@ -699,6 +708,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     if (isCatalog && selectedSize && isSizeUnavailable(selectedSize, unavailableSizes)) {
       setSizeError(true);
       setErrorMessage(CATALOG_TEXT.sizeSoldOut);
+      return;
+    }
+
+    if (catalogOutOfStock) {
+      setErrorMessage(CATALOG_TEXT.allSoldOut);
       return;
     }
 
@@ -1619,9 +1633,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 honeypot={honeypot}
                 onHoneypotChange={setHoneypot}
                 deliveryFee={deliveryFee}
+                deliveryTime={catalogDelivery.time}
                 errorMessage={errorMessage}
                 isSubmitting={isSubmitting}
                 soldOut={allVariantsSoldOut}
+                outOfStock={catalogOutOfStock}
+                onMoreInfo={() =>
+                  document.getElementById('catalog-description')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
                 onSubmit={handleSubmitOrder}
                 formRef={attachCatalogForm}
               />
@@ -1633,8 +1652,15 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
               title={(product.title || '').trim()}
               description={product.description || ''}
               excludeSlug={product.slug}
-              supportTelegram={supportTelegram}
-              supportHours={supportHours}
+              productId={product.id}
+              category={product.category ?? null}
+              support={catalogSupport}
+              deliveryFeeText={
+                catalogDelivery.fee > 0
+                  ? `${Math.round(catalogDelivery.fee).toLocaleString('en-US').replace(/,/g, ' ')} ${displayCurrency === "so'm" ? 'so‘m' : displayCurrency}`
+                  : CATALOG_TEXT.deliveryFree
+              }
+              deliveryTime={catalogDelivery.time}
             />
           </Suspense>
         </main>

@@ -5,6 +5,12 @@ import path from 'path';
 import express, { Router } from 'express';
 import { db } from '../../db/index.ts';
 import { products, productCreatives, sessions, vendors, leads, externalCpaProducts, ownerStreams } from '../../db/schema.ts';
+import {
+  cleanOptionalText,
+  normalizeSupportPhone,
+  normalizeTelegramLink,
+  parseOptionalDeliveryFee,
+} from '../../lib/catalogDelivery.ts';
 import { computeProductCardStats, parseOptionalStock, type ProductCardLeadGroup, type ProductCardStats } from '../../lib/productCardStats.ts';
 import { eq, desc, and, gt, sql } from 'drizzle-orm';
 import { normalizeProductType } from '../../lib/productType.ts';
@@ -138,6 +144,52 @@ function parseNonNegativeInt(raw: unknown, fallback: number): number | null {
   return Math.round(num);
 }
 
+type CatalogFields = {
+  category: string;
+  inStock: boolean;
+  deliveryFeeOverride: number | null;
+  deliveryTime: string | null;
+  supportTelegram: string | null;
+  supportPhone: string | null;
+  supportHours: string | null;
+};
+
+/**
+ * Catalog product fields (category, availability, delivery / support overrides). A field that is not
+ * sent keeps its stored value (older admin clients and the CPA editor never send them).
+ */
+function parseCatalogFields(body: any, existing: Partial<CatalogFields> | null): { value?: CatalogFields; error?: string } {
+  const v: CatalogFields = {
+    category: existing?.category ?? '',
+    inStock: existing?.inStock ?? true,
+    deliveryFeeOverride: existing?.deliveryFeeOverride ?? null,
+    deliveryTime: existing?.deliveryTime ?? null,
+    supportTelegram: existing?.supportTelegram ?? null,
+    supportPhone: existing?.supportPhone ?? null,
+    supportHours: existing?.supportHours ?? null,
+  };
+  if (body?.category !== undefined) v.category = cleanOptionalText(body.category, 60) ?? '';
+  if (body?.inStock !== undefined) v.inStock = body.inStock !== false && body.inStock !== 'false';
+  if (body?.deliveryFeeOverride !== undefined) {
+    const fee = parseOptionalDeliveryFee(body.deliveryFeeOverride);
+    if (fee === undefined) return { error: 'Yetkazib berish narxi 0 dan 1 000 000 so‘mgacha bo‘lishi kerak.' };
+    v.deliveryFeeOverride = fee;
+  }
+  if (body?.deliveryTime !== undefined) v.deliveryTime = cleanOptionalText(body.deliveryTime);
+  if (body?.supportTelegram !== undefined) {
+    const tg = normalizeTelegramLink(body.supportTelegram);
+    if (tg === null) return { error: 'Telegram: @username yoki https://t.me/... ko‘rinishida kiriting.' };
+    v.supportTelegram = tg || null;
+  }
+  if (body?.supportPhone !== undefined) {
+    const phone = normalizeSupportPhone(body.supportPhone);
+    if (phone === null) return { error: 'Aloqa telefoni noto‘g‘ri. Masalan: +998 90 123 45 67' };
+    v.supportPhone = phone || null;
+  }
+  if (body?.supportHours !== undefined) v.supportHours = cleanOptionalText(body.supportHours, 60);
+  return { value: v };
+}
+
 const CONFIRMED_OR_COMPLETED = new Set([
   'Tasdiqlandi',
   'Yetkazishga berildi',
@@ -161,6 +213,7 @@ async function attachAdminCardStats<T extends { id: number; stockManual?: number
           units: sql<number>`coalesce(sum(greatest(${leads.quantity}, 1)), 0)::int`,
         })
         .from(leads)
+        .where(sql`${leads.isTest} = false`)
         .groupBy(leads.productId, leads.status, leads.cpaStatus),
       db
         .select({
@@ -315,6 +368,8 @@ router.get('/catalog', async (_req, res) => {
         salesCount: products.salesCount,
         isTop: products.isTop,
         createdAt: products.createdAt,
+        category: products.category,
+        inStock: products.inStock,
       })
       .from(products)
       .where(and(eq(products.isPublished, true), eq(products.productType, 'catalog')))
@@ -324,6 +379,7 @@ router.get('/catalog', async (_req, res) => {
     const leadCounts = await db
       .select({ productId: leads.productId, total: sql<number>`count(*)::int` })
       .from(leads)
+      .where(sql`${leads.isTest} = false`)
       .groupBy(leads.productId);
     const countMap = new Map(leadCounts.map((r) => [r.productId, Number(r.total) || 0]));
 
@@ -337,10 +393,12 @@ router.get('/catalog', async (_req, res) => {
       discountPercent:
         r.originalPrice > r.discountPrice ? calculateDiscountPercent(r.originalPrice, r.discountPrice) : 0,
       currency: r.currency,
+      category: r.category || '',
+      inStock: r.inStock !== false,
+      popularity: (r.isTop ? 1_000_000 : 0) + (countMap.get(r.id) || 0) + (r.salesCount || 0),
+      createdAt: r.createdAt,
     }));
-    const popularity = new Map(
-      rows.map((r) => [r.id, (r.isTop ? 1_000_000 : 0) + (countMap.get(r.id) || 0) + (r.salesCount || 0)])
-    );
+    const popularity = new Map(cards.map((c) => [c.id, c.popularity]));
 
     const newest = cards.slice(0, 12);
     const popular = [...cards]
@@ -622,6 +680,8 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
     if (stockQuantity === null) {
       return res.status(400).json({ error: 'Zaxira (ombor qoldig‘i) manfiy bo‘lmasligi kerak.' });
     }
+    const catalogFields = parseCatalogFields(body, null);
+    if (catalogFields.error) return res.status(400).json({ error: catalogFields.error });
 
     const salesCount = parseNonNegativeInt(body.salesCount, 0);
     if (salesCount === null) {
@@ -702,6 +762,7 @@ router.post('/', requireAuth, requirePermission('products.create'), async (req: 
       cpaTargetStatus,
       stockQuantity,
       stockManual,
+      ...catalogFields.value!,
       salesCount,
       isTop,
       isSandbox,
@@ -846,6 +907,8 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
     }
 
     // Optional manual stock: not sent = unchanged; '' / null = cleared (card shows no stock)
+    const nextCatalogFields = parseCatalogFields(body, existingRows[0]);
+    if (nextCatalogFields.error) return res.status(400).json({ error: nextCatalogFields.error });
     const nextStockManual =
       body.stockManual !== undefined ? parseOptionalStock(body.stockManual) : existingRows[0].stockManual;
     if (nextStockManual === undefined) {
@@ -990,6 +1053,7 @@ router.put('/:id', requireAuth, requirePermission('products.edit'), async (req: 
       cpaTargetStatus: nextCpaTargetStatus,
       stockQuantity: nextStockQuantity,
       stockManual: nextStockManual,
+      ...nextCatalogFields.value!,
       salesCount: nextSalesCount,
       isTop: nextIsTop,
       isSandbox: nextIsSandbox,

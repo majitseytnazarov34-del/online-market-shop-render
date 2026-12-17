@@ -208,6 +208,18 @@ import { loadPublicLandingBySlug, loadPublicLandingByStream, publicProductColumn
 import { normalizeLandingTheme, normalizeStreamLandingTheme, resolveLandingTheme } from '../../lib/landingTheme.ts';
 import { applyStreamOverrides } from '../../lib/streamOverrides.ts';
 import { computeProductCardStats, parseOptionalStock } from '../../lib/productCardStats.ts';
+import {
+  isCatalogInStock,
+  normalizeSupportPhone,
+  normalizeTelegramLink,
+  parseOptionalDeliveryFee,
+  phoneHref,
+  pickCatalogRecommendations,
+  resolveCatalogDelivery,
+  resolveCatalogSupport,
+} from '../../lib/catalogDelivery.ts';
+import { isStatisticsLead, leadBucketOf, normalizeLeadBucket } from '../../lib/leadBuckets.ts';
+import { partnerVisibleStock } from '../../lib/productCatalog.ts';
 import { normalizeCoverImage, normalizeStreamIdOverride, resolveDeliveryChannel } from '../../lib/deliveryChannel.ts';
 import { parseStorefrontPath as parseStorefrontPathForLp } from '../../lib/siteLinks.ts';
 import {
@@ -983,6 +995,7 @@ async function runTests() {
         currency: "so'm",
         vendorId: 7,
         stockQuantity: 85,
+        stockManual: 85,
         salesCount: 30,
         isTop: true,
         isSandbox: false,
@@ -4084,6 +4097,72 @@ async function runTests() {
           parseOptionalStock('') === null && parseOptionalStock(null) === null && parseOptionalStock('7') === 7 &&
           parseOptionalStock(-1) === undefined && parseOptionalStock('abc') === undefined,
         'Test 103: product card stats — stock only when entered, CPA sales only with stream_id + real network data, no placeholder 50 / 0'
+      );
+    }
+
+    // 104. Catalog delivery fee / time and support contacts: product override → Settings → default
+    {
+      const defaults = { catalogDeliveryFee: 30000, catalogDeliveryTime: 'Odatda 2–4 kun', supportTelegram: '@shop_help', supportPhone: '', supportHours: '' };
+      const inherit = resolveCatalogDelivery({ deliveryFeeOverride: null, deliveryTime: null }, defaults);
+      const freeOwn = resolveCatalogDelivery({ deliveryFeeOverride: 0, deliveryTime: 'Ertaga' }, defaults);
+      const emptyDefaults = resolveCatalogDelivery(null, { catalogDeliveryFee: 0, catalogDeliveryTime: '' });
+      const support = resolveCatalogSupport({ supportPhone: '+998 90 123 45 67' }, defaults);
+      const none = resolveCatalogSupport({}, { supportTelegram: '', supportPhone: '', supportHours: '' });
+      assert(
+        inherit.fee === 30000 && inherit.time === 'Odatda 2–4 kun' &&
+          freeOwn.fee === 0 && freeOwn.time === 'Ertaga' &&
+          emptyDefaults.fee === 0 && emptyDefaults.time === 'Odatda 1–3 kun' &&
+          parseOptionalDeliveryFee('') === null && parseOptionalDeliveryFee('0') === 0 && parseOptionalDeliveryFee('25 000') === 25000 &&
+          parseOptionalDeliveryFee(-5) === undefined && parseOptionalDeliveryFee('abc') === undefined &&
+          normalizeTelegramLink('@shop_help') === 'https://t.me/shop_help' && normalizeTelegramLink('https://evil.com/x') === null &&
+          normalizeTelegramLink('') === '' &&
+          normalizeSupportPhone('+998 (90) 123-45-67') === '+998 (90) 123-45-67' && normalizeSupportPhone('12ab') === null &&
+          phoneHref('+998 90 123 45 67') === 'tel:+998901234567' &&
+          support.telegramUrl === 'https://t.me/shop_help' && support.telegramLabel === '@shop_help' &&
+          support.phoneHref === 'tel:+998901234567' && support.hours === '' && support.hasAny &&
+          !none.hasAny && none.telegramUrl === '' && none.phone === '' &&
+          isCatalogInStock({ inStock: false }) === false && isCatalogInStock({}) === true,
+        'Test 104: catalog delivery (override / Settings / default, 0 = Bepul) and support contacts (t.me / tel:, empty hidden)'
+      );
+    }
+
+    // 105. "Sizga ham yoqishi mumkin": no current product, same category in stock (discount, newest), max 8, fill
+    {
+      const item = (id: number, category: string, extra: Record<string, unknown> = {}) => ({
+        id, category, inStock: true, discountPercent: 0, popularity: 0, createdAt: `2026-01-${String(id).padStart(2, '0')}T00:00:00Z`, ...extra,
+      });
+      const items = [
+        item(1, 'Poyabzal'),
+        item(2, 'Poyabzal'),
+        item(3, 'Poyabzal', { discountPercent: 20 }),
+        item(4, 'poyabzal ', { inStock: false }),
+        item(5, 'Kiyim', { popularity: 50 }),
+        item(6, 'Kiyim', { popularity: 5, discountPercent: 30 }),
+        ...Array.from({ length: 10 }, (_, i) => item(20 + i, 'Uy')),
+      ];
+      const recs = pickCatalogRecommendations({ id: 1, category: 'Poyabzal' }, items, 8);
+      const ids = recs.map(r => r.id);
+      const noCat = pickCatalogRecommendations({ id: 5, category: '' }, items, 8);
+      assert(
+        recs.length === 8 && !ids.includes(1) && ids[0] === 3 && ids[1] === 2 && ids[2] === 5 && ids[3] === 6 &&
+          ids.indexOf(4) === -1 &&
+          noCat.length === 8 && !noCat.some(r => r.id === 5) && noCat[0].id === 6,
+        'Test 105: catalog recommendations — current product excluded, same category in stock first (discount → newest), popular fill, limit 8'
+      );
+    }
+
+    // 106. Archived / test orders are kept but excluded from statistics; partner stock = stock_manual only
+    {
+      assert(
+        leadBucketOf({ archivedAt: null, isTest: false }) === 'active' &&
+          leadBucketOf({ archivedAt: new Date(), isTest: false }) === 'archived' &&
+          leadBucketOf({ archivedAt: new Date(), isTest: true }) === 'test' &&
+          normalizeLeadBucket('archived') === 'archived' && normalizeLeadBucket('x') === 'active' &&
+          isStatisticsLead({ archivedAt: null, isTest: false }) && !isStatisticsLead({ archivedAt: '2026-01-01', isTest: false }) &&
+          !isStatisticsLead({ archivedAt: null, isTest: true }) &&
+          partnerVisibleStock(null) === null && partnerVisibleStock(undefined) === null && partnerVisibleStock(0) === 0 &&
+          partnerVisibleStock(12) === 12,
+        'Test 106: lead buckets (active / archived / test) and partner stock from stock_manual (no fake 50)'
       );
     }
 

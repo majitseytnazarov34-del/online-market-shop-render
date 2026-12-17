@@ -9,6 +9,11 @@ export interface CatalogProduct {
   discountPrice: number;
   discountPercent: number;
   currency: string;
+  category?: string;
+  /** false = "Mahsulot tugagan" */
+  inStock?: boolean;
+  popularity?: number;
+  createdAt?: string;
 }
 
 export interface CatalogData {

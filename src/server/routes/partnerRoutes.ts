@@ -29,7 +29,7 @@ import {
   maskPhoneForPartner,
   validateAffiliateApplicationInput,
 } from '../../lib/affiliateCommission.ts';
-import { buildPartnerSafeOffer } from '../../lib/productCatalog.ts';
+import { buildPartnerSafeOffer, partnerVisibleStock } from '../../lib/productCatalog.ts';
 import { invalidateLandingCache } from '../landingCache.ts';
 // External CPA network products are admin-only: never offered to our partners
 import { getExternalCpaProductIds } from '../cpaNetworkService.ts';
@@ -502,7 +502,7 @@ router.get('/streams', requirePartnerAuth, async (req: PartnerAuthRequest, res) 
           mainImage: products.mainImage,
           discountPrice: products.discountPrice,
           currency: products.currency,
-          stockQuantity: products.stockQuantity,
+          stockManual: products.stockManual,
         })
         .from(products),
       db
@@ -562,7 +562,7 @@ router.get('/streams', requirePartnerAuth, async (req: PartnerAuthRequest, res) 
         productMainImage: prod?.mainImage ?? '',
         productDiscountPrice: prod?.discountPrice ?? 0,
         productCurrency: prod?.currency ?? "so'm",
-        productStockQuantity: Math.max(0, Number(prod?.stockQuantity ?? 0)),
+        productStockQuantity: partnerVisibleStock(prod?.stockManual),
       };
     });
 
@@ -646,7 +646,7 @@ router.post('/streams', requirePartnerAuth, async (req: PartnerAuthRequest, res)
         productMainImage: prod.mainImage,
         productDiscountPrice: prod.discountPrice,
         productCurrency: prod.currency,
-        productStockQuantity: prod.stockQuantity,
+        productStockQuantity: partnerVisibleStock(prod.stockManual),
       },
     });
   } catch (error: any) {

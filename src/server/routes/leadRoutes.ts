@@ -11,6 +11,9 @@ import { sendLeadToYuboraman } from '../yuboramanService.ts';
 import { resolveDeliveryChannel } from '../../lib/deliveryChannel.ts';
 import { runSiteLeadIntegrations } from '../integrationService.ts';
 import { getSiteSettings } from '../siteSettings.ts';
+import { isCatalogInStock, resolveCatalogDelivery } from '../../lib/catalogDelivery.ts';
+import { normalizeProductType } from '../../lib/productType.ts';
+import { leadBucketOf, normalizeLeadBucket } from '../../lib/leadBuckets.ts';
 import { consumeOtpToken, requestOtp, verifyOtp } from '../otpService.ts';
 import { uz as uzTexts } from '../../i18n/translations/uz.ts';
 import { normalizeProductVariants, normalizeSizeOptions, resolveCatalogUnitPrice } from '../../lib/productCatalog.ts';
@@ -510,6 +513,11 @@ router.post('/submit', async (req, res) => {
       }
     }
 
+    // Catalog product marked "Mahsulot tugagan": ordering is blocked (the page hides the order button too)
+    if (normalizeProductType(productRow.productType) === 'catalog' && !isCatalogInStock(productRow)) {
+      return res.status(400).json({ error: 'Afsuski, bu mahsulot hozircha tugagan.', code: 'OUT_OF_STOCK' });
+    }
+
     // 5c. Validate & compute size, quantity, totalAmount, and region
     const allowedSizes = productRow.allowSizeSelection ? parseProductSizes(productRow.sizes) : [];
     const sizeOptions = normalizeSizeOptions(productRow.sizeOptions, allowedSizes, productRow.unavailableSizes);
@@ -617,7 +625,8 @@ router.post('/submit', async (req, res) => {
     const isOrganicCatalog =
       leadSource === 'organic_catalog' && !matchedAffiliate && !matchedStream && !matchedOwnerStream;
     const finalLeadSource = isOrganicCatalog ? 'organic_catalog' : '';
-    const deliveryFee = isOrganicCatalog ? (await getSiteSettings()).catalogDeliveryFee : 0;
+    // Catalog delivery fee: the product's own fee, else Admin → Sozlamalar default (0 = "Bepul")
+    const deliveryFee = isOrganicCatalog ? resolveCatalogDelivery(productRow, await getSiteSettings()).fee : 0;
     const initialCommission = computeInitialAffiliateCommission({
       sourceType,
       product: productRow,
@@ -878,7 +887,15 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
       offset = '0',
     } = req.query;
 
-    const allLeads = await db.select().from(leads).orderBy(desc(leads.createdAt));
+    const storedLeads = await db.select().from(leads).orderBy(desc(leads.createdAt));
+    // Bucket: 'active' (default) | 'archived' | 'test'. Archived / test orders never mix into the active list.
+    const bucket = normalizeLeadBucket(req.query.bucket);
+    const bucketCounts = {
+      active: storedLeads.filter(l => leadBucketOf(l) === 'active').length,
+      archived: storedLeads.filter(l => leadBucketOf(l) === 'archived').length,
+      test: storedLeads.filter(l => leadBucketOf(l) === 'test').length,
+    };
+    const allLeads = storedLeads.filter(l => leadBucketOf(l) === bucket);
     const sourceFilter = normalizeSourceFilter(typeof source === 'string' ? source : 'all');
 
     let filtered = allLeads;
@@ -966,6 +983,7 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
       total,
       statusCounts,
       sourceCounts,
+      bucketCounts,
     });
   } catch (error) {
     console.error('Fetch leads error:', error);
@@ -1116,6 +1134,66 @@ router.delete('/:id', requireAuth, requirePermission('leads.delete'), async (req
     res.json({ success: true, message: 'Buyurtma o\'chirildi.' });
   } catch (error) {
     res.status(500).json({ error: 'O\'chirishda xatolik.' });
+  }
+});
+
+// PATCH /api/leads/:id/archive { archived: boolean } — archive / restore an order (kept in the database,
+// excluded from the dashboard statistics while archived)
+router.patch('/:id/archive', requireAuth, requirePermission('leads.edit'), async (req: AuthRequest, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id)) return res.status(400).json({ error: 'Noto‘g‘ri buyurtma ID.' });
+  try {
+    const archived = req.body?.archived !== false;
+    const existing = await db.select().from(leads).where(eq(leads.id, id)).limit(1);
+    if (existing.length === 0) return res.status(404).json({ error: 'Buyurtma topilmadi.' });
+    const [updated] = await db
+      .update(leads)
+      .set({ archivedAt: archived ? new Date() : null, updatedAt: new Date() })
+      .where(eq(leads.id, id))
+      .returning();
+    await logAudit(
+      req.user!.fullName,
+      req.user!.id,
+      archived ? 'ARCHIVE_LEAD' : 'UNARCHIVE_LEAD',
+      'LEAD',
+      String(id),
+      `Buyurtma ${archived ? 'arxivlandi' : 'arxivdan chiqarildi'}: ${existing[0].customerName} (${existing[0].phoneNumber})`,
+      req
+    );
+    res.json({ success: true, lead: updated });
+  } catch (error) {
+    console.error('Archive lead error:', error);
+    res.status(500).json({ error: 'Arxivlashda xatolik.' });
+  }
+});
+
+// PATCH /api/leads/:id/test { isTest: boolean } — "O'chirish (Test)": marks a test order (kept in the
+// database for audit, hidden from the active list and excluded from the dashboard statistics)
+router.patch('/:id/test', requireAuth, requirePermission('leads.edit'), async (req: AuthRequest, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id)) return res.status(400).json({ error: 'Noto‘g‘ri buyurtma ID.' });
+  try {
+    const isTest = req.body?.isTest !== false;
+    const existing = await db.select().from(leads).where(eq(leads.id, id)).limit(1);
+    if (existing.length === 0) return res.status(404).json({ error: 'Buyurtma topilmadi.' });
+    const [updated] = await db
+      .update(leads)
+      .set({ isTest, updatedAt: new Date() })
+      .where(eq(leads.id, id))
+      .returning();
+    await logAudit(
+      req.user!.fullName,
+      req.user!.id,
+      isTest ? 'MARK_TEST_LEAD' : 'UNMARK_TEST_LEAD',
+      'LEAD',
+      String(id),
+      `Buyurtma ${isTest ? 'test deb belgilandi' : 'testdan qaytarildi'}: ${existing[0].customerName} (${existing[0].phoneNumber})`,
+      req
+    );
+    res.json({ success: true, lead: updated });
+  } catch (error) {
+    console.error('Mark test lead error:', error);
+    res.status(500).json({ error: 'Belgilashda xatolik.' });
   }
 });
 

@@ -7,7 +7,6 @@ import { ArrowRight, Ban, CheckCircle, ChevronDown, Loader2, Phone, Truck, User 
 import type { SafeProductVariant } from '../../../lib/productCatalog.ts';
 import { isSizeUnavailable } from '../../../lib/productCatalog.ts';
 import { CATALOG_TEXT } from '../../catalog/catalogText.ts';
-import { renderRichText } from '../../../lib/richText.tsx';
 
 export interface CatalogOrderPanelProps {
   title: string;
@@ -37,9 +36,15 @@ export interface CatalogOrderPanelProps {
   honeypot: string;
   onHoneypotChange: (value: string) => void;
   deliveryFee: number;
+  /** Delivery time text (product override → Settings → "Odatda 1–3 kun") */
+  deliveryTime: string;
   errorMessage: string | null;
   isSubmitting: boolean;
   soldOut: boolean;
+  /** "Mahsulot tugagan" (admin availability toggle): variants disabled, ordering blocked */
+  outOfStock?: boolean;
+  /** "Batafsil ma'lumot": smooth scroll to the description section (hidden when there is none) */
+  onMoreInfo?: () => void;
   onSubmit: (e: React.FormEvent) => void;
   formRef: (el: HTMLDivElement | null) => void;
 }
@@ -72,9 +77,11 @@ const CatalogOrderPanel: React.FC<CatalogOrderPanelProps> = props => {
     sizeError,
     onSelectSize,
     deliveryFee,
-    soldOut,
+    deliveryTime,
+    outOfStock = false,
+    onMoreInfo,
   } = props;
-  const [infoOpen, setInfoOpen] = React.useState(false);
+  const soldOut = props.soldOut || outOfStock;
   // Same format as the catalog cards: "409 000 so‘m"
   const money = (value: number) => `${Math.round(value).toLocaleString('en-US').replace(/,/g, ' ')} ${currency}`;
   const hasOldPrice = unitOriginalPrice > unitPrice;
@@ -111,23 +118,26 @@ const CatalogOrderPanel: React.FC<CatalogOrderPanelProps> = props => {
           )}
         </div>
 
-        {moreInfo && (
+        {moreInfo && onMoreInfo && (
           <div className="mt-3 border-t border-slate-100 dark:border-white/[0.06] pt-2">
             <button
               type="button"
-              onClick={() => setInfoOpen(o => !o)}
-              aria-expanded={infoOpen}
+              data-testid="catalog-more-info"
+              onClick={onMoreInfo}
               className="w-full flex items-center justify-between gap-2 py-1.5 text-sm font-bold text-slate-700 dark:text-zinc-200 hover:text-brand-700 dark:hover:text-brand-300"
             >
               <span>{CATALOG_TEXT.moreInfo}</span>
-              <ChevronDown className={`w-4 h-4 transition-transform ${infoOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown className="w-4 h-4 shrink-0" />
             </button>
-            {infoOpen && (
-              <p className="pt-1 pb-1 text-sm leading-relaxed text-slate-600 dark:text-zinc-300 whitespace-pre-line break-words">
-                {renderRichText(moreInfo, 'font-bold text-slate-800 dark:text-white')}
-              </p>
-            )}
           </div>
+        )}
+        {outOfStock && (
+          <p
+            data-testid="catalog-out-of-stock-note"
+            className="mt-3 rounded-xl bg-slate-100 dark:bg-white/[0.06] px-3 py-2 text-sm font-semibold text-slate-700 dark:text-zinc-200"
+          >
+            {CATALOG_TEXT.outOfStockNote}
+          </p>
         )}
       </div>
 
@@ -144,24 +154,25 @@ const CatalogOrderPanel: React.FC<CatalogOrderPanelProps> = props => {
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                 {CATALOG_TEXT.variantLabel}
               </span>
-              {selectedVariant && (
+              {selectedVariant && !outOfStock && (
                 <span className="text-xs font-bold text-brand-700 dark:text-brand-300 truncate">{selectedVariant.label}</span>
               )}
             </div>
             <div className="flex flex-wrap gap-2">
               {variants.map(v => {
-                const active = v.label === selectedVariantLabel;
+                const active = !outOfStock && v.label === selectedVariantLabel;
+                const selectable = v.available && !outOfStock;
                 return (
                   <button
                     key={v.label}
                     type="button"
-                    disabled={!v.available}
+                    disabled={!selectable}
                     aria-pressed={active}
                     title={v.available ? undefined : CATALOG_TEXT.soldOut}
                     data-testid="catalog-variant-option"
                     data-available={v.available ? 'true' : 'false'}
-                    onClick={() => v.available && onSelectVariant(v.label)}
-                    className={`${optionBase} ${!v.available ? optionSoldOut : active ? optionActive : optionIdle}`}
+                    onClick={() => selectable && onSelectVariant(v.label)}
+                    className={`${optionBase} ${!selectable ? optionSoldOut : active ? optionActive : optionIdle}`}
                   >
                     {!v.available && <Ban className="inline w-3.5 h-3.5 mr-1 -mt-0.5 no-underline" aria-hidden="true" />}
                     <span>{v.label}</span>
@@ -189,7 +200,7 @@ const CatalogOrderPanel: React.FC<CatalogOrderPanelProps> = props => {
             </div>
             <div className="flex flex-wrap gap-2">
               {sizes.map(size => {
-                const unavailable = isSizeUnavailable(size, unavailableSizes);
+                const unavailable = outOfStock || isSizeUnavailable(size, unavailableSizes);
                 const active = size === selectedSize;
                 return (
                   <button
@@ -295,7 +306,7 @@ const CatalogOrderPanel: React.FC<CatalogOrderPanelProps> = props => {
                 <Truck className="w-4 h-4 mt-0.5 shrink-0 text-brand-700 dark:text-brand-300" />
                 <span className="min-w-0">
                   {CATALOG_TEXT.delivery}
-                  <span className="block text-xs text-slate-500 dark:text-zinc-500">{CATALOG_TEXT.deliveryTime}</span>
+                  <span className="block text-xs text-slate-500 dark:text-zinc-500">{deliveryTime}</span>
                 </span>
               </dt>
               <dd data-testid="breakdown-delivery" className="font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
@@ -310,6 +321,16 @@ const CatalogOrderPanel: React.FC<CatalogOrderPanelProps> = props => {
             </div>
           </dl>
 
+          {outOfStock ? (
+            <div
+              role="status"
+              data-testid="catalog-out-of-stock"
+              className="w-full min-h-[52px] rounded-xl bg-slate-200 dark:bg-white/[0.08] text-slate-600 dark:text-zinc-300 font-black text-base flex items-center justify-center gap-2 select-none"
+            >
+              <Ban className="w-5 h-5 shrink-0" />
+              <span>{CATALOG_TEXT.outOfStock}</span>
+            </div>
+          ) : (
           <button
             type="submit"
             data-testid="catalog-order-submit"
@@ -330,6 +351,7 @@ const CatalogOrderPanel: React.FC<CatalogOrderPanelProps> = props => {
               </>
             )}
           </button>
+          )}
           <p className="text-xs sm:text-[13px] leading-relaxed text-slate-500 dark:text-zinc-400">{CATALOG_TEXT.orderNote}</p>
         </form>
       </div>

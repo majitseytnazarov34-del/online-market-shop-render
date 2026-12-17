@@ -282,6 +282,21 @@ export async function ensureSchemaExtensions(): Promise<void> {
       ALTER TABLE products
         ADD COLUMN IF NOT EXISTS landing_theme text NOT NULL DEFAULT 'dark';
     `);
+    await pool.query(`
+      ALTER TABLE products
+        ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS in_stock boolean NOT NULL DEFAULT true,
+        ADD COLUMN IF NOT EXISTS delivery_fee_override integer,
+        ADD COLUMN IF NOT EXISTS delivery_time text,
+        ADD COLUMN IF NOT EXISTS support_telegram text,
+        ADD COLUMN IF NOT EXISTS support_phone text,
+        ADD COLUMN IF NOT EXISTS support_hours text;
+    `);
+    await pool.query(`
+      ALTER TABLE leads
+        ADD COLUMN IF NOT EXISTS archived_at timestamp,
+        ADD COLUMN IF NOT EXISTS is_test boolean NOT NULL DEFAULT false;
+    `);
     {
       // Optional manual stock. Added once: stock values that differ from the old placeholder default 50
       // were typed by an admin, so they are kept as the manual stock; the placeholder 50 is not shown.

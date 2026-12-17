@@ -337,7 +337,7 @@ export interface CatalogSortableItem {
   slug: string;
   vendorId?: number | null;
   vendorName?: string | null;
-  stockQuantity?: number;
+  stockQuantity?: number | null;
   salesCount?: number;
   /** Admin list: real stock / sales (null = unknown); preferred over the stored numbers when present */
   cardStats?: { stock: number | null; sales: number | null } | null;
@@ -384,7 +384,7 @@ export function filterAndSortCatalogItems<T extends CatalogSortableItem>(
   };
 
   // Admin cards: sort by the real numbers (unknown = last) instead of placeholder 50 / 0
-  const stockOf = (p: (typeof list)[number]) => (p.cardStats ? p.cardStats.stock ?? -1 : p.stockQuantity ?? 0);
+  const stockOf = (p: (typeof list)[number]) => (p.cardStats ? p.cardStats.stock ?? -1 : p.stockQuantity ?? -1);
   const salesOf = (p: (typeof list)[number]) => (p.cardStats ? p.cardStats.sales ?? -1 : p.salesCount ?? 0);
 
   list = [...list].sort((a, b) => {
@@ -691,6 +691,8 @@ export interface PartnerSafeOfferInput {
     currency: string;
     vendorId?: number | null;
     stockQuantity?: number;
+    /** Real (manually entered) stock; null / missing = unknown → partners see no stock number */
+    stockManual?: number | null;
     salesCount?: number;
     leadBonus?: number;
     preorderCount?: number;
@@ -740,6 +742,12 @@ export interface PartnerSafeOfferInput {
  * warehouseAddress, paymentDetails, commissionAgreement) and internal admin fields
  * are NEVER included in the Partner Portal payload.
  */
+/** Stock shown to CPA partners: the admin's manual stock only; null = hidden. */
+export function partnerVisibleStock(stockManual: unknown): number | null {
+  const n = typeof stockManual === 'number' ? stockManual : stockManual === null || stockManual === undefined || stockManual === '' ? NaN : Number(stockManual);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+}
+
 export function buildPartnerSafeOffer(input: PartnerSafeOfferInput) {
   const { product, vendor } = input;
   const variants = normalizeProductVariants(product.variantsJson, {
@@ -778,7 +786,8 @@ export function buildPartnerSafeOffer(input: PartnerSafeOfferInput) {
     vendorId: vendor?.id ?? product.vendorId ?? null,
     vendorName: vendor?.storeName ?? null,
     vendorDispatchTime: vendor?.avgDispatchTime ?? null,
-    stockQuantity: Math.max(0, Number(product.stockQuantity ?? 0)),
+    // Only the real stock entered by the admin; never the old placeholder default 50
+    stockQuantity: partnerVisibleStock(product.stockManual),
     salesCount: Math.max(0, Number(input.totalSalesCount ?? product.salesCount ?? 0)),
     conversionRate: Math.max(0, Number(input.conversionRate ?? 0)),
     acceptRate: Math.max(0, Number(input.acceptRate ?? input.conversionRate ?? 0)),

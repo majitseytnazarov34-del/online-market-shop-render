@@ -61,6 +61,18 @@ export interface Product {
   stockQuantity?: number;
   /** Optional manual stock (admin); null = unknown → the admin card shows no stock */
   stockManual?: number | null;
+  /** Catalog: free-text category (recommendations use it) */
+  category?: string;
+  /** Catalog: "Sotuvda bor" (true) / "Mahsulot tugagan" (false) */
+  inStock?: boolean;
+  /** Catalog: own delivery fee (null = Settings default, 0 = "Bepul") */
+  deliveryFeeOverride?: number | null;
+  /** Catalog: own delivery time text (null = Settings default) */
+  deliveryTime?: string | null;
+  /** Catalog: own support contacts (null = Settings default) */
+  supportTelegram?: string | null;
+  supportPhone?: string | null;
+  supportHours?: string | null;
   salesCount?: number;
   /** Admin list only: real "Zaxira / Sotuv" numbers for the product card (no placeholders) */
   cardStats?: import('../lib/productCardStats.ts').ProductCardStats;
@@ -201,6 +213,10 @@ export interface Lead {
   selectedVariant?: string | null;
   leadSource?: string;
   deliveryFee?: number;
+  /** Archived order (excluded from dashboard statistics) */
+  archivedAt?: string | null;
+  /** Test order ("O'chirish (Test)"), excluded from dashboard statistics */
+  isTest?: boolean;
   quantity?: number;
   totalAmount?: number;
   region?: string | null;
@@ -324,7 +340,8 @@ export interface PartnerOffer {
   vendorId: number | null;
   vendorName: string | null;
   vendorDispatchTime: string | null;
-  stockQuantity: number;
+  /** Real stock entered by the admin; null = unknown (hidden) */
+  stockQuantity: number | null;
   salesCount: number;
   conversionRate: number;
   acceptRate: number;
@@ -367,7 +384,8 @@ export interface AffiliateStream {
   productMainImage: string;
   productDiscountPrice: number;
   productCurrency: string;
-  productStockQuantity: number;
+  /** Real stock entered by the admin; null = unknown (hidden) */
+  productStockQuantity: number | null;
   createdAt: string;
   updatedAt: string;
 }

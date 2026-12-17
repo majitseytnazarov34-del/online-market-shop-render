@@ -37,6 +37,7 @@ import { Product, ProductSortMode, VendorOption } from '../../../types/index.ts'
 import { apiRequest } from '../../../lib/api.ts';
 import { filterAndSortCatalogItems } from '../../../lib/productCatalog.ts';
 import { ProductEditorModal } from './ProductEditorModal.tsx';
+import { CatalogProductEditorModal } from './CatalogProductEditorModal.tsx';
 import { ExternalCpaPricingEditor } from './cpa/ExternalCpaPricingEditor.tsx';
 import { getCpaNetworksTexts } from '../../../i18n/cpaNetworksTexts.ts';
 import { getProductCardStatsTexts } from '../../../i18n/productCardStatsTexts.ts';
@@ -1302,7 +1303,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         </div>
       )}
 
-      {/* Product Editor Modal */}
+      {/* Product Editor Modal: catalog products have their own clean form (no CPA / stream / landing settings) */}
+      {productType === 'catalog' ? (
+        <CatalogProductEditorModal
+          product={selectedProductForEdit}
+          isOpen={isEditorOpen}
+          onClose={() => setIsEditorOpen(false)}
+          categorySuggestions={products.map(p => p.category || '').filter(Boolean)}
+          onSaved={errorMessage => {
+            if (errorMessage) showBanner('error', errorMessage);
+            else showBanner('success', selectedProductForEdit ? t.products.bannerUpdated : t.products.bannerCreated);
+            loadProducts();
+          }}
+        />
+      ) : (
       <ProductEditorModal
         productType={productType}
         product={selectedProductForEdit}
@@ -1315,6 +1329,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           loadProducts();
         }}
       />
+      )}
 
       {/* Delete Product Confirmation Modal */}
       {productToDelete && (

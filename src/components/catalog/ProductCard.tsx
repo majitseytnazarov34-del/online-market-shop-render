@@ -40,6 +40,14 @@ export const ProductCard: React.FC<{ product: CatalogProduct }> = ({ product }) 
             <ImageIcon className="w-8 h-8" />
           </div>
         )}
+        {product.inStock === false && (
+          <span
+            data-testid="catalog-card-soldout"
+            className="absolute bottom-2 left-2 px-2 py-0.5 rounded-lg bg-slate-900/80 text-white text-[11px] sm:text-xs font-bold"
+          >
+            {CATALOG_TEXT.soldOut}
+          </span>
+        )}
         {hasDiscount && (
           <span
             data-testid="catalog-card-discount"

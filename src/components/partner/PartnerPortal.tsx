@@ -737,14 +737,17 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ partner, onLogout 
                       </div>
                     </div>
 
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#2e2f36]">
-                      <div className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase">
-                        ZAXIRA
+                    {/* Stock: only the real stock entered by the admin (hidden when unknown) */}
+                    {selectedOffer.stockQuantity !== null && selectedOffer.stockQuantity !== undefined && (
+                      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#2e2f36]" data-testid="partner-offer-stock">
+                        <div className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase">
+                          ZAXIRA
+                        </div>
+                        <div className="text-base font-black text-slate-900 dark:text-white mt-0.5">
+                          {selectedOffer.stockQuantity} {t.leads.unitShort}
+                        </div>
                       </div>
-                      <div className="text-base font-black text-slate-900 dark:text-white mt-0.5">
-                        {selectedOffer.stockQuantity} {t.leads.unitShort}
-                      </div>
-                    </div>
+                    )}
 
                     <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#2e2f36]">
                       <div className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase">
@@ -1128,12 +1131,14 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ partner, onLogout 
                             </div>
                           </div>
 
-                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#2e2f36]">
-                            <div className="text-[10px] font-bold text-slate-400 dark:text-zinc-500">ZAXIRA</div>
-                            <div className="text-xs font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
-                              {offer.stockQuantity} {t.leads.unitShort}
+                          {offer.stockQuantity !== null && offer.stockQuantity !== undefined && (
+                            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#2e2f36]" data-testid="partner-card-stock">
+                              <div className="text-[10px] font-bold text-slate-400 dark:text-zinc-500">ZAXIRA</div>
+                              <div className="text-xs font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                                {offer.stockQuantity} {t.leads.unitShort}
+                              </div>
                             </div>
-                          </div>
+                          )}
                         </div>
 
                         {/* Dispatch Time + Batafsil Link */}
@@ -1264,7 +1269,8 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ partner, onLogout 
                 {filteredStreams.map(stream => {
                   const fullUrl = buildStreamUrl(stream);
                   const isCopied = copiedStreamId === stream.id;
-                  const isLowStock = (stream.productStockQuantity || 0) < 30;
+                  const hasStock = stream.productStockQuantity !== null && stream.productStockQuantity !== undefined;
+                  const isLowStock = hasStock && (stream.productStockQuantity || 0) < 30;
                   const displayCurrency = stream.productCurrency === "so'm" ? t.common.currency : stream.productCurrency;
 
                   return (
@@ -1303,6 +1309,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ partner, onLogout 
                         <span className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] font-bold text-slate-800 dark:text-zinc-200 max-w-full truncate">
                           {stream.name}
                         </span>
+                        {hasStock && (
                         <span
                           className={`px-2.5 py-1 rounded-full border font-bold tabular-nums ${
                             isLowStock
@@ -1313,6 +1320,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ partner, onLogout 
                           {stream.productStockQuantity} {t.leads.unitShort} ·{' '}
                           {isLowStock ? t.partner.streamStockLow : t.partner.streamStockOk}
                         </span>
+                        )}
                       </div>
 
                       {/* Copyable Tracking URL + Open Link */}
