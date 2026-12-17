@@ -3,6 +3,15 @@
  * Every public page reads the brand from here instead of hardcoded names.
  */
 import { DEFAULT_CATALOG_DELIVERY_TIME, normalizeSupportPhone } from '../lib/catalogDelivery.ts';
+import {
+  DEFAULT_HOME_HERO_CTA,
+  DEFAULT_HOME_HERO_SUBTITLE,
+  DEFAULT_HOME_HERO_TITLE,
+  DEFAULT_HOME_LAYOUT,
+  normalizeHomeLayout,
+  parseHeroProductId,
+  type HomeLayout,
+} from '../lib/homeLayout.ts';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 export interface BrandSettings {
@@ -21,6 +30,12 @@ export interface BrandSettings {
   catalogDeliveryTime: string;
   /** Call-operator phone ('' = hidden) */
   supportPhone: string;
+  /** Catalog home page layout (Admin → Sozlamalar → Bosh sahifa ko‘rinishi) */
+  homeLayout: HomeLayout;
+  homeHeroProductId: number | null;
+  homeHeroTitle: string;
+  homeHeroSubtitle: string;
+  homeHeroCta: string;
 }
 
 export const DEFAULT_BRAND: BrandSettings = {
@@ -34,6 +49,11 @@ export const DEFAULT_BRAND: BrandSettings = {
   supportHours: '09:00 – 21:00',
   catalogDeliveryTime: DEFAULT_CATALOG_DELIVERY_TIME,
   supportPhone: '',
+  homeLayout: DEFAULT_HOME_LAYOUT,
+  homeHeroProductId: null,
+  homeHeroTitle: DEFAULT_HOME_HERO_TITLE,
+  homeHeroSubtitle: DEFAULT_HOME_HERO_SUBTITLE,
+  homeHeroCta: DEFAULT_HOME_HERO_CTA,
 };
 
 interface BrandContextValue extends BrandSettings {
@@ -72,6 +92,11 @@ async function fetchBrand(): Promise<BrandSettings> {
         ? s.catalogDeliveryTime.trim()
         : DEFAULT_CATALOG_DELIVERY_TIME,
     supportPhone: typeof s.supportPhone === 'string' ? normalizeSupportPhone(s.supportPhone) || '' : '',
+    homeLayout: normalizeHomeLayout(s.homeLayout),
+    homeHeroProductId: parseHeroProductId(s.homeHeroProductId) ?? null,
+    homeHeroTitle: typeof s.homeHeroTitle === 'string' && s.homeHeroTitle.trim() ? s.homeHeroTitle.trim() : DEFAULT_HOME_HERO_TITLE,
+    homeHeroSubtitle: typeof s.homeHeroSubtitle === 'string' ? s.homeHeroSubtitle.trim() : DEFAULT_HOME_HERO_SUBTITLE,
+    homeHeroCta: typeof s.homeHeroCta === 'string' && s.homeHeroCta.trim() ? s.homeHeroCta.trim() : DEFAULT_HOME_HERO_CTA,
   };
 }
 

@@ -7,6 +7,8 @@ export const CATALOG_TEXT = {
   newProducts: 'Yangi mahsulotlar',
   popularOffers: 'Ommabop takliflar',
   allProducts: 'Barcha mahsulotlar',
+  allCategories: 'Barchasi',
+  categoryEmpty: 'Bu kategoriyada hozircha mahsulot yo‘q.',
   emptyCatalog: 'Hozircha katalogda mahsulotlar yo‘q.',
   heroTitle: 'Sifatli mahsulotlar — qulay narxlarda',
   heroSubtitle: 'Buyurtmani bir daqiqada qoldiring, to‘lov mahsulotni qo‘lingizga olganda.',

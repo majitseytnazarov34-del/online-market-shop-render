@@ -10,6 +10,17 @@ import {
   normalizeSupportPhone,
   normalizeTelegramLink,
 } from '../lib/catalogDelivery.ts';
+import {
+  DEFAULT_HOME_HERO_CTA,
+  DEFAULT_HOME_HERO_SUBTITLE,
+  DEFAULT_HOME_HERO_TITLE,
+  DEFAULT_HOME_LAYOUT,
+  HOME_LAYOUTS,
+  HOME_TEXT_LIMITS,
+  normalizeHomeLayout,
+  parseHeroProductId,
+  type HomeLayout,
+} from '../lib/homeLayout.ts';
 
 export interface PublicSiteSettings {
   /** Show "Viloyat / Hudud" select on order forms (default: true) */
@@ -32,6 +43,14 @@ export interface PublicSiteSettings {
   catalogDeliveryTime: string;
   /** Catalog product page: call-center phone (shown as a tel: link; empty = hidden) */
   supportPhone: string;
+  /** Catalog home page layout: split banner / compact slider / minimal (no banner) */
+  homeLayout: HomeLayout;
+  /** Split banner showcase product (null = automatic: discounted or newest) */
+  homeHeroProductId: number | null;
+  /** Home banner title / short line / button text */
+  homeHeroTitle: string;
+  homeHeroSubtitle: string;
+  homeHeroCta: string;
 }
 
 export const DEFAULT_BRAND_NAME = 'Online Market Shop';
@@ -47,6 +66,11 @@ const DEFAULTS: PublicSiteSettings = {
   supportHours: '09:00 – 21:00',
   catalogDeliveryTime: DEFAULT_CATALOG_DELIVERY_TIME,
   supportPhone: '',
+  homeLayout: DEFAULT_HOME_LAYOUT,
+  homeHeroProductId: null,
+  homeHeroTitle: DEFAULT_HOME_HERO_TITLE,
+  homeHeroSubtitle: DEFAULT_HOME_HERO_SUBTITLE,
+  homeHeroCta: DEFAULT_HOME_HERO_CTA,
 };
 
 const KEYS = {
@@ -60,6 +84,11 @@ const KEYS = {
   supportHours: 'support_hours',
   catalogDeliveryTime: 'catalog_delivery_time',
   supportPhone: 'support_phone',
+  homeLayout: 'home_layout',
+  homeHeroProductId: 'home_hero_product_id',
+  homeHeroTitle: 'home_hero_title',
+  homeHeroSubtitle: 'home_hero_subtitle',
+  homeHeroCta: 'home_hero_cta',
 } as const;
 
 const LIMITS = { brandName: 60, logoUrl: 1000, siteTitle: 120, siteDescription: 300, supportHours: 60, catalogDeliveryTime: 80 } as const;
@@ -117,6 +146,11 @@ export async function getSiteSettings(): Promise<PublicSiteSettings> {
         ? (map.get(KEYS.catalogDeliveryTime) || '').trim()
         : DEFAULTS.catalogDeliveryTime,
       supportPhone: (map.get(KEYS.supportPhone) || '').trim(),
+      homeLayout: normalizeHomeLayout(map.get(KEYS.homeLayout)),
+      homeHeroProductId: parseHeroProductId(map.get(KEYS.homeHeroProductId)) ?? null,
+      homeHeroTitle: (map.get(KEYS.homeHeroTitle) || '').trim() || DEFAULTS.homeHeroTitle,
+      homeHeroSubtitle: map.has(KEYS.homeHeroSubtitle) ? (map.get(KEYS.homeHeroSubtitle) || '').trim() : DEFAULTS.homeHeroSubtitle,
+      homeHeroCta: (map.get(KEYS.homeHeroCta) || '').trim() || DEFAULTS.homeHeroCta,
     };
     cache = { value, at: Date.now() };
     return value;
@@ -185,6 +219,26 @@ export async function updateSiteSettings(
     const phone = normalizeSupportPhone(patch.supportPhone);
     if (phone === null) return { error: 'Telefon raqami noto‘g‘ri. Masalan: +998 90 123 45 67' };
     writes.push([KEYS.supportPhone, phone]);
+  }
+  if (patch.homeLayout !== undefined) {
+    if (typeof patch.homeLayout !== 'string' || !(HOME_LAYOUTS as readonly string[]).includes(patch.homeLayout)) {
+      return { error: 'Bosh sahifa ko‘rinish rejimi noto‘g‘ri.' };
+    }
+    writes.push([KEYS.homeLayout, patch.homeLayout]);
+  }
+  if (patch.homeHeroProductId !== undefined) {
+    const id = parseHeroProductId(patch.homeHeroProductId);
+    if (id === undefined) return { error: 'Banner mahsuloti noto‘g‘ri tanlangan.' };
+    writes.push([KEYS.homeHeroProductId, id === null ? '' : String(id)]);
+  }
+  if (patch.homeHeroTitle !== undefined) {
+    writes.push([KEYS.homeHeroTitle, cleanText(patch.homeHeroTitle, HOME_TEXT_LIMITS.title)]);
+  }
+  if (patch.homeHeroSubtitle !== undefined) {
+    writes.push([KEYS.homeHeroSubtitle, cleanText(patch.homeHeroSubtitle, HOME_TEXT_LIMITS.subtitle)]);
+  }
+  if (patch.homeHeroCta !== undefined) {
+    writes.push([KEYS.homeHeroCta, cleanText(patch.homeHeroCta, HOME_TEXT_LIMITS.cta)]);
   }
 
   if (writes.length === 0) return { error: 'Saqlash uchun hech qanday qiymat yuborilmadi.' };

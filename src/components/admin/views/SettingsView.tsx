@@ -17,6 +17,7 @@ import {
 import { apiRequest } from '../../../lib/api.ts';
 import { ResetDataModal } from './ResetDataModal.tsx';
 import { BrandSettingsCard } from './BrandSettingsCard.tsx';
+import { HomeLayoutSettingsCard } from './HomeLayoutSettingsCard.tsx';
 import { CatalogDeliverySettingsCard } from './CatalogDeliverySettingsCard.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 
@@ -270,6 +271,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Brand: site name, logo, browser title (site_settings) */}
       <BrandSettingsCard />
+
+      {/* Catalog home page (/): split banner / compact slider / minimal (site_settings) */}
+      <HomeLayoutSettingsCard />
 
       {/* Catalog product page: delivery fee + daily support card (site_settings) */}
       <CatalogDeliverySettingsCard />

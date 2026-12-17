@@ -219,6 +219,13 @@ import {
   resolveCatalogSupport,
 } from '../../lib/catalogDelivery.ts';
 import { isStatisticsLead, leadBucketOf, normalizeLeadBucket } from '../../lib/leadBuckets.ts';
+import {
+  catalogCategories,
+  normalizeHomeLayout,
+  parseHeroProductId,
+  pickHomeHeroProduct,
+  pickHomeSlides,
+} from '../../lib/homeLayout.ts';
 import { partnerVisibleStock } from '../../lib/productCatalog.ts';
 import { normalizeCoverImage, normalizeStreamIdOverride, resolveDeliveryChannel } from '../../lib/deliveryChannel.ts';
 import { parseStorefrontPath as parseStorefrontPathForLp } from '../../lib/siteLinks.ts';
@@ -4163,6 +4170,41 @@ async function runTests() {
           partnerVisibleStock(null) === null && partnerVisibleStock(undefined) === null && partnerVisibleStock(0) === 0 &&
           partnerVisibleStock(12) === 12,
         'Test 106: lead buckets (active / archived / test) and partner stock from stock_manual (no fake 50)'
+      );
+    }
+
+    // 107. Home page layout: 3 modes, banner product (chosen → discounted → newest), settings validation
+    {
+      const card = (id: number, extra: Record<string, unknown> = {}) => ({
+        id, originalPrice: 100, discountPrice: 100, discountPercent: 0, inStock: true, category: '', ...extra,
+      });
+      const items = [
+        card(9, { inStock: false, originalPrice: 200, discountPercent: 50 }),
+        card(8),
+        card(7, { originalPrice: 150, discountPercent: 33, category: 'Kiyim' }),
+        card(6, { category: 'kiyim ' }),
+        card(5, { category: 'Uy' }),
+      ];
+      const invalid = await updateSiteSettings({ homeLayout: 'giant-banner' });
+      const badId = await updateSiteSettings({ homeHeroProductId: -3 });
+      const saved = await updateSiteSettings({ homeLayout: 'minimal', homeHeroProductId: '5', homeHeroCta: '  Xarid qilish  ' });
+      const reset = await updateSiteSettings({ homeLayout: 'split', homeHeroProductId: null, homeHeroCta: '' });
+      assert(
+        normalizeHomeLayout('slider') === 'slider' && normalizeHomeLayout('x') === 'split' && normalizeHomeLayout(undefined) === 'split' &&
+          parseHeroProductId('') === null && parseHeroProductId('12') === 12 && parseHeroProductId('abc') === undefined &&
+          pickHomeHeroProduct(items, 5)?.id === 5 &&
+          pickHomeHeroProduct(items, 999)?.id === 7 &&
+          pickHomeHeroProduct(items, null)?.id === 7 &&
+          pickHomeHeroProduct(items.filter(p => p.id !== 7), null)?.id === 8 &&
+          pickHomeHeroProduct([], null) === null &&
+          pickHomeSlides(items, 3).map(p => p.id).join(',') === '7,8,6' &&
+          catalogCategories(items).join('|') === 'Kiyim|Uy' &&
+          'error' in invalid && 'error' in badId &&
+          'settings' in saved && saved.settings.homeLayout === 'minimal' && saved.settings.homeHeroProductId === 5 &&
+          saved.settings.homeHeroCta === 'Xarid qilish' &&
+          'settings' in reset && reset.settings.homeLayout === 'split' && reset.settings.homeHeroProductId === null &&
+          reset.settings.homeHeroCta === 'Buyurtma berish',
+        'Test 107: home page layout — split / slider / minimal, banner product fallback, settings validation and defaults'
       );
     }
 

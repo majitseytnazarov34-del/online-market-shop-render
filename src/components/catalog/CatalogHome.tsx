@@ -1,11 +1,24 @@
-import React, { useMemo, useState } from 'react';
-import { Truck, ShieldCheck, Wallet, Flame, Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Flame, LayoutGrid, Sparkles } from 'lucide-react';
 import { SiteHeader } from './SiteHeader.tsx';
 import { SiteFooter } from './SiteFooter.tsx';
 import { ProductGrid } from './ProductCard.tsx';
 import { useCatalog, searchCatalog } from '../../lib/catalogStore.ts';
 import { useBrand, useDocumentTitle } from '../../brand/BrandContext.tsx';
 import { CATALOG_TEXT } from './catalogText.ts';
+import { CategoryChips, CompactSlider, SplitBanner, TrustLine } from './HomeHero.tsx';
+import { catalogCategories, normalizeHomeLayout, pickHomeHeroProduct, pickHomeSlides, type HomeLayout } from '../../lib/homeLayout.ts';
+
+// Last known layout: the first paint uses it, so a returning visitor does not see the banner jump
+const LAYOUT_CACHE_KEY = 'oms_home_layout';
+function cachedLayout(): HomeLayout | null {
+  try {
+    const v = localStorage.getItem(LAYOUT_CACHE_KEY);
+    return v ? normalizeHomeLayout(v) : null;
+  } catch {
+    return null;
+  }
+}
 
 interface CatalogHomeProps {
   onSecretAdminOpen?: () => void;
@@ -33,14 +46,39 @@ const SkeletonGrid: React.FC = () => (
   </div>
 );
 
+const HeroSkeleton: React.FC<{ className: string }> = ({ className }) => (
+  <div aria-hidden="true" className={`${className} rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-white/[0.07] bg-white dark:bg-[#111113] animate-pulse`} />
+);
+
 export const CatalogHome: React.FC<CatalogHomeProps> = ({ onSecretAdminOpen, onVendorLogin }) => {
   const { data, loading } = useCatalog();
-  const { siteDescription } = useBrand();
+  const brand = useBrand();
   const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
+  const [initialLayout] = useState(cachedLayout);
   useDocumentTitle(null);
 
   const results = useMemo(() => searchCatalog(data.all, query), [data.all, query]);
   const isSearching = query.trim().length > 0;
+
+  const layout: HomeLayout | null = brand.loaded ? brand.homeLayout : initialLayout;
+  useEffect(() => {
+    if (!brand.loaded) return;
+    try {
+      localStorage.setItem(LAYOUT_CACHE_KEY, brand.homeLayout);
+    } catch {
+      // private mode: no cache, nothing breaks
+    }
+  }, [brand.loaded, brand.homeLayout]);
+
+  const heroTexts = { title: brand.homeHeroTitle, subtitle: brand.homeHeroSubtitle, cta: brand.homeHeroCta };
+  const heroProduct = useMemo(() => pickHomeHeroProduct(data.all, brand.homeHeroProductId), [data.all, brand.homeHeroProductId]);
+  const slides = useMemo(() => pickHomeSlides(data.all, 3), [data.all]);
+  const categories = useMemo(() => catalogCategories(data.all), [data.all]);
+  const categoryItems = useMemo(
+    () => (category ? data.all.filter(p => (p.category || '').trim().toLowerCase() === category.toLowerCase()) : []),
+    [data.all, category]
+  );
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0F0F12] text-slate-900 dark:text-white flex flex-col">
@@ -58,34 +96,37 @@ export const CatalogHome: React.FC<CatalogHomeProps> = ({ onSecretAdminOpen, onV
           </section>
         ) : (
           <>
-            {/* Hero: deep burgundy storefront banner */}
-            <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#4A0E23] via-[#5E1530] to-[#7A1E3D] text-white p-5 sm:p-9 shadow-[0_20px_50px_-24px_rgba(74,14,35,0.65)]">
-              <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 w-72 h-72 sm:w-96 sm:h-96 rounded-full bg-white/[0.07] blur-2xl" />
-              <div aria-hidden="true" className="pointer-events-none absolute right-10 -bottom-24 w-56 h-56 rounded-full bg-brand-400/20 blur-3xl" />
-              <div className="relative">
-<h1 className=" text-2xl sm:text-4xl font-black leading-[1.15] tracking-tight max-w-2xl">{CATALOG_TEXT.heroTitle}</h1>
-                <p className="mt-2 sm:mt-3 text-sm sm:text-base text-white/75 max-w-xl leading-relaxed">
-                  {siteDescription || CATALOG_TEXT.heroSubtitle}
-                </p>
-                <div className="mt-5 flex flex-wrap gap-2">
-                  {[
-                    { icon: <Truck className="w-4 h-4" />, text: CATALOG_TEXT.heroBadge1 },
-                    { icon: <ShieldCheck className="w-4 h-4" />, text: CATALOG_TEXT.heroBadge2 },
-                    { icon: <Wallet className="w-4 h-4" />, text: CATALOG_TEXT.heroBadge3 },
-                  ].map(b => (
-                    <span
-                      key={b.text}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 ring-1 ring-white/15 backdrop-blur-sm text-xs sm:text-sm font-semibold text-white"
-                    >
-                      {b.icon}
-                      {b.text}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </section>
+            {/* Top block: chosen in Admin → Sozlamalar → Bosh sahifa ko‘rinishi */}
+            {layout === 'split' && (loading ? <HeroSkeleton className="h-[150px] sm:h-[184px]" /> : <SplitBanner texts={heroTexts} product={heroProduct} />)}
+            {layout === 'slider' &&
+              (loading ? (
+                <HeroSkeleton className="h-[160px] sm:h-[280px]" />
+              ) : (
+                <>
+                  <CompactSlider texts={heroTexts} products={slides} />
+                  <TrustLine />
+                </>
+              ))}
+            {layout === 'minimal' && <h1 className="sr-only">{heroTexts.title}</h1>}
+            {layout === 'minimal' && categories.length > 0 && (
+              <CategoryChips categories={categories} active={category} onChange={setCategory} />
+            )}
 
-            <section className="mt-8">
+            {layout === 'minimal' && category ? (
+              <section className="mt-5" data-testid="home-category-results">
+                <SectionTitle
+                  icon={<LayoutGrid className="w-5 h-5 text-brand-700 dark:text-brand-400" />}
+                  title={`${category} (${categoryItems.length})`}
+                />
+                {categoryItems.length > 0 ? (
+                  <ProductGrid products={categoryItems} />
+                ) : (
+                  <p className="py-8 text-center text-sm text-slate-500 dark:text-zinc-400">{CATALOG_TEXT.categoryEmpty}</p>
+                )}
+              </section>
+            ) : (
+              <>
+            <section className={layout === 'minimal' ? 'mt-5' : 'mt-6 sm:mt-8'}>
               <SectionTitle icon={<Sparkles className="w-5 h-5 text-brand-700 dark:text-brand-400" />} title={CATALOG_TEXT.newProducts} id="new" />
               {loading ? (
                 <SkeletonGrid />
@@ -101,6 +142,8 @@ export const CatalogHome: React.FC<CatalogHomeProps> = ({ onSecretAdminOpen, onV
                 <SectionTitle icon={<Flame className="w-5 h-5 text-brand-700 dark:text-brand-400" />} title={CATALOG_TEXT.popularOffers} id="popular" />
                 <ProductGrid products={data.popular} />
               </section>
+            )}
+              </>
             )}
           </>
         )}

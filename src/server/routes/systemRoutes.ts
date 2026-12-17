@@ -299,6 +299,11 @@ router.put('/site-settings', requireAuth, requirePermission('settings.edit'), as
       'supportHours',
       'catalogDeliveryTime',
       'supportPhone',
+      'homeLayout',
+      'homeHeroProductId',
+      'homeHeroTitle',
+      'homeHeroSubtitle',
+      'homeHeroCta',
     ] as const;
     const patch: Record<string, unknown> = {};
     for (const key of allowed) {
