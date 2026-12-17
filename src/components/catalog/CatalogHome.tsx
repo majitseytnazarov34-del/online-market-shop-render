@@ -97,10 +97,10 @@ export const CatalogHome: React.FC<CatalogHomeProps> = ({ onSecretAdminOpen, onV
         ) : (
           <>
             {/* Top block: chosen in Admin → Sozlamalar → Bosh sahifa ko‘rinishi */}
-            {layout === 'split' && (loading ? <HeroSkeleton className="h-[150px] sm:h-[184px]" /> : <SplitBanner texts={heroTexts} product={heroProduct} />)}
+            {layout === 'split' && (loading ? <HeroSkeleton className="h-[136px] sm:h-[146px]" /> : <SplitBanner texts={heroTexts} product={heroProduct} />)}
             {layout === 'slider' &&
               (loading ? (
-                <HeroSkeleton className="h-[160px] sm:h-[280px]" />
+                <HeroSkeleton className="h-[130px] sm:h-[200px]" />
               ) : (
                 <>
                   <CompactSlider texts={heroTexts} products={slides} />
