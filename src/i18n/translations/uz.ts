@@ -106,7 +106,7 @@ export const uz: TranslationDictionary = {
     becomeVendorLink: 'Do‘kon ochish',
     regionQuickSelectLabel: 'Tez tanlash:',
     phoneReadyLabel: 'Raqam to‘liq',
-    requiredBadge: '(majburiy)',
+    requiredBadge: '*',
     optionalBadge: '(ixtiyoriy)',
   },
   video: {
