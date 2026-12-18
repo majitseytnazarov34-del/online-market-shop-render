@@ -1193,9 +1193,7 @@ const displaySubBtn = !rawSubBtn
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-[#E5E7EB] uppercase tracking-wide mb-1.5 flex-wrap">
                     <User className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400 shrink-0" />
                     <span>{t.public.nameLabel}</span>
-                    <span className="text-[11px] font-semibold lowercase tracking-normal text-emerald-600 dark:text-emerald-400">
-                      {t.public.requiredBadge}
-                    </span>
+                   <span className="text-red-500 font-bold text-sm leading-none">*</span>
                   </label>
                   <input
                     type="text"
@@ -1218,9 +1216,7 @@ const displaySubBtn = !rawSubBtn
                     >
                       <Phone className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400 shrink-0" />
                       <span>{t.public.phoneLabel}</span>
-                      <span className="text-[11px] font-semibold lowercase tracking-normal text-emerald-600 dark:text-emerald-400">
-                        {t.public.requiredBadge}
-                      </span>
+                      <span className="text-red-500 font-bold text-sm leading-none">*</span>
                     </label>
                     {phoneReady && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
