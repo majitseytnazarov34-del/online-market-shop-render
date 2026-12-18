@@ -371,17 +371,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       ? t.public.defaultOrderButton
       : rawBtn;
 
-  const rawSubBtn = (product.subButtonText || '').trim();
-  const displaySubBtn = kaaActive
+ const rawSubBtn = (product.subButtonText || '').trim();
+const displaySubBtn = !rawSubBtn
+  ? ''
+  : kaaActive
     ? translateSubButtonToKaa(rawSubBtn)
-    : !rawSubBtn ||
-    rawSubBtn === 'To‘lovni mahsulotni tekshirib olgach qilasiz' ||
-    rawSubBtn === 'To‘lovni mahsulotni qo‘lingizga olib tekshirgach qilasiz' ||
-    rawSubBtn === 'To‘lovni mahsulot qo‘lingizga yetib borgach amalga oshirasiz' ||
-    rawSubBtn === "Oldindan to'lov talab qilinmaydi" ||
-    rawSubBtn === "Buyurtmani topshirishda to'lov qilasiz"
-      ? t.public.defaultSubButton
-      : rawSubBtn;
+    : rawSubBtn;
   // Default footer note uses the brand name from admin settings
   const displayFooterText =
     kaaActive && product.footerText && /barcha huquqlar himoyalangan/i.test(product.footerText)
