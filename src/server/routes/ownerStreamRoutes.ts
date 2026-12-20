@@ -12,6 +12,9 @@ import { invalidateLandingCacheOnWrite } from '../landingCache.ts';
 import { normalizeCoverImage, normalizeStreamChannelOverride, normalizeStreamIdOverride } from '../../lib/deliveryChannel.ts';
 import { LANDING_TEMPLATES } from '../../lib/landingTemplates.ts';
 import { normalizeStreamLandingTheme } from '../../lib/landingTheme.ts';
+import { isCatalogProduct } from '../../lib/productType.ts';
+
+const CATALOG_PRODUCT_STREAM_ERROR = 'Oqim faqat CPA mahsulot uchun yaratiladi. Katalog mahsulotini tanlab bo‘lmaydi.';
 
 type StreamOverrides = {
   landingTemplate: string | null;
@@ -184,6 +187,9 @@ router.post('/', requirePermission('products.create'), async (req: AuthRequest, 
     if (prodRows.length === 0) {
       return res.status(404).json({ error: 'Tanlangan mahsulot topilmadi.' });
     }
+    if (isCatalogProduct(prodRows[0])) {
+      return res.status(400).json({ error: CATALOG_PRODUCT_STREAM_ERROR });
+    }
 
     const overrides = parseStreamOverrides(req.body, null);
     if (overrides.error) return res.status(400).json({ error: overrides.error });
@@ -295,6 +301,10 @@ router.put('/:id', requirePermission('products.edit'), async (req: AuthRequest, 
     const prodRows = await db.select().from(products).where(eq(products.id, productId)).limit(1);
     if (prodRows.length === 0) {
       return res.status(404).json({ error: 'Tanlangan mahsulot topilmadi.' });
+    }
+    // Existing streams keep their product; switching to a catalog product is not allowed
+    if (productId !== existingRows[0].productId && isCatalogProduct(prodRows[0])) {
+      return res.status(400).json({ error: CATALOG_PRODUCT_STREAM_ERROR });
     }
 
     const overrides = parseStreamOverrides(req.body, existingRows[0]);

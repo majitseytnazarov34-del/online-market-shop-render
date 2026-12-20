@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { CONFIRMED_STATUS_GROUP, leadMatchesStatusFilter } from '../../../lib/leadStatusFilter.ts';
 import {
   ShoppingBag,
   Search,
@@ -102,9 +103,11 @@ const LeadProductThumb: React.FC<{
 
 interface LeadsViewProps {
   userRole?: string;
+  /** Status filter to open with ('all', a single status or the 'confirmed' group), e.g. from the statistics cards */
+  initialStatus?: string;
 }
 
-export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
+export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN', initialStatus }) => {
   const { t, dateLocale, language } = useLanguage();
   const bucketTx = getLeadBucketTexts(language);
   const statusList: { key: LeadStatus; label: string; color: string; headerAccent: string }[] = [
@@ -161,7 +164,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
     direct: 0,
     affiliate: 0,
   });
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [selectedStatus, setSelectedStatus] = useState<string>(initialStatus || 'all');
   // Active / archived / test orders (archived & test are excluded from dashboard statistics)
   const [bucket, setBucket] = useState<LeadBucket>('active');
   const [bucketCounts, setBucketCounts] = useState<Record<LeadBucket, number>>({ active: 0, archived: 0, test: 0 });
@@ -274,7 +277,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
       const updated = prev.map(item =>
         item.id === lead.id ? { ...item, status: newStatus } : item
       );
-      if (selectedStatus !== 'all' && selectedStatus !== newStatus) {
+      if (!leadMatchesStatusFilter(newStatus, selectedStatus)) {
         return updated.filter(item => item.id !== lead.id);
       }
       return updated;
@@ -686,6 +689,21 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN' }) => {
             {statusCounts.total || 0}
           </span>
         </button>
+
+        {selectedStatus === CONFIRMED_STATUS_GROUP && (
+          <button
+            type="button"
+            aria-pressed="true"
+            title={bucketTx.confirmedGroupHint}
+            data-testid="leads-confirmed-group-tab"
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 whitespace-nowrap transition flex items-center gap-1.5 cursor-default bg-amber-500 text-black shadow-md shadow-amber-500/20"
+          >
+            <span>{bucketTx.confirmedGroupTab}</span>
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-black/15">
+              {(statusCounts.tasdiqlandi || 0) + (statusCounts.yetkazishda || 0) + (statusCounts.yakunlandi || 0)}
+            </span>
+          </button>
+        )}
 
         {statusList.map(st => {
           const count = st.key === 'Yangi' ? statusCounts.yangi

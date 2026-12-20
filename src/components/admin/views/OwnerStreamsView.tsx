@@ -34,6 +34,7 @@ import { AutoRedirectBar } from '../../public/AutoRedirectBar.tsx';
 import { getStreamAbTexts } from '../../../i18n/streamAbTexts.ts';
 import { getLandingThemeTexts } from '../../../i18n/landingThemeTexts.ts';
 import { LANDING_TEMPLATES } from '../../../lib/landingTemplates.ts';
+import { isCatalogProduct } from '../../../lib/productType.ts';
 import { blobToDataUrl, optimizeImageBlob } from '../../../lib/imageOptimize.ts';
 import {
   AUTO_REDIRECT_DEFAULT_SECONDS,
@@ -167,9 +168,17 @@ export const OwnerStreamsView: React.FC = () => {
     return set;
   }, []);
 
+  // Streams are created for CPA products only; catalog products never appear in the picker
+  // (an old stream already bound to a catalog product keeps it while being edited).
+  const cpaProducts = useMemo(() => products.filter(p => !isCatalogProduct(p)), [products]);
+  const streamProductOptions = useMemo(() => {
+    const keep = editingStream ? products.find(p => p.id === editingStream.productId) : undefined;
+    return keep && isCatalogProduct(keep) ? [...cpaProducts, keep] : cpaProducts;
+  }, [cpaProducts, products, editingStream]);
+
   const openCreateModal = () => {
     setEditingStream(null);
-    const defaultProd = products[0];
+    const defaultProd = cpaProducts[0];
     setFormProductId(defaultProd ? String(defaultProd.id) : '');
     setFormName('');
     setFormSocialName('Telegram');
@@ -343,8 +352,8 @@ export const OwnerStreamsView: React.FC = () => {
   };
 
   const selectedPreviewProduct = useMemo(
-    () => products.find(p => String(p.id) === String(formProductId)) || products[0] || null,
-    [products, formProductId]
+    () => products.find(p => String(p.id) === String(formProductId)) || cpaProducts[0] || null,
+    [products, cpaProducts, formProductId]
   );
 
   // Auto-translate the selected product into Karakalpak until the admin edits the text
@@ -482,7 +491,7 @@ export const OwnerStreamsView: React.FC = () => {
         <button
           type="button"
           onClick={openCreateModal}
-          disabled={products.length === 0}
+          disabled={cpaProducts.length === 0}
           className="min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs sm:text-sm tracking-wide shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 shrink-0 cursor-pointer transition disabled:opacity-50"
         >
           <Plus className="w-4 h-4 shrink-0" />
@@ -538,7 +547,7 @@ export const OwnerStreamsView: React.FC = () => {
             <Link2 className="w-7 h-7" />
           </div>
           <p className="text-sm text-slate-600 dark:text-zinc-300 font-medium">{t.ownerStreams.emptyList}</p>
-          {products.length > 0 && (
+          {cpaProducts.length > 0 && (
             <button
               type="button"
               onClick={openCreateModal}
@@ -780,7 +789,7 @@ export const OwnerStreamsView: React.FC = () => {
                         }}
                         className="w-full min-h-[42px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                       >
-                        {products.map(p => (
+                        {streamProductOptions.map(p => (
                           <option key={p.id} value={p.id}>
                             {p.title} ({p.slug})
                           </option>

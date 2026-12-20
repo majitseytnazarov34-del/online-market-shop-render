@@ -25,9 +25,34 @@ import {
 import { apiRequest } from '../../../lib/api.ts';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import { useTheme } from '../../../theme/ThemeContext.tsx';
+import { getLeadBucketTexts } from '../../../i18n/leadBucketTexts.ts';
+import { CONFIRMED_STATUS_GROUP } from '../../../lib/leadStatusFilter.ts';
 
-export const AnalyticsView: React.FC = () => {
-  const { t, dateLocale } = useLanguage();
+interface AnalyticsViewProps {
+  /** Opens "Buyurtmalar (Lidlar)" filtered by a status ('all', a status or the 'confirmed' group) */
+  onOpenLeads?: (status: string) => void;
+}
+
+export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onOpenLeads }) => {
+  const { t, dateLocale, language } = useLanguage();
+  const openLeadsLabel = getLeadBucketTexts(language).openInOrders;
+  const statCardClass =
+    'bg-slate-50 dark:bg-[#222227] p-3 rounded-xl border border-slate-200 dark:border-[#32343d]';
+  const clickableCardClass = `${statCardClass} text-left w-full cursor-pointer transition hover:border-amber-400 dark:hover:border-amber-500/60 hover:bg-amber-50/60 dark:hover:bg-[#26262c] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500`;
+  const renderStatCard = (status: string, testId: string, children: React.ReactNode) =>
+    onOpenLeads ? (
+      <button
+        type="button"
+        data-testid={testId}
+        title={openLeadsLabel}
+        onClick={() => onOpenLeads(status)}
+        className={clickableCardClass}
+      >
+        {children}
+      </button>
+    ) : (
+      <div className={statCardClass}>{children}</div>
+    );
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
   const [data, setData] = useState<any>(null);
@@ -101,18 +126,30 @@ export const AnalyticsView: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="bg-slate-50 dark:bg-[#222227] p-3 rounded-xl border border-slate-200 dark:border-[#32343d]">
-              <span className="text-slate-500 dark:text-zinc-400 block mb-1">{t.analytics.totalReceivedLeads}</span>
-              <span className="text-xl font-black text-slate-900 dark:text-white tabular-nums">{overview.totalLeads} {t.common.countSuffix}</span>
-            </div>
-            <div className="bg-slate-50 dark:bg-[#222227] p-3 rounded-xl border border-slate-200 dark:border-[#32343d]">
-              <span className="text-slate-500 dark:text-zinc-400 block mb-1">{t.analytics.confirmedOrders}</span>
-              <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">{overview.confirmedLeads + overview.completedLeads} {t.common.countSuffix}</span>
-            </div>
-            <div className="bg-slate-50 dark:bg-[#222227] p-3 rounded-xl border border-slate-200 dark:border-[#32343d]">
-              <span className="text-slate-500 dark:text-zinc-400 block mb-1">{t.analytics.cancelledOrders}</span>
-              <span className="text-xl font-black text-red-600 dark:text-red-400 tabular-nums">{overview.cancelledLeads} {t.common.countSuffix}</span>
-            </div>
+            {renderStatCard(
+              'all',
+              'analytics-card-total',
+              <>
+                <span className="text-slate-500 dark:text-zinc-400 block mb-1">{t.analytics.totalReceivedLeads}</span>
+                <span className="text-xl font-black text-slate-900 dark:text-white tabular-nums">{overview.totalLeads} {t.common.countSuffix}</span>
+              </>
+            )}
+            {renderStatCard(
+              CONFIRMED_STATUS_GROUP,
+              'analytics-card-confirmed',
+              <>
+                <span className="text-slate-500 dark:text-zinc-400 block mb-1">{t.analytics.confirmedOrders}</span>
+                <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">{overview.confirmedLeads + overview.completedLeads} {t.common.countSuffix}</span>
+              </>
+            )}
+            {renderStatCard(
+              'Bekor qilindi',
+              'analytics-card-cancelled',
+              <>
+                <span className="text-slate-500 dark:text-zinc-400 block mb-1">{t.analytics.cancelledOrders}</span>
+                <span className="text-xl font-black text-red-600 dark:text-red-400 tabular-nums">{overview.cancelledLeads} {t.common.countSuffix}</span>
+              </>
+            )}
             <div className="bg-slate-50 dark:bg-[#222227] p-3 rounded-xl border border-slate-200 dark:border-[#32343d]">
               <span className="text-slate-500 dark:text-zinc-400 block mb-1">{t.analytics.totalSalesVolume}</span>
               <span className="text-lg font-black text-slate-900 dark:text-white tabular-nums">{overview.totalSales.toLocaleString(dateLocale)} {t.common.currency}</span>

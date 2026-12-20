@@ -484,17 +484,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         <ArrowLeftRight className="w-4 h-4" />
       </button>
 
-      <button
-        type="button"
-        onClick={e => {
-          e.stopPropagation();
-          handleDuplicate(p);
-        }}
-        title={t.products.duplicateTooltip}
-        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#222227] dark:hover:bg-[#2b2c33] border border-slate-200 dark:border-[#32343d] text-slate-700 dark:text-zinc-300 transition cursor-pointer"
-      >
-        <Copy className="w-4 h-4" />
-      </button>
+      {/* "Nusxa olish" only on catalog cards; CPA cards don't offer duplication */}
+      {isCatalogList && (
+        <button
+          type="button"
+          onClick={e => {
+            e.stopPropagation();
+            handleDuplicate(p);
+          }}
+          title={t.products.duplicateTooltip}
+          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#222227] dark:hover:bg-[#2b2c33] border border-slate-200 dark:border-[#32343d] text-slate-700 dark:text-zinc-300 transition cursor-pointer"
+        >
+          <Copy className="w-4 h-4" />
+        </button>
+      )}
 
       <button
         type="button"
@@ -532,17 +535,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-          {userRole === 'SUPER_ADMIN' && products.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setIsResetModalOpen(true)}
-              className="px-3.5 py-2.5 min-h-[42px] rounded-xl bg-red-50 hover:bg-red-600 text-red-700 hover:text-white border border-red-200 dark:bg-red-950/50 dark:hover:bg-red-600 dark:text-red-300 dark:border-red-500/30 font-semibold text-xs transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.products.clearTestProducts}</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => {
@@ -654,29 +646,44 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 md:pb-0">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 whitespace-nowrap mr-1 hidden sm:inline">
-              {t.products.sortLabel}
-            </span>
-            {sortOptions.map(opt => {
-              const Icon = opt.icon;
-              const isActive = sortMode === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => setSortMode(opt.key)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-[11px] font-bold border transition whitespace-nowrap shrink-0 cursor-pointer ${
-                    isActive
-                      ? 'bg-amber-500 text-black border-amber-500 shadow-sm shadow-amber-500/20'
-                      : 'bg-slate-50 dark:bg-[#141417] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-[#32343d] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#222227]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{opt.label}</span>
-                </button>
-              );
-            })}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 md:pb-0 min-w-0">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 whitespace-nowrap mr-1 hidden sm:inline">
+                {t.products.sortLabel}
+              </span>
+              {sortOptions.map(opt => {
+                const Icon = opt.icon;
+                const isActive = sortMode === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setSortMode(opt.key)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-[11px] font-bold border transition whitespace-nowrap shrink-0 cursor-pointer ${
+                      isActive
+                        ? 'bg-amber-500 text-black border-amber-500 shadow-sm shadow-amber-500/20'
+                        : 'bg-slate-50 dark:bg-[#141417] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-[#32343d] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#222227]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Destructive action kept away from "+ New product"; still opens the confirmation modal (SUPER_ADMIN only) */}
+            {userRole === 'SUPER_ADMIN' && products.length > 0 && (
+              <button
+                type="button"
+                data-testid="products-clear-test"
+                onClick={() => setIsResetModalOpen(true)}
+                className="sm:ml-auto px-3 py-1.5 min-h-[34px] rounded-xl bg-transparent hover:bg-red-50 dark:hover:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-500/30 font-semibold text-[11px] transition flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.products.clearTestProducts}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

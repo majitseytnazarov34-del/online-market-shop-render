@@ -219,6 +219,7 @@ import {
   resolveCatalogSupport,
 } from '../../lib/catalogDelivery.ts';
 import { isStatisticsLead, leadBucketOf, normalizeLeadBucket } from '../../lib/leadBuckets.ts';
+import { CONFIRMED_STATUS_GROUP, leadMatchesStatusFilter } from '../../lib/leadStatusFilter.ts';
 import {
   catalogCategories,
   normalizeHomeLayout,
@@ -4209,6 +4210,29 @@ async function runTests() {
           'settings' in reset && reset.settings.homeLayout === 'split' && reset.settings.homeHeroProductId === null &&
           reset.settings.homeHeroCta === 'Buyurtma berish',
         'Test 107: home page layout — split / slider / minimal, banner product fallback, settings validation and defaults'
+      );
+    }
+
+    // 108. Statistics card → orders filter: single status, "all" and the confirmed group (confirmed + delivery + completed)
+    {
+      const group = ['Yangi', 'Tasdiqlandi', 'Yetkazishga berildi', 'Yakunlandi', 'Bekor qilindi'].filter(st =>
+        leadMatchesStatusFilter(st, CONFIRMED_STATUS_GROUP)
+      );
+      const exported = filterLeadsForExport(
+        [
+          { id: 1, status: 'Tasdiqlandi' },
+          { id: 2, status: 'Yakunlandi' },
+          { id: 3, status: 'Bekor qilindi' },
+          { id: 4, status: 'Yangi' },
+        ] as any,
+        { status: CONFIRMED_STATUS_GROUP }
+      );
+      assert(
+        group.join('|') === 'Tasdiqlandi|Yetkazishga berildi|Yakunlandi' &&
+          leadMatchesStatusFilter('Bekor qilindi', 'Bekor qilindi') && !leadMatchesStatusFilter('Yangi', 'Bekor qilindi') &&
+          leadMatchesStatusFilter('Yangi', 'all') && leadMatchesStatusFilter('Yangi', '') &&
+          exported.map((l: any) => l.id).join(',') === '1,2',
+        'Test 108: orders status filter — single status, all, and the "confirmed" group used by the statistics cards'
       );
     }
 

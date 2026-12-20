@@ -55,6 +55,7 @@ import {
   evaluateCommissionForStatusChange,
   TrafficSourceType,
 } from '../../lib/affiliateCommission.ts';
+import { leadMatchesStatusFilter } from '../../lib/leadStatusFilter.ts';
 
 const router = Router();
 
@@ -904,7 +905,7 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
       filtered = filtered.filter(l => (l.sourceType === 'affiliate' ? 'affiliate' : 'direct') === sourceFilter);
     }
     if (status && status !== 'all') {
-      filtered = filtered.filter(l => l.status === status);
+      filtered = filtered.filter(l => leadMatchesStatusFilter(l.status, String(status)));
     }
     if (productId && productId !== 'all') {
       filtered = filtered.filter(l => l.productId === Number(productId));

@@ -78,6 +78,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
   const integrationsTx = getIntegrationsTexts(language);
   const organicTx = getOrganicTexts(language);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
+  // Status filter the orders list opens with when reached from a statistics card (reset by normal navigation)
+  const [leadsInitialStatus, setLeadsInitialStatus] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (activeTab !== 'leads') setLeadsInitialStatus(undefined);
+  }, [activeTab]);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [telegramStatus, setTelegramStatus] = useState<TelegramStatus | null>(null);
   const [isCheckingTelegram, setIsCheckingTelegram] = useState(false);
@@ -207,6 +212,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
     : navGroups;
 
   const handleNavClick = (id: string) => {
+    setLeadsInitialStatus(undefined);
     setActiveTab(id);
     setIsMobileMenuOpen(false);
     setNavQuery('');
@@ -504,14 +510,22 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
             canManageCpaNetworks={canManageCpaNetworks}
           />
         )}
-        {activeTab === 'leads' && <LeadsView userRole={user.role} />}
+        {activeTab === 'leads' && <LeadsView userRole={user.role} initialStatus={leadsInitialStatus} />}
         {activeTab === 'vendors' && <VendorsView />}
         {activeTab === 'affiliates' && <AffiliatesView />}
         {activeTab === 'owner-streams' && <OwnerStreamsView />}
         {activeTab === 'cpa-networks' && canManageCpaNetworks && <CpaNetworksView />}
         {activeTab === 'integrations' && canManageCpaNetworks && <IntegrationsView />}
         {activeTab === 'campaigns' && <CampaignsView />}
-        {activeTab === 'analytics' && <AnalyticsView />}
+        {activeTab === 'analytics' && (
+          <AnalyticsView
+            onOpenLeads={status => {
+              setLeadsInitialStatus(status);
+              setActiveTab('leads');
+              window.scrollTo({ top: 0 });
+            }}
+          />
+        )}
         {activeTab === 'organic-stats' && <OrganicStatsView />}
         {activeTab === 'admins' && <AdminsView />}
         {activeTab === 'meta' && <MetaIntegrationView />}

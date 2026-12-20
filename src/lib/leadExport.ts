@@ -1,4 +1,5 @@
 import { analyzeLeadQuality, cleanPhoneString } from './leadValidation.ts';
+import { leadMatchesStatusFilter } from './leadStatusFilter.ts';
 
 export type LeadExportQualityFilter = 'all' | 'valid' | 'suspicious';
 export type LeadExportSourceFilter = 'all' | 'direct' | 'affiliate';
@@ -168,7 +169,7 @@ export function filterLeadsForExport<T extends ExportableLeadRecord>(
   const queryDigits = query.replace(/\D/g, '');
 
   return allLeads.filter(lead => {
-    if (statusFilter && statusFilter !== 'all' && lead.status !== statusFilter) {
+    if (!leadMatchesStatusFilter(lead.status, statusFilter)) {
       return false;
     }
 
