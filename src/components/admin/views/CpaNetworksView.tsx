@@ -36,6 +36,9 @@ import type {
 } from '../../../types/index.ts';
 import { ExternalCpaPricingEditor } from './cpa/ExternalCpaPricingEditor.tsx';
 import { HUNDREDK_LEADS_ENDPOINT, HUNDREDK_TARGET_ENDPOINT, hundredkEndpointKind, is100kNetwork } from '../../../lib/cpa100k.ts';
+import { isSotuvchiNetwork, SOTUVCHI_ORDER_URL } from '../../../lib/cpaSotuvchi.ts';
+import { getSotuvchiTexts } from '../../../i18n/sotuvchiTexts.ts';
+import { SotuvchiNetworkTools, SotuvchiSettings } from './cpa/SotuvchiPanels.tsx';
 
 /** Same rule as normalizeCpaSlug on the server (used to recognise a new "100k.uz" network). */
 function normalizeSlugClient(raw: string): string {
@@ -310,6 +313,7 @@ function NetworkFormModal({
   onSaved: (network: CpaNetwork) => void;
 }) {
   const [form, setForm] = useState<FormState>(initial);
+  const { language } = useLanguage();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testOfferId, setTestOfferId] = useState('');
@@ -318,11 +322,14 @@ function NetworkFormModal({
   const set = (patch: Partial<FormState>) => setForm(prev => ({ ...prev, ...patch }));
   // 100k.uz Lead Source API gets its own form block (Basic Auth, endpoint, webhook); other networks keep the generic one
   const hundredk = form.mode === 'api' && is100kNetwork({ slug: normalizeSlugClient(form.slug || form.name), apiUrl: form.apiUrl });
+  // Sotuvchi.com API v2: fixed endpoints + Bearer key + signed webhooks (its own block, like 100k.uz)
+  const sotuvchi = form.mode === 'api' && !hundredk && isSotuvchiNetwork({ slug: normalizeSlugClient(form.slug || form.name), apiUrl: form.apiUrl });
 
   /** Shared by "Save" and "Test": returns the request body or an error message. */
   const buildBody = (): { body?: Record<string, unknown>; error?: string } => {
     if (form.name.trim().length < 2) return { error: tx.fieldName };
-    if (form.mode === 'api' && !hundredk && !looksLikeHttpUrl(form.apiUrl.trim())) return { error: `${tx.fieldApiUrl}: http(s)://…` };
+    if (form.mode === 'api' && !hundredk && !sotuvchi && !looksLikeHttpUrl(form.apiUrl.trim())) return { error: `${tx.fieldApiUrl}: http(s)://…` };
+    if (sotuvchi && !form.authToken.trim() && (!form.authTokenHint || form.clearToken)) return { error: getSotuvchiTexts(language).apiKey };
     if (hundredk && !form.authUsername.trim()) return { error: tx.hkUsername };
     if (hundredk && !form.authToken.trim() && (!form.authTokenHint || form.clearToken)) return { error: tx.hkPassword };
     if (form.redirectUrlTemplate.trim() && !looksLikeHttpUrl(form.redirectUrlTemplate.trim())) return { error: `${tx.fieldRedirectUrl}: http(s)://…` };
@@ -366,6 +373,18 @@ function NetworkFormModal({
       body.authUsername = form.authUsername.trim();
       // the Basic Auth password keeps spaces as typed
       if (form.authToken) body.authToken = form.authToken;
+      if (form.webhookSecret.trim()) body.webhookSecret = form.webhookSecret.trim();
+      else if (form.clearWebhookSecret) body.webhookSecret = '';
+    }
+    if (sotuvchi) {
+      // "Sotuvchi.com" with an empty code → slug "sotuvchi" (webhook: /api/cpa/webhook/sotuvchi)
+      if (!form.id && !form.slug.trim()) body.slug = 'sotuvchi';
+      body.apiUrl = SOTUVCHI_ORDER_URL;
+      body.httpMethod = 'POST';
+      body.bodyFormat = 'json';
+      body.authType = 'bearer';
+      body.authHeaderName = '';
+      body.phoneFormat = '998';
       if (form.webhookSecret.trim()) body.webhookSecret = form.webhookSecret.trim();
       else if (form.clearWebhookSecret) body.webhookSecret = '';
     }
@@ -474,7 +493,19 @@ function NetworkFormModal({
           <HundredkSettings form={form} set={set} tx={tx} />
         )}
 
-        {form.mode === 'api' && !hundredk && (
+        {sotuvchi && (
+          <SotuvchiSettings
+            form={form}
+            set={set}
+            emptyPlaceholder={tx.tokenEmpty}
+            willClearPlaceholder={tx.tokenWillClear}
+            clearLabel={tx.clear}
+            undoLabel={tx.undo}
+            safeHint={tx.fieldTokenSafeHint}
+          />
+        )}
+
+        {form.mode === 'api' && !hundredk && !sotuvchi && (
           <div className="space-y-4 p-4 rounded-2xl bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-[#2e2f36]">
             <label className={LABEL}>
               {tx.fieldApiUrl}
@@ -884,6 +915,7 @@ function BindingFormModal({
   onSaved: (binding: ExternalCpaProduct) => void;
 }) {
   const [form, setForm] = useState<BindingFormState>(initial);
+  const sotuvchiTx = getSotuvchiTexts(useLanguage().language);
   const [options, setOptions] = useState<LocalProductOption[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -987,7 +1019,7 @@ function BindingFormModal({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <label className={LABEL}>
-            {tx.bindingExtOffer}
+            {network?.isSotuvchi && network.mode === 'api' ? sotuvchiTx.offerIdLabel : tx.bindingExtOffer}
             <input className={`${INPUT} mt-1 font-mono`} value={form.offerId} onChange={e => set({ offerId: e.target.value })} placeholder="12345" data-testid="cpa-binding-offer" />
           </label>
           <label className={LABEL}>
@@ -995,11 +1027,11 @@ function BindingFormModal({
             <input className={`${INPUT} mt-1 font-mono`} value={form.externalProductId} onChange={e => set({ externalProductId: e.target.value })} placeholder="P-77" data-testid="cpa-binding-ext-product" />
           </label>
           <label className={LABEL}>
-            {network?.is100k && network.mode === 'api' ? `${tx.bindingExtFlow} · stream_id` : tx.bindingExtFlow}
+            {network?.is100k && network.mode === 'api' ? `${tx.bindingExtFlow} · stream_id` : network?.isSotuvchi && network.mode === 'api' ? sotuvchiTx.streamLabel : tx.bindingExtFlow}
             <input className={`${INPUT} mt-1 font-mono`} value={form.externalFlowId} onChange={e => set({ externalFlowId: e.target.value })} placeholder={network?.is100k ? '12345' : 'flow-1'} data-testid="cpa-binding-flow" />
           </label>
         </div>
-        {network?.mode !== 'redirect' && <p className={HINT}>{network?.is100k ? tx.hkStreamHint : tx.bindingIdsHint}</p>}
+        {network?.mode !== 'redirect' && <p className={HINT}>{network?.is100k ? tx.hkStreamHint : network?.isSotuvchi ? sotuvchiTx.bindingHint : tx.bindingIdsHint}</p>}
 
         {(network?.mode === 'redirect' || form.streamUrl) && (
           <label className={LABEL}>
@@ -1454,6 +1486,9 @@ export const CpaNetworksView: React.FC = () => {
                 </code>
                 <p className="text-[10px] text-slate-500 dark:text-zinc-500 leading-snug">{tx.postbackHint}</p>
               </div>
+              {n.isSotuvchi && n.mode === 'api' && (
+                <SotuvchiNetworkTools network={n} onNetwork={u => setNetworks(prev => prev.map(x => (x.id === u.id ? u : x)))} />
+              )}
               {n.is100k && n.webhookUrl && (
                 <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-500/5 border border-emerald-200 dark:border-emerald-500/30 space-y-2" data-testid={`cpa-webhook-${n.slug}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">

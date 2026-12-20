@@ -672,6 +672,8 @@ router.post('/submit', async (req, res) => {
       metaAdsetId: effectiveMetaAdsetId,
       metaAdId: effectiveMetaAdId,
       fbclid: effectiveFbclid,
+      fbp: resolvedFbp ? resolvedFbp.slice(0, 200) : null,
+      fbc: resolvedFbc ? resolvedFbc.slice(0, 500) : null,
       landingPage: effectiveLandingPage,
       referrer: cleanOpt(referrer),
       ipAddress: clientIp,

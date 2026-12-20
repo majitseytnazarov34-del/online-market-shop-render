@@ -252,6 +252,30 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS cpa_status_note text;
     `);
     await pool.query(`CREATE INDEX IF NOT EXISTS leads_cpa_external_order_idx ON leads (cpa_network_id, cpa_external_order_id);`);
+    // Sotuvchi.com: orders sync cursor, offers cache, admin alerts, webhook event dedupe, Meta ids on orders
+    await pool.query(`
+      ALTER TABLE cpa_networks
+        ADD COLUMN IF NOT EXISTS sync_cursor text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS last_synced_at timestamp,
+        ADD COLUMN IF NOT EXISTS offers_cache text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS offers_cached_at timestamp,
+        ADD COLUMN IF NOT EXISTS alerts text NOT NULL DEFAULT '[]';
+    `);
+    await pool.query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS fbp text, ADD COLUMN IF NOT EXISTS fbc text;`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS cpa_webhook_events (
+        id serial PRIMARY KEY,
+        network_id integer REFERENCES cpa_networks(id) ON DELETE CASCADE,
+        event_id text NOT NULL,
+        event text NOT NULL DEFAULT '',
+        status text NOT NULL DEFAULT 'received',
+        payload text NOT NULL DEFAULT '',
+        error_message text NOT NULL DEFAULT '',
+        created_at timestamp NOT NULL DEFAULT now(),
+        processed_at timestamp
+      );
+    `);
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS cpa_webhook_events_net_event_unique ON cpa_webhook_events (network_id, event_id);`);
     // Integrations page: Telegram copy per CPA binding, custom integrations, delivery logs
     await pool.query(`
       ALTER TABLE external_cpa_products

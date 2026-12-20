@@ -26,6 +26,14 @@ import {
   is100kNetwork,
   HUNDREDK_TARGET_ENDPOINT,
 } from '../lib/cpa100k.ts';
+import { interpretSotuvchiOrderResponse, isSotuvchiNetwork, SOTUVCHI_ORDER_URL } from '../lib/cpaSotuvchi.ts';
+import {
+  addNetworkAlert,
+  buildSotuvchiOrderRequest,
+  checkSotuvchiConnection,
+  parseNetworkAlerts,
+  sotuvchiCall,
+} from './sotuvchiService.ts';
 
 export type CpaNetworkRow = typeof cpaNetworks.$inferSelect;
 export type ExternalCpaProductRow = typeof externalCpaProducts.$inferSelect;
@@ -607,7 +615,9 @@ export function validateCpaNetworkInput(body: any, existing?: CpaNetworkRow | nu
   if (slug.length < 2) slug = `network-${Date.now().toString(36)}`; // e.g. a Cyrillic-only name
 
   const mode: CpaMode = (body?.mode ?? existing?.mode) === 'redirect' ? 'redirect' : 'api';
-  const apiUrl = body?.apiUrl !== undefined ? str(body.apiUrl, 1000) : existing?.apiUrl || '';
+  let apiUrl = body?.apiUrl !== undefined ? str(body.apiUrl, 1000) : existing?.apiUrl || '';
+  // Sotuvchi.com: orders always go to https://sotuvchi.com/api/v2/order (the field may be left empty)
+  if (isSotuvchiNetwork({ slug, apiUrl }) && mode === 'api') apiUrl = SOTUVCHI_ORDER_URL;
   const redirectUrlTemplate =
     body?.redirectUrlTemplate !== undefined ? str(body.redirectUrlTemplate, 1000) : existing?.redirectUrlTemplate || '';
 
@@ -657,6 +667,12 @@ export function validateCpaNetworkInput(body: any, existing?: CpaNetworkRow | nu
     if (!authUsername) return { error: '100k.uz uchun HTTP Basic Auth Username kiriting.' };
     if (!authToken) return { error: '100k.uz uchun HTTP Basic Auth Password kiriting.' };
     if (/[:\r\n]/.test(authUsername)) return { error: 'Username ichida ":" yoki qator ko‘chishi bo‘lmasligi kerak.' };
+  } else if (isSotuvchiNetwork({ slug, apiUrl }) && mode === 'api') {
+    // Sotuvchi.com API v2: always "Authorization: Bearer <API key>"
+    authType = 'bearer';
+    authHeaderName = '';
+    authUsername = existing?.authUsername || '';
+    if (!authToken) return { error: 'Sotuvchi.com uchun API kalit (Bearer token) kiriting.' };
   } else if (authType === 'basic') {
     if (!authUsername) return { error: 'HTTP Basic Auth uchun Username kiriting.' };
   } else {
@@ -747,7 +763,12 @@ export function serializeCpaNetwork(n: CpaNetworkRow, baseUrl: string | null) {
     webhookSecret: '',
     webhookSecretHint: secretHint(n.webhookSecret || ''),
     is100k: is100kNetwork(n),
-    webhookUrl: is100kNetwork(n) ? build100kWebhookUrl(baseUrl, n.slug) : '',
+    isSotuvchi: isSotuvchiNetwork(n),
+    webhookUrl: is100kNetwork(n) || isSotuvchiNetwork(n) ? build100kWebhookUrl(baseUrl, n.slug) : '',
+    alerts: parseNetworkAlerts(n.alerts),
+    lastSyncedAt: n.lastSyncedAt ?? null,
+    syncCursor: n.syncCursor || '',
+    offersCachedAt: n.offersCachedAt ?? null,
     fieldMapping: safeJsonObject(n.fieldMapping),
     extraParams: safeJsonObject(n.extraParams),
     phoneFormat: n.phoneFormat,
@@ -1090,6 +1111,76 @@ export async function dispatchLeadToCpaNetwork(
     return { status: 'redirected', redirectUrl: url };
   }
 
+  // Sotuvchi.com API v2: POST /order, Bearer token, answers branched on `code`
+  if (isSotuvchiNetwork(network)) {
+    const built = buildSotuvchiOrderRequest(network, {
+      offerId: ctx.offerId,
+      phone: ctx.phone,
+      name: ctx.name,
+      stream: ctx.flowId,
+      externalId: lead.leadUuid,
+      region: lead.region,
+      ip: lead.ipAddress,
+      clickId: lead.clickId,
+      fbclid: lead.fbclid,
+      fbp: lead.fbp,
+      fbc: lead.fbc,
+      userAgent: lead.userAgent,
+      eventSourceUrl: lead.landingPage,
+      adId: lead.metaAdId,
+      adSource: lead.utmSource,
+      campaignId: lead.metaCampaignId,
+      adsetId: lead.metaAdsetId,
+    });
+    if (!built.request) return fail(built.error || 'So‘rovni tayyorlab bo‘lmadi.');
+    const sreq = built.request;
+    const claimedS = await claimApiDelivery(lead.id, network.id, sreq.summary);
+    if (!claimedS) {
+      console.log(`[CPA] ${network.slug} lead=${lead.leadUuid}: dublikat yuborish to‘xtatildi (allaqachon yuborilgan yoki yuborilmoqda)`);
+      return { status: prior?.status === 'sent' ? 'sent' : 'pending', duplicate: true };
+    }
+    try {
+      const r = await sotuvchiCall(sreq, fetchImpl, { maxWaitMs: 20_000, retries: 2 });
+      const verdict = interpretSotuvchiOrderResponse(r.status, r.text);
+      if (verdict.message) console.log(`[CPA] ${network.slug} lead=${lead.leadUuid} HTTP ${r.status} code=${verdict.code || '-'} message=${verdict.message}`);
+      if (verdict.warnings.length) console.warn(`[CPA] ${network.slug} lead=${lead.leadUuid} warnings: ${verdict.warnings.join('; ')}`);
+      if (verdict.offerStopped) {
+        await addNetworkAlert(network.id, {
+          type: 'offer_stopped',
+          level: 'warning',
+          offerId: String(ctx.offerId || ''),
+          message: `Offer #${ctx.offerId} to‘xtatilgan (offer_stopped) — "${lead.productTitleSnapshot}" buyurtmasi qabul qilinmadi.`,
+        });
+      }
+      if (verdict.outcome === 'failed') {
+        return fail(verdict.reason, { httpStatus: r.status, responseBody: r.text.slice(0, 4000), requestSummary: sreq.summary, externalOrderId: verdict.externalId });
+      }
+      const note =
+        verdict.outcome === 'duplicate'
+          ? verdict.reason
+          : verdict.warnings.length
+            ? `Ogohlantirish: ${verdict.warnings.join('; ')}`.slice(0, 1000)
+            : '';
+      await upsertDelivery(lead.id, network.id, mode, {
+        status: 'sent',
+        httpStatus: r.status,
+        responseBody: r.text.slice(0, 4000),
+        requestSummary: sreq.summary,
+        errorMessage: note,
+        ...(verdict.externalId ? { externalOrderId: verdict.externalId } : {}),
+        lastAttemptAt: now,
+        countAttempt: true,
+      });
+      await setLeadCpa('sent', ['none', 'pending', 'failed', 'sent', 'skipped'], verdict.externalId ? { cpaExternalOrderId: verdict.externalId } : {});
+      console.log(`[CPA] ${network.slug} lead=${lead.leadUuid} ${verdict.outcome === 'duplicate' ? 'allaqachon qabul qilingan (409 duplicate_order)' : `yuborildi (HTTP ${r.status}, id=${verdict.externalId})`}`);
+      return { status: 'sent', ...(verdict.outcome === 'duplicate' ? { duplicate: true } : {}) };
+    } catch (err) {
+      const e = err as Error;
+      const reason = e?.name === 'TimeoutError' ? 'Sotuvchi.com 10 soniyada javob bermadi (timeout).' : `Ulanish xatosi: ${e?.message || e}`;
+      return fail(reason, { requestSummary: sreq.summary, httpStatus: null, responseBody: '' });
+    }
+  }
+
   const hundredk = is100kNetwork(network);
   if (hundredk && !String(ctx.flowId || ctx.offerId || '').trim()) {
     return fail('100k.uz stream_id kiritilmagan: mahsulot bog‘lamasida "Oqim ID" (stream_id) ni kiriting.');
@@ -1165,7 +1256,8 @@ export function applyStreamIdOverride(
 ): ExternalCpaProductRow {
   const sid = String(streamId || '').trim();
   if (!sid) return link;
-  return is100kNetwork(network) ? { ...link, externalFlowId: sid } : { ...link, offerId: sid };
+  // 100k.uz: stream_id; Sotuvchi.com: stream (oqim) code — both live in external_flow_id. Others: offer id.
+  return is100kNetwork(network) || isSotuvchiNetwork(network) ? { ...link, externalFlowId: sid } : { ...link, offerId: sid };
 }
 
 /** Webhook URL of the channel ('' when Targenix has none). Yuboraman falls back to the site's default webhook. */
@@ -1352,6 +1444,19 @@ export async function testCpaNetworkConnection(
   const started = Date.now();
   const ctx = sampleCpaOrderContext(offerId || 'TEST-OFFER');
   const done = (r: Omit<CpaTestResult, 'durationMs'>): CpaTestResult => ({ ...r, durationMs: Date.now() - started });
+
+  if (network.mode !== 'redirect' && isSotuvchiNetwork(network)) {
+    // Sotuvchi.com: the API key is checked with GET /me — no test order is created
+    const r = await checkSotuvchiConnection(network, fetchImpl);
+    return done({
+      ok: r.ok,
+      httpStatus: r.httpStatus,
+      request: 'GET https://apiv3.sotuvchi.com/api/v2/me\n{"Authorization":"Bearer ***"}',
+      response: r.account ? JSON.stringify(r.account) : '',
+      error: r.error,
+      externalId: null,
+    });
+  }
 
   let request: { url: string; method: 'GET' | 'POST'; headers: Record<string, string>; body?: string; summary: string };
   const hundredk = network.mode !== 'redirect' && is100kNetwork(network);

@@ -242,6 +242,9 @@ export const leads = pgTable('leads', {
   metaAdsetId: text('meta_adset_id'),
   metaAdId: text('meta_ad_id'),
   fbclid: text('fbclid'),
+  /** Meta browser ids at order time (_fbp / _fbc), forwarded to CPA networks that accept them */
+  fbp: text('fbp'),
+  fbc: text('fbc'),
   landingPage: text('landing_page'),
   referrer: text('referrer'),
   ipAddress: text('ip_address'),
@@ -681,6 +684,14 @@ export const cpaNetworks = pgTable('cpa_networks', {
   /** Required in every S2S postback (&secret=...) so nobody else can approve orders */
   postbackSecret: text('postback_secret').notNull(),
   notes: text('notes').notNull().default(''),
+  /** Sotuvchi.com: largest updated_at seen by the orders sync (GET /orders?updated_since=...) */
+  syncCursor: text('sync_cursor').notNull().default(''),
+  lastSyncedAt: timestamp('last_synced_at'),
+  /** Sotuvchi.com: cached getOffers answer (normalized JSON list) and when it was fetched */
+  offersCache: text('offers_cache').notNull().default(''),
+  offersCachedAt: timestamp('offers_cached_at'),
+  /** Admin warnings from the network (offer stopped, price changed, ...): JSON list, newest first, max 30 */
+  alerts: text('alerts').notNull().default('[]'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -784,6 +795,20 @@ export const leadIntegrations = pgTable('lead_integrations', {
   inboundToken: text('inbound_token').notNull().unique(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** Inbound CPA network webhooks (Sotuvchi.com): event_id makes every event processed only once. */
+export const cpaWebhookEvents = pgTable('cpa_webhook_events', {
+  id: serial('id').primaryKey(),
+  networkId: integer('network_id').references(() => cpaNetworks.id, { onDelete: 'cascade' }),
+  eventId: text('event_id').notNull(),
+  event: text('event').notNull().default(''),
+  /** received | processed | ignored | failed */
+  status: text('status').notNull().default('received'),
+  payload: text('payload').notNull().default(''),
+  errorMessage: text('error_message').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  processedAt: timestamp('processed_at'),
 });
 
 /** Telegram / webhook / inbound deliveries of integrations (CPA API deliveries stay in cpa_deliveries). */

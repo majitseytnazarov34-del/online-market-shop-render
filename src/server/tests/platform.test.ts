@@ -221,6 +221,23 @@ import {
 import { isStatisticsLead, leadBucketOf, normalizeLeadBucket } from '../../lib/leadBuckets.ts';
 import { CONFIRMED_STATUS_GROUP, leadMatchesStatusFilter } from '../../lib/leadStatusFilter.ts';
 import {
+  buildSotuvchiOrderPayload,
+  interpretSotuvchiOrderResponse,
+  isSotuvchiNetwork,
+  retryAfterMs,
+  SOTUVCHI_ORDER_URL,
+  sotuvchiPhone,
+  sotuvchiRegionId,
+  sotuvchiStatusUpdate,
+} from '../../lib/cpaSotuvchi.ts';
+import {
+  receiveSotuvchiWebhook,
+  signSotuvchiBody,
+  syncSotuvchiOrders,
+  verifySotuvchiSignature,
+} from '../sotuvchiService.ts';
+import { cpaWebhookEvents } from '../../db/schema.ts';
+import {
   catalogCategories,
   normalizeHomeLayout,
   parseHeroProductId,
@@ -4234,6 +4251,156 @@ async function runTests() {
           exported.map((l: any) => l.id).join(',') === '1,2',
         'Test 108: orders status filter — single status, all, and the "confirmed" group used by the statistics cards'
       );
+    }
+
+    // 109. Sotuvchi.com: phone / region_id / payload, `code` branching (201, 409, 422, 404, 429), HMAC webhook,
+    //      event_id dedupe, status mapping, orders back-sync; 100k.uz and Alijahon.uz keep their own paths
+    {
+      const pure =
+        sotuvchiPhone('+998 (90) 123-45-67') === '998901234567' && sotuvchiPhone('901234567') === '998901234567' &&
+        sotuvchiRegionId('Toshkent shahri') === 12 && sotuvchiRegionId('Toshkent viloyati') === 13 &&
+        sotuvchiRegionId('Farg‘ona viloyati') === 3 && sotuvchiRegionId('Qoraqalpog‘iston — Nókis qalası') === 8 &&
+        sotuvchiRegionId('Xorazm viloyati') === 14 && sotuvchiRegionId('Самарканд') === 9 && sotuvchiRegionId('Andijon') === 1 &&
+        sotuvchiRegionId('Surxondaryo viloyati') === 11 && sotuvchiRegionId('Sirdaryo viloyati') === 10 && sotuvchiRegionId('') === null &&
+        isSotuvchiNetwork({ slug: 'sotuvchi' }) && isSotuvchiNetwork({ slug: 'x', apiUrl: 'https://sotuvchi.com/api/v2/order' }) &&
+        !isSotuvchiNetwork({ slug: '100k' }) && !isSotuvchiNetwork({ slug: 'alijahon', apiUrl: 'https://alijahon.uz/api/order' }) &&
+        retryAfterMs('3') === 3000 && retryAfterMs('') === null && retryAfterMs('999', 30000) === 30000;
+      const pay = buildSotuvchiOrderPayload({ offerId: '512', phone: '+998901234567', name: 'Ali', stream: 'abc', externalId: 'uuid-1', region: 'Buxoro viloyati', clickId: 'ck', fbp: '', ip: '1.2.3.4' });
+      const badOffer = buildSotuvchiOrderPayload({ offerId: 'OFF-1', phone: '+998901234567' });
+      const created = interpretSotuvchiOrderResponse(201, '{"ok":true,"id":777,"warnings":["region_guessed"]}');
+      const dup = interpretSotuvchiOrderResponse(409, '{"ok":false,"code":"duplicate_order","message":"exists","id":777}');
+      const stopped = interpretSotuvchiOrderResponse(422, '{"ok":false,"code":"offer_stopped","message":"stopped"}');
+      const badPhone = interpretSotuvchiOrderResponse(422, '{"ok":false,"code":"invalid_phone","message":"bad"}');
+      const notFound = interpretSotuvchiOrderResponse(404, '{"ok":false,"code":"offer_not_found"}');
+      const limited = interpretSotuvchiOrderResponse(429, '{"ok":false,"code":"rate_limited"}');
+      const mapping =
+        sotuvchiStatusUpdate('new', 'Yangi', 0, null)?.leadStatus === 'Yangi' &&
+        sotuvchiStatusUpdate('confirmed', 'Yangi', 0, null)?.leadStatus === 'Tasdiqlandi' &&
+        sotuvchiStatusUpdate('sent', 'Tasdiqlandi', 0, null)?.leadStatus === 'Yetkazishga berildi' &&
+        sotuvchiStatusUpdate('delivered', 'Yetkazishga berildi', 0, null)?.leadStatus === 'Yakunlandi' &&
+        sotuvchiStatusUpdate('paid', 'Yakunlandi', 0, 45000)?.payout === 45000 &&
+        sotuvchiStatusUpdate('returned', 'Yakunlandi', 9, null)?.leadStatus === 'Bekor qilindi' &&
+        sotuvchiStatusUpdate('trash', 'Yangi', 0, null)?.cpaStatus === 'cancelled' &&
+        sotuvchiStatusUpdate(null, 'Yangi', 0, null) === null && sotuvchiStatusUpdate('sent', 'Yakunlandi', 0, null)?.leadStatus === 'Yakunlandi';
+      const body = '{"event":"webhook.test","event_id":"e1"}';
+      const sig = signSotuvchiBody(body, 'whsec');
+      const sigOld = signSotuvchiBody(body, 'whsec', Math.floor(Date.now() / 1000) - 600);
+      const sigChecks =
+        verifySotuvchiSignature(body, sig, 'whsec').ok && !verifySotuvchiSignature(body + ' ', sig, 'whsec').ok &&
+        !verifySotuvchiSignature(body, sig, 'other').ok && !verifySotuvchiSignature(body, sigOld, 'whsec').ok &&
+        !verifySotuvchiSignature(body, 't=1,v1=zz', 'whsec').ok && !verifySotuvchiSignature(body, sig, '').ok;
+      const vS = validateCpaNetworkInput({ name: 'Sotuvchi.com', slug: 'sotuvchi', mode: 'api', apiUrl: '', authType: 'none', authToken: 'sk-live-1', webhookSecret: 'whsec' });
+      const vSnoKey = validateCpaNetworkInput({ name: 'Sotuvchi.com', slug: 'sotuvchi', mode: 'api', apiUrl: '' });
+      const vAlij = validateCpaNetworkInput({ name: 'Alijahon.uz', slug: 'alijahon', mode: 'api', apiUrl: 'https://alijahon.uz/api/order', authType: 'api_key', authHeaderName: 'X-Api-Key', authToken: 'tok' });
+
+      // DB: dispatch → 201 id saved; 409 → "accepted", not resent; webhook signature / dedupe / statuses; back-sync
+      const suffix = crypto.randomBytes(3).toString('hex');
+      const [net] = await db.insert(cpaNetworks).values({
+        slug: `sotuvchi-t${suffix}`, name: 'Sotuvchi test', mode: 'api', isEnabled: true, apiUrl: SOTUVCHI_ORDER_URL,
+        httpMethod: 'POST', bodyFormat: 'json', authType: 'bearer', authToken: 'sk-test-9', webhookSecret: 'whsec-9',
+        fieldMapping: '{}', extraParams: '{}', phoneFormat: '998', postbackSecret: generatePostbackSecret(), notes: '',
+      } as any).returning();
+      const [prod] = await db.insert(products).values({
+        uuid: `prod-sot-${crypto.randomUUID()}`, title: 'Sotuvchi test', slug: `sot-${suffix}`, description: 'x', mainImage: '',
+        originalPrice: 300000, discountPrice: 199000, productType: 'cpa',
+      } as any).returning();
+      await db.insert(externalCpaProducts).values({ productId: prod.id, networkId: net.id, offerId: '512', externalFlowId: 'strm7', streamUrl: '', expectedPayout: 30000 } as any);
+      const mkLead = async (tag: string) =>
+        (await db.insert(leads).values({
+          leadUuid: `sot-lead-${tag}-${suffix}`, customerName: 'Sot Test', phoneNumber: '+998901112233', region: 'Toshkent viloyati', productId: prod.id,
+          productTitleSnapshot: prod.title, productSubdomain: prod.slug, originalPriceSnapshot: 300000, discountPriceSnapshot: 199000,
+          status: 'Yangi', clickId: `cksot${tag}${suffix}`, cpaNetworkId: net.id, cpaStatus: 'pending', fbclid: 'fbx', fbp: 'fb.1.1.2', fbc: 'fb.1.1.fbx',
+          landingPage: 'https://shop.example/promo/x', ipAddress: '5.6.7.8', userAgent: 'UA/1', metaCampaignId: 'c1', metaAdsetId: 's1', metaAdId: 'a1', utmSource: 'facebook',
+        } as any).returning())[0];
+      const leadA = await mkLead('a');
+      const leadB = await mkLead('b');
+      const calls: { url: string; init: any }[] = [];
+      const fetchSeq = (answers: [number, string, Record<string, string>?][]) =>
+        (async (url: any, init: any) => {
+          calls.push({ url: String(url), init });
+          const [st, txt, hdr] = answers.shift()!;
+          return new Response(txt, { status: st, headers: hdr || {} });
+        }) as unknown as typeof fetch;
+      const rA = await dispatchLeadToCpaNetwork(leadA.id, fetchSeq([[429, '{"ok":false,"code":"rate_limited"}', { 'Retry-After': '0' }], [201, `{"ok":true,"id":9${suffix.length}01}`]]));
+      const sentBody = JSON.parse(calls[1].init.body);
+      const auth = calls[1].init.headers.Authorization;
+      const [afterA] = await db.select().from(leads).where(eq(leads.id, leadA.id));
+      const [delA] = await db.select().from(cpaDeliveries).where(eq(cpaDeliveries.leadId, leadA.id));
+      const callsBefore = calls.length;
+      const rAgain = await dispatchLeadToCpaNetwork(leadA.id, fetchSeq([[500, '{}']]));
+      const notResent = calls.length === callsBefore && rAgain.duplicate === true;
+      const rB = await dispatchLeadToCpaNetwork(leadB.id, fetchSeq([[409, '{"ok":false,"code":"duplicate_order","message":"x"}']]));
+      const [afterB] = await db.select().from(leads).where(eq(leads.id, leadB.id));
+      const [delB] = await db.select().from(cpaDeliveries).where(eq(cpaDeliveries.leadId, leadB.id));
+      const leadC = await mkLead('c');
+      const rC = await dispatchLeadToCpaNetwork(leadC.id, fetchSeq([[422, '{"ok":false,"code":"offer_stopped","message":"stopped"}']]));
+      const [netAfterStop] = await db.select().from(cpaNetworks).where(eq(cpaNetworks.id, net.id));
+      const orderIdA = afterA.cpaExternalOrderId!;
+
+      const send = async (payload: Record<string, unknown>, secret = 'whsec-9', t?: number) => {
+        const raw = JSON.stringify(payload);
+        const r = await receiveSotuvchiWebhook({ slug: net.slug, rawBody: Buffer.from(raw), signature: signSotuvchiBody(raw, secret, t) });
+        if (r.process) await r.process();
+        return r;
+      };
+      const unsigned = await receiveSotuvchiWebhook({ slug: net.slug, rawBody: Buffer.from('{"event":"webhook.test"}'), signature: undefined });
+      const wrongSig = await send({ event: 'webhook.test', event_id: `w0-${suffix}` }, 'bad-secret');
+      const stale = await send({ event: 'webhook.test', event_id: `w00-${suffix}` }, 'whsec-9', Math.floor(Date.now() / 1000) - 400);
+      const testEv = await send({ event: 'webhook.test', event_id: `w1-${suffix}` });
+      const conf = await send({ event: 'order.status_changed', event_id: `w2-${suffix}`, data: { order_id: String(orderIdA), status: 'confirmed', previous_status: 'new' } });
+      const [afterConf] = await db.select().from(leads).where(eq(leads.id, leadA.id));
+      const again = await send({ event: 'order.status_changed', event_id: `w2-${suffix}`, data: { order_id: String(orderIdA), status: 'cancelled' } });
+      const [afterAgain] = await db.select().from(leads).where(eq(leads.id, leadA.id));
+      await send({ event: 'order.status_changed', event_id: `w3-${suffix}`, order_id: String(orderIdA), status: null });
+      const [afterNull] = await db.select().from(leads).where(eq(leads.id, leadA.id));
+      await send({ event: 'order.status_changed', event_id: `w4-${suffix}`, order_id: String(orderIdA), status: 'paid', pay_for: 42000, substatus: 'ok' });
+      const [afterPaid] = await db.select().from(leads).where(eq(leads.id, leadA.id));
+      await send({ event: 'offer.status_changed', event_id: `w5-${suffix}`, offer_id: 512, accepting_orders: false, status: 'stopped' });
+      await send({ event: 'offer.price_changed', event_id: `w6-${suffix}`, offer_id: 512, price: 210000, previous_price: 199000, pay_for: 40000, previous_pay_for: 42000 });
+      const vid = await send({ event: 'ad.video_requested', event_id: `w7-${suffix}` });
+      const [netAlerts] = await db.select().from(cpaNetworks).where(eq(cpaNetworks.id, net.id));
+      const events = await db.select().from(cpaWebhookEvents).where(eq(cpaWebhookEvents.networkId, net.id));
+
+      // back-sync: two pages, order id as a NUMBER, the newest updated_at becomes the cursor
+      const syncFetch = fetchSeq([
+        [200, JSON.stringify({ data: [{ id: Number(orderIdA), status: 'returned', updated_at: '2026-12-01T10:00:00Z' }], next_cursor: 'p2' })],
+        [200, JSON.stringify({ data: [{ id: 123456789, status: 'new', updated_at: '2026-12-02T10:00:00Z' }], next_cursor: null })],
+      ]);
+      const sync = await syncSotuvchiOrders(netAlerts, syncFetch);
+      const syncUrls = calls.slice(-2).map(c => c.url);
+      const [afterSync] = await db.select().from(leads).where(eq(leads.id, leadA.id));
+      const [netSynced] = await db.select().from(cpaNetworks).where(eq(cpaNetworks.id, net.id));
+
+      await db.delete(cpaWebhookEvents).where(eq(cpaWebhookEvents.networkId, net.id));
+      await db.delete(integrationLogs).where(eq(integrationLogs.integrationKey, `b:${prod.id}`));
+      await db.delete(cpaDeliveries).where(eq(cpaDeliveries.networkId, net.id));
+      for (const l of [leadA, leadB, leadC]) await db.delete(leads).where(eq(leads.id, l.id));
+      await db.delete(externalCpaProducts).where(eq(externalCpaProducts.productId, prod.id));
+      await db.delete(products).where(eq(products.id, prod.id));
+      await db.delete(cpaNetworks).where(eq(cpaNetworks.id, net.id));
+
+      const checks: [boolean, string][] = [
+        [pure, 'pure helpers'],
+        [pay.payload?.offer_id === 512 && pay.payload?.phone === '998901234567' && pay.payload?.region_id === 2 && pay.payload?.stream === 'abc' && pay.payload?.external_id === 'uuid-1' && !('fbp' in (pay.payload || {})) && Boolean(badOffer.error), 'payload'],
+        [created.outcome === 'created' && created.externalId === '777' && created.warnings[0] === 'region_guessed' && dup.outcome === 'duplicate' && stopped.offerStopped && stopped.outcome === 'failed' && badPhone.code === 'invalid_phone' && notFound.code === 'offer_not_found' && limited.rateLimited, 'codes'],
+        [mapping, 'status mapping'],
+        [sigChecks, 'signature'],
+        [vS.values?.authType === 'bearer' && vS.values?.apiUrl === SOTUVCHI_ORDER_URL && Boolean(vSnoKey.error) && vAlij.values?.authType === 'api_key' && vAlij.values?.apiUrl === 'https://alijahon.uz/api/order', 'validation'],
+        [rA.status === 'sent' && calls[0].url === SOTUVCHI_ORDER_URL && auth === 'Bearer sk-test-9' && !calls[1].init.body.includes('sk-test-9') && !delA.requestSummary.includes('sk-test-9') && !delA.requestSummary.includes('901112233'), 'dispatch auth/log'],
+        [sentBody.offer_id === 512 && sentBody.phone === '998901112233' && sentBody.stream === 'strm7' && sentBody.region_id === 13 && sentBody.external_id === leadA.leadUuid && sentBody.click_id === leadA.clickId && sentBody.fbp === 'fb.1.1.2' && sentBody.fbc === 'fb.1.1.fbx' && sentBody.client_ua === 'UA/1' && sentBody.event_source_url === 'https://shop.example/promo/x' && sentBody.ad_id === 'a1' && sentBody.campaign_id === 'c1' && sentBody.adset_id === 's1' && sentBody.ip === '5.6.7.8', 'dispatch body'],
+        [afterA.cpaStatus === 'sent' && Boolean(orderIdA) && delA.externalOrderId === orderIdA && notResent, 'dispatch saved id / no resend'],
+        [rB.status === 'sent' && rB.duplicate === true && afterB.cpaStatus === 'sent' && delB.status === 'sent' && /allaqachon/.test(delB.errorMessage), '409 duplicate'],
+        [rC.status === 'failed' && /offer_stopped|to‘xtatilgan/.test(String(rC.error)) && /offer_stopped/.test(netAfterStop.alerts), '422 offer_stopped alert'],
+        [unsigned.httpStatus === 401 && wrongSig.httpStatus === 401 && stale.httpStatus === 401 && testEv.httpStatus === 200, 'webhook 401/200'],
+        [conf.httpStatus === 200 && afterConf.status === 'Tasdiqlandi' && afterConf.cpaStatus === 'approved' && afterConf.cpaExternalStatus === 'confirmed', 'order.status_changed'],
+        [again.httpStatus === 200 && (again.body as any).duplicate === true && afterAgain.status === 'Tasdiqlandi', 'event_id dedupe'],
+        [afterNull.status === 'Tasdiqlandi' && afterNull.cpaExternalStatus === 'confirmed', 'status null = no change'],
+        [afterPaid.status === 'Yakunlandi' && afterPaid.cpaPayout === 42000 && /substatus/.test(afterPaid.cpaStatusNote || ''), 'paid + pay_for'],
+        [/offer_stopped/.test(netAlerts.alerts) && /price_changed/.test(netAlerts.alerts) && vid.httpStatus === 200 && events.length >= 7 && events.every(e => e.status !== 'received'), 'offer events / alerts'],
+        [sync.ok && sync.pages === 2 && sync.received === 2 && sync.updated === 1 && sync.unmatched === 1 && afterSync.status === 'Bekor qilindi' && netSynced.syncCursor === '2026-12-02T10:00:00Z' && syncUrls[0].startsWith('https://apiv3.sotuvchi.com/api/v2/orders?') && syncUrls[0].includes('limit=200') && syncUrls[1].includes('cursor=p2'), 'back-sync'],
+      ];
+      const failed = checks.filter(c => !c[0]).map(c => c[1]);
+      assert(failed.length === 0, `Test 109: Sotuvchi.com — Bearer order send (201 / 409 / 422 / 429), region_id, signed webhooks with event_id dedupe, status mapping, back-sync${failed.length ? ` [FAILED: ${failed.join(', ')}]` : ''}`);
     }
 
     console.log(`\n--- TEST RUN RESULTS: ${passed} PASSED, ${failed} FAILED ---`);

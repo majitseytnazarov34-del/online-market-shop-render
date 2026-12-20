@@ -13,6 +13,8 @@ import { calculateDiscountPercent } from '../../lib/leadValidation.ts';
 import { normalizeProductType } from '../../lib/productType.ts';
 import { invalidateLandingCache } from '../landingCache.ts';
 import { is100kNetwork } from '../../lib/cpa100k.ts';
+import { isSotuvchiNetwork } from '../../lib/cpaSotuvchi.ts';
+import { checkSotuvchiConnection, getSotuvchiOffers, syncSotuvchiOrders } from '../sotuvchiService.ts';
 import { validateTelegramSettings } from '../integrationService.ts';
 import {
   buildCpaRedirectUrl,
@@ -172,6 +174,81 @@ router.patch('/:id/toggle', async (req: AuthRequest, res) => {
     res.json({ network: serializeCpaNetwork(updated, publicBaseUrl(req)) });
   } catch (err) {
     res.status(500).json({ error: 'Holatni o‘zgartirishda xatolik.' });
+  }
+});
+
+// ---------------- Sotuvchi.com tools (API key / webhook secret stay on the server) ----------------
+
+async function loadSotuvchiNetwork(req: AuthRequest, res: Response) {
+  const id = parseId(req.params.id);
+  if (!id) {
+    res.status(400).json({ error: 'Noto‘g‘ri ID.' });
+    return null;
+  }
+  const [network] = await db.select().from(cpaNetworks).where(eq(cpaNetworks.id, id)).limit(1);
+  if (!network) {
+    res.status(404).json({ error: 'Tarmoq topilmadi.' });
+    return null;
+  }
+  if (!isSotuvchiNetwork(network)) {
+    res.status(400).json({ error: 'Bu amal faqat Sotuvchi.com tarmog‘i uchun.' });
+    return null;
+  }
+  return network;
+}
+
+/** GET apiv3 /me — checks the API key without sending a test order. */
+router.post('/:id/sotuvchi/check', async (req: AuthRequest, res) => {
+  try {
+    const network = await loadSotuvchiNetwork(req, res);
+    if (!network) return;
+    const result = await checkSotuvchiConnection(network);
+    await logAudit(req.user!.fullName, req.user!.id, 'TEST_CPA_NETWORK', 'CPA_NETWORK', String(network.id), `${network.name}: /me → ${result.ok ? 'OK' : 'XATO'}${result.httpStatus ? ` (HTTP ${result.httpStatus})` : ''}`, req);
+    res.json({ result });
+  } catch (err) {
+    console.error('[Sotuvchi] check error:', err);
+    res.status(500).json({ error: 'Ulanishni tekshirishda xatolik.' });
+  }
+});
+
+/** Back-sync of order statuses (GET apiv3 /orders?updated_since=…, next_cursor pages). */
+router.post('/:id/sotuvchi/sync', async (req: AuthRequest, res) => {
+  try {
+    const network = await loadSotuvchiNetwork(req, res);
+    if (!network) return;
+    const result = await syncSotuvchiOrders(network);
+    await logAudit(req.user!.fullName, req.user!.id, 'SYNC_CPA_ORDERS', 'CPA_NETWORK', String(network.id), `${network.name}: ${result.received} ta buyurtma o‘qildi, ${result.updated} ta yangilandi${result.error ? ` (xato: ${result.error})` : ''}`, req);
+    const [fresh] = await db.select().from(cpaNetworks).where(eq(cpaNetworks.id, network.id)).limit(1);
+    res.json({ result, network: serializeCpaNetwork(fresh || network, publicBaseUrl(req)) });
+  } catch (err) {
+    console.error('[Sotuvchi] sync error:', err);
+    res.status(500).json({ error: 'Buyurtmalarni sinxronlashda xatolik.' });
+  }
+});
+
+/** getOffers (15-minute cache; ?refresh=1 fetches now). */
+router.get('/:id/sotuvchi/offers', async (req: AuthRequest, res) => {
+  try {
+    const network = await loadSotuvchiNetwork(req, res);
+    if (!network) return;
+    const result = await getSotuvchiOffers(network, { force: req.query.refresh === '1' });
+    res.json({ result });
+  } catch (err) {
+    console.error('[Sotuvchi] offers error:', err);
+    res.status(500).json({ error: 'Offerlarni olishda xatolik.' });
+  }
+});
+
+/** Clears the network's admin warnings (offer stopped / price changed). */
+router.delete('/:id/alerts', async (req: AuthRequest, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Noto‘g‘ri ID.' });
+  try {
+    const [updated] = await db.update(cpaNetworks).set({ alerts: '[]' }).where(eq(cpaNetworks.id, id)).returning();
+    if (!updated) return res.status(404).json({ error: 'Tarmoq topilmadi.' });
+    res.json({ network: serializeCpaNetwork(updated, publicBaseUrl(req)) });
+  } catch (err) {
+    res.status(500).json({ error: 'Ogohlantirishlarni tozalashda xatolik.' });
   }
 });
 

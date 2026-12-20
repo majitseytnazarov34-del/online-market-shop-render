@@ -5,6 +5,8 @@
  */
 import { Router, Request, Response } from 'express';
 import { apply100kWebhook, applyCpaPostback } from '../cpaNetworkService.ts';
+import { receiveSotuvchiWebhook } from '../sotuvchiService.ts';
+import { SOTUVCHI_SIGNATURE_HEADER } from '../../lib/cpaSotuvchi.ts';
 
 const router = Router();
 
@@ -53,10 +55,34 @@ async function handle(req: Request, res: Response) {
 router.get('/postback', handle);
 router.post('/postback', handle);
 
+/**
+ * Sotuvchi.com webhooks (order.status_changed, offer.*, ad.video_requested, webhook.test).
+ * Signature (X-Sotuvchi-Signature, HMAC-SHA256 over the raw body) is checked before JSON parsing;
+ * 200 is sent right away and the event is processed afterwards; a repeated event_id is not processed again.
+ */
+async function handleSotuvchiWebhook(req: Request, res: Response) {
+  try {
+    const result = await receiveSotuvchiWebhook({
+      slug: req.params.slug,
+      rawBody: Buffer.isBuffer(req.body) ? req.body : Buffer.isBuffer((req as any).rawBody) ? (req as any).rawBody : undefined,
+      signature: req.get(SOTUVCHI_SIGNATURE_HEADER),
+    });
+    res.status(result.httpStatus).json(result.body);
+    if (result.process) setImmediate(() => void result.process!().catch(err => console.error('[Sotuvchi Webhook] fon xatosi:', err)));
+  } catch (err) {
+    console.error('[Sotuvchi Webhook] error:', err);
+    res.status(500).json({ ok: false, error: 'Server error' });
+  }
+}
+
 /** 100k.uz status callbacks (accepted / cancelled / archived / delivered), JSON body. */
 router.post('/webhook/:slug', async (req: Request, res: Response) => {
   const ip = (req.ip || req.socket.remoteAddress || 'unknown').toString();
   if (!allow(ip)) return res.status(429).json({ ok: false, error: 'Too many requests' });
+  // raw Buffer body = Sotuvchi.com route (see server.ts); 100k.uz keeps the parsed JSON body below
+  if (Buffer.isBuffer(req.body) || /^sotuvchi(?:-[a-z0-9-]+)?$/i.test(req.params.slug) || req.get(SOTUVCHI_SIGNATURE_HEADER)) {
+    return handleSotuvchiWebhook(req, res);
+  }
   try {
     const result = await apply100kWebhook({
       slug: req.params.slug,

@@ -20,6 +20,7 @@ import vendorRoutes from './src/server/routes/vendorRoutes.ts';
 import ownerStreamRoutes from './src/server/routes/ownerStreamRoutes.ts';
 import cpaNetworkRoutes from './src/server/routes/cpaNetworkRoutes.ts';
 import cpaPostbackRoutes from './src/server/routes/cpaPostbackRoutes.ts';
+import { startSotuvchiAutoSync } from './src/server/sotuvchiService.ts';
 import { syncSuperAdminFromEnv } from './src/server/auth.ts';
 import { ensureCatalogPermissions, ensureSchemaExtensions } from './src/db/seed.ts';
 import { getSiteSettings } from './src/server/siteSettings.ts';
@@ -173,7 +174,17 @@ async function startServer() {
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
   const isProduction = process.env.NODE_ENV === 'production';
 
-  app.use(express.json({ limit: '10mb' }));
+  // Sotuvchi.com webhooks are signed over the RAW body: keep it as a Buffer (express.json then skips it)
+  app.use(/^\/api\/cpa\/webhook\/sotuvchi(?:-[a-z0-9-]+)?\/?$/i, express.raw({ type: () => true, limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '10mb',
+      // other CPA webhook slugs: keep the raw bytes too, so a signed Sotuvchi.com webhook can still be verified
+      verify: (req, _res, buf) => {
+        if ((req as any).url?.startsWith('/api/cpa/webhook/')) (req as any).rawBody = Buffer.from(buf);
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   app.use(cookieParser());
   app.use('/uploads', express.static(path.resolve(__dirname, 'public', 'uploads')));
@@ -226,6 +237,7 @@ async function startServer() {
   app.use('/api/cpa', cpaPostbackRoutes);
   app.use('/api/integrations', integrationRoutes);
   startIntegrationAutoRetry();
+  startSotuvchiAutoSync();
 
   // Subdomain / Hosting routing documentation endpoint
   app.get('/api/infrastructure/domains', (req, res) => {

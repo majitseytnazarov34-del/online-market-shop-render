@@ -585,8 +585,16 @@ export interface CpaNetwork {
   webhookSecretHint?: string;
   /** 100k.uz Lead Source API network (slug 100k… or api.100k.uz URL) */
   is100k?: boolean;
-  /** Our status-callback URL for 100k.uz (empty for other networks) */
+  /** Sotuvchi.com API v2 network (slug sotuvchi… or a sotuvchi.com URL) */
+  isSotuvchi?: boolean;
+  /** Our webhook URL for 100k.uz / Sotuvchi.com (empty for other networks) */
   webhookUrl?: string;
+  /** Network warnings for the admin (offer stopped, price changed, ...) */
+  alerts?: { at: string; type: string; level: 'warning' | 'info'; message: string; offerId?: string }[];
+  /** Sotuvchi.com orders back-sync */
+  lastSyncedAt?: string | null;
+  syncCursor?: string;
+  offersCachedAt?: string | null;
   fieldMapping: Record<string, string>;
   extraParams: Record<string, string>;
   phoneFormat: 'plus998' | '998' | 'local9';
