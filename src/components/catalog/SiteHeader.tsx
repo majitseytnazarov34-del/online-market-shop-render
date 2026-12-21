@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, UserCircle2, X, ChevronDown, Handshake, Store } from 'lucide-react';
+import { Search, UserCircle2, X, Handshake, Store } from 'lucide-react';
 import { BrandLogo } from './BrandLogo.tsx';
 import { useCatalog, searchCatalog } from '../../lib/catalogStore.ts';
 import {
@@ -143,12 +143,14 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({ query, onQueryChange, on
             onClick={() => setCabinetOpen(v => !v)}
             aria-expanded={cabinetOpen}
             aria-haspopup="menu"
+            aria-label={CATALOG_TEXT.cabinet}
+            title={CATALOG_TEXT.cabinet}
             data-testid="cabinet-button"
-            className="h-10 px-3 rounded-xl bg-brand-700 hover:bg-brand-800 dark:hover:bg-brand-600 text-white text-sm font-bold flex items-center gap-1.5 transition"
+            className={`w-10 h-10 shrink-0 rounded-xl bg-brand-700 hover:bg-brand-800 dark:hover:bg-brand-600 text-white flex items-center justify-center transition ${
+              cabinetOpen ? 'ring-2 ring-brand-400/60 ring-offset-2 ring-offset-white dark:ring-offset-[#0F0F12]' : ''
+            }`}
           >
-            <UserCircle2 className="w-4 h-4" />
-            <span className="hidden min-[400px]:inline">{CATALOG_TEXT.cabinet}</span>
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${cabinetOpen ? 'rotate-180' : ''}`} />
+            <UserCircle2 className="w-5 h-5" aria-hidden="true" />
           </button>
           {cabinetOpen && (
             <div
