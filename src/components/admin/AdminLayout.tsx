@@ -49,6 +49,7 @@ import { getOrganicTexts } from '../../i18n/organicTexts.ts';
 import { canManageCpaNetworksClient, getCpaNetworksTexts } from '../../i18n/cpaNetworksTexts.ts';
 import { useLanguage } from '../../i18n/LanguageContext.tsx';
 import { useBrand } from '../../brand/BrandContext.tsx';
+import { KARVON_LOGO, isKarvonBrand } from '../../brand/karvonLogo.ts';
 import { LanguageSwitcher } from '../common/LanguageSwitcher.tsx';
 import { ThemeSwitcher } from '../common/ThemeSwitcher.tsx';
 
@@ -225,9 +226,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
       {/* Mobile & Tablet Top Header (< lg) */}
       <header className="lg:hidden bg-white/95 dark:bg-[#18181c]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#2e2f36] px-2.5 sm:px-3.5 py-2.5 flex items-center justify-between gap-1.5 sm:gap-2 sticky top-0 z-30">
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-black font-black shrink-0">
-            <ShieldCheck className="w-4 h-4 text-black" />
-          </div>
+          {isKarvonBrand(brandName) ? (
+            <img src={KARVON_LOGO.icon} alt="" width={32} height={32} decoding="async" className="w-8 h-8 shrink-0" />
+          ) : (
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-black font-black shrink-0">
+              <ShieldCheck className="w-4 h-4 text-black" />
+            </div>
+          )}
           <span className="font-black text-[11px] sm:text-sm text-slate-900 dark:text-white truncate">
             {brandName} · Admin
           </span>
@@ -283,9 +288,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
           {/* Logo & Platform Info */}
           <div className="px-2 py-1 flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-black font-black shadow-lg shadow-amber-500/20 shrink-0">
-                <ShoppingBag className="w-5 h-5 text-black" />
-              </div>
+              {isKarvonBrand(brandName) ? (
+                <img src={KARVON_LOGO.icon} alt="" width={40} height={40} decoding="async" className="w-10 h-10 shrink-0" />
+              ) : (
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-black font-black shadow-lg shadow-amber-500/20 shrink-0">
+                  <ShoppingBag className="w-5 h-5 text-black" />
+                </div>
+              )}
               <div className="min-w-0">
                 <h1 className="text-sm font-black tracking-tight text-slate-900 dark:text-white uppercase truncate">
                   {brandName}
