@@ -286,9 +286,20 @@ export function parseProductSizes(raw: string | string[] | null | undefined): st
 /**
  * Strictly validates and normalizes external HTTP/HTTPS URLs to prevent XSS (javascript:, data:, etc.).
  */
+/**
+ * Trims a pasted URL / path, also removing invisible characters that copy-paste often brings along
+ * (zero-width spaces, LTR/RTL marks and isolates, BOM) and that `.trim()` alone does not strip.
+ */
+export const INVISIBLE_URL_CHARS = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]/g;
+
+export function cleanUrlInput(raw: string | null | undefined): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(INVISIBLE_URL_CHARS, '').trim();
+}
+
 export function sanitizeHttpUrl(raw: string | null | undefined): string | null {
   if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
+  const trimmed = cleanUrlInput(raw);
   if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return null;
   try {
     const parsed = new URL(trimmed);
@@ -325,7 +336,7 @@ export function normalizeRedirectTarget(raw: unknown): OwnerRedirectTarget {
  */
 export function sanitizeOwnerRedirectUrl(raw: unknown, target: OwnerRedirectTarget): string | null {
   if (typeof raw !== 'string') return target === 'site' ? DEFAULT_SITE_REDIRECT_PATH : null;
-  const trimmed = raw.trim();
+  const trimmed = cleanUrlInput(raw);
   if (target === 'site') {
     if (!trimmed) return DEFAULT_SITE_REDIRECT_PATH;
     if (/^\/(?!\/)[^\s\\]*$/.test(trimmed) && !/[\u0000-\u001f\u007f]/.test(trimmed) && trimmed.length <= 500) return trimmed;
@@ -336,7 +347,7 @@ export function sanitizeOwnerRedirectUrl(raw: unknown, target: OwnerRedirectTarg
 /** Absolute, safe link for the buyer (a relative site path is resolved against the site origin). */
 export function resolveOwnerRedirectUrl(raw: string | null | undefined, origin: string): string | null {
   if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
+  const trimmed = cleanUrlInput(raw);
   if (/^\/(?!\/)/.test(trimmed)) {
     const base = (origin || '').replace(/\/+$/, '');
     return base ? sanitizeHttpUrl(`${base}${trimmed}`) : null;
@@ -432,7 +443,7 @@ const BARE_SOCIAL_HOSTS = new Set([
 ]);
 
 export function evaluateOwnerStreamUrlStatus(rawUrl: string | null | undefined): OwnerStreamUrlEvaluation {
-  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  const trimmed = cleanUrlInput(rawUrl);
   if (!trimmed) {
     return { status: 'empty', safeUrl: null };
   }

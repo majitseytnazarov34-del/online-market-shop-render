@@ -22,6 +22,8 @@ import { apiRequest } from '../../../lib/api.ts';
 import {
   buildOwnerStreamUrl,
   evaluateOwnerStreamUrlStatus,
+  cleanUrlInput,
+  INVISIBLE_URL_CHARS,
   resolveSuccessModalActions,
   sanitizeHttpUrl,
   sanitizeOwnerRedirectUrl,
@@ -1012,7 +1014,8 @@ export const OwnerStreamsView: React.FC = () => {
                         required={!isSiteTarget}
                         data-testid="redirect-url-input"
                         value={formSocialUrl}
-                        onChange={e => setFormSocialUrl(e.target.value)}
+                        onChange={e => setFormSocialUrl(e.target.value.replace(INVISIBLE_URL_CHARS, ''))}
+                        onBlur={e => setFormSocialUrl(cleanUrlInput(e.target.value))}
                         placeholder={isSiteTarget ? DEFAULT_SITE_REDIRECT_PATH : t.ownerStreams.socialUrlPlaceholder}
                         className={`w-full min-h-[42px] bg-slate-50 dark:bg-[#141417] border rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white font-mono focus:outline-none transition ${
                           liveUrlEvaluation.status === 'invalid' || liveUrlEvaluation.status === 'empty'

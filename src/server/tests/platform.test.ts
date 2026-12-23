@@ -4798,6 +4798,21 @@ async function runTests() {
       assert(failedChecks.length === 0, `Test 112: catalog isolation — /k/ orders source=catalog, no 100k.uz / CPA / webhook, no offer_id fallback, leads filter source=catalog&productId${failedChecks.length ? ` [FAILED: ${failedChecks.join(' | ')}]` : ''}`);
     }
 
+    // 113. Owner-stream "Sayt havolasi": trimmed, invisible copy-paste characters removed, valid http(s) URLs accepted
+    {
+      const { sanitizeOwnerRedirectUrl: so, evaluateOwnerStreamUrlStatus: ev, cleanUrlInput: cu } = await import('../../lib/leadValidation.ts');
+      const ok =
+        so('https://karvonshop.uz', 'site') === 'https://karvonshop.uz/' &&
+        so('  https://karvonshop.uz/shop  ', 'site') === 'https://karvonshop.uz/shop' &&
+        so('\u200ehttps://karvonshop.uz', 'site') === 'https://karvonshop.uz/' &&
+        so('\u2066https://karvonshop.uz/k/1001\u2069', 'site') === 'https://karvonshop.uz/k/1001' &&
+        so('\u200b/shop', 'site') === '/shop' &&
+        ev('\u200bhttps://t.me/karvon').status === 'valid' &&
+        so('javascript:alert(1)', 'site') === null && so('karvonshop uz', 'site') === null &&
+        cu(' \ufeffhttps://a.uz ') === 'https://a.uz';
+      assert(ok, 'Test 113: site redirect URL accepts https://karvonshop.uz (trim + invisible chars), rejects unsafe values');
+    }
+
     console.log(`\n--- TEST RUN RESULTS: ${passed} PASSED, ${failed} FAILED ---`);
     process.exit(failed > 0 ? 1 : 0);
   } catch (err) {
