@@ -13,7 +13,14 @@ import {
 } from '../../lib/landingTemplates.ts';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { db } from '../../db/index.ts';
+import { db, createPool } from '../../db/index.ts';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import partnerRoutesForTest from '../routes/partnerRoutes.ts';
+import leadRoutesForTest from '../routes/leadRoutes.ts';
+import { legacyLinkRedirect } from '../productLinks.ts';
+import { isCatalogCode, isCpaCode, RESERVED_TOP_LEVEL_SLUGS } from '../../lib/slugRules.ts';
+import { requireRole, PRODUCT_MANAGER_ROLES } from '../auth.ts';
 import {
   adIntegrations,
   users,
@@ -35,6 +42,8 @@ import {
   cpaDeliveries,
   integrationLogs,
   leadIntegrations,
+  productSlugAliases,
+  auditLogs,
 } from '../../db/schema.ts';
 import { ensureCatalogPermissions, ensureSchemaExtensions } from '../../db/seed.ts';
 import {
@@ -1876,7 +1885,7 @@ async function runTests() {
     const urlValidEval = evaluateOwnerStreamUrlStatus('https://t.me/onlinemarketshop_uz');
     assert(
       previewOwnerUrl ===
-        'https://onlinemarketshop.uz/?p=smart-soat&stream=tg-main&utm_source=telegram&utm_medium=channel&utm_campaign=spring_sale' &&
+        'https://onlinemarketshop.uz/smart-soat?stream=tg-main&utm_source=telegram&utm_medium=channel&utm_campaign=spring_sale' &&
         urlEmptyEval.status === 'empty' &&
         urlEmptyEval.safeUrl === null &&
         urlInvalidEval.status === 'invalid' &&
@@ -2579,19 +2588,26 @@ async function runTests() {
       const cat = parseStorefrontPath('/shop/product/smart-soat');
       const promo = parseStorefrontPath('/promo/smart-soat/');
       const legacy = parseStorefrontPath('/p/smart-soat');
-      const unknown = parseStorefrontPath('/something');
+      const unknown = parseStorefrontPath('/abc123');
+      const reserved = parseStorefrontPath('/admin');
+      const kPath = parseStorefrontPath('/k/1692');
+      const codePath = parseStorefrontPath('/kjv-aqz');
       const origin = 'https://my-shop.example';
       assert(
         home.view === 'home' && home.slug === null &&
           cat.view === 'catalog' && cat.slug === 'smart-soat' &&
           promo.view === 'promo' && promo.slug === 'smart-soat' &&
           legacy.view === 'promo' && legacy.slug === 'smart-soat' &&
-          unknown.view === null &&
+          unknown.view === null && reserved.view === null &&
+          kPath.view === 'catalog' && kPath.slug === '1692' &&
+          codePath.view === 'promo' && codePath.slug === 'kjv-aqz' &&
           catalogProductUrl('smart-soat', origin) === 'https://my-shop.example/shop/product/smart-soat' &&
-          promoUrl('smart-soat', origin) === 'https://my-shop.example/promo/smart-soat' &&
+          catalogProductUrl('1692', origin) === 'https://my-shop.example/k/1692' &&
+          promoUrl('smart-soat', origin) === 'https://my-shop.example/smart-soat' &&
+          promoUrl('soat-2024', origin) === 'https://my-shop.example/promo/soat-2024' &&
           promoUrlWithParams('a b', { stream: 'STR1', ref: '' }, origin) === 'https://my-shop.example/promo/a%20b?stream=STR1' &&
           displayPromoLabel('x', origin) === 'my-shop.example/promo/x',
-        'Test 67: /, /shop/product/:slug, /promo/:slug and legacy /p/:slug parse correctly; links are built from the current origin'
+        'Test 67: /, /k/<number>, /<letter-code>, /shop/product/:slug, /promo/:slug and legacy /p/:slug parse correctly; links are built from the current origin'
       );
     }
 
@@ -4401,6 +4417,164 @@ async function runTests() {
       ];
       const failed = checks.filter(c => !c[0]).map(c => c[1]);
       assert(failed.length === 0, `Test 109: Sotuvchi.com — Bearer order send (201 / 409 / 422 / 429), region_id, signed webhooks with event_id dedupe, status mapping, back-sync${failed.length ? ` [FAILED: ${failed.join(', ')}]` : ''}`);
+    }
+
+    // 110. URL structure: /k/<number>, /<letter-code>, /oqim/<id>, 301 for old links, stream binding, RBAC
+    {
+      const pool = createPool();
+      const checks: Array<[boolean, string]> = [];
+      const sfx = crypto.randomBytes(3).toString('hex');
+      const base = { description: 'x', mainImage: '', originalPrice: 200000, discountPrice: 150000 };
+      const mk = async (vals: Record<string, any>) => (await db.insert(products).values({ ...base, ...vals } as any).returning())[0];
+      const cleanupProducts: number[] = [];
+      const cleanupAffiliates: number[] = [];
+      const server = express();
+      server.use(express.json());
+      server.use(cookieParser());
+      server.use('/api/partner', partnerRoutesForTest);
+      server.use('/api/leads', leadRoutesForTest);
+      server.use(legacyLinkRedirect());
+      server.get('*', (_req, res) => res.status(200).send('spa'));
+      const httpServer = server.listen(0);
+      const port = (httpServer.address() as any).port;
+      const url = (pth: string) => `http://127.0.0.1:${port}${pth}`;
+      try {
+        // --- generation + section isolation (DB trigger)
+        const cat = await mk({ uuid: `prod-url-c-${sfx}`, title: 'URL katalog', slug: 'qolda-yozilgan', productType: 'catalog', isPublished: true });
+        const cpa = await mk({ uuid: `prod-url-p-${sfx}`, title: 'URL cpa', slug: 'qolda-yozilgan-2', productType: 'cpa', isPublished: true, cpaEnabled: true });
+        const cpa2 = await mk({ uuid: `prod-url-q-${sfx}`, title: 'URL cpa 2', slug: '', productType: 'cpa', isPublished: true, cpaEnabled: true });
+        cleanupProducts.push(cat.id, cpa.id, cpa2.id);
+        checks.push([isCatalogCode(cat.slug) && /^[a-z]{3}-[a-z]{3}$/.test(cpa.slug) && /^[a-z]{3}-[a-z]{3}$/.test(cpa2.slug) && cpa.slug !== cpa2.slug, 'auto codes (catalog number / CPA 3+3 letters, unique)']);
+        await db.update(products).set({ slug: 'boshqa-kod' }).where(eq(products.id, cpa.id));
+        const [cpaAfterEdit] = await db.select().from(products).where(eq(products.id, cpa.id));
+        checks.push([cpaAfterEdit.slug === cpa.slug, 'manual code edit ignored (DB)']);
+        let checkBlocked = false;
+        try {
+          await pool.query(`ALTER TABLE products DISABLE TRIGGER products_slug_guard`);
+          await pool.query(`UPDATE products SET slug = 'harf-kod' WHERE id = $1`, [cat.id]);
+        } catch {
+          checkBlocked = true;
+        } finally {
+          await pool.query(`ALTER TABLE products ENABLE TRIGGER products_slug_guard`);
+        }
+        checks.push([checkBlocked, 'CHECK keeps catalog numeric / CPA letters']);
+        // type switch: new code in the new section, old code kept as alias
+        const switched = await mk({ uuid: `prod-url-s-${sfx}`, title: 'URL switch', slug: '', productType: 'cpa', isPublished: true });
+        cleanupProducts.push(switched.id);
+        const [asCatalog] = await db.update(products).set({ productType: 'catalog' }).where(eq(products.id, switched.id)).returning();
+        const switchAlias = await db.select().from(productSlugAliases).where(eq(productSlugAliases.productId, switched.id));
+        checks.push([isCatalogCode(asCatalog.slug) && switchAlias.some(a => a.slug === switched.slug), 'type switch → new code + alias']);
+
+        // --- 301 redirects (query kept), old ad links with own-* streams
+        await db.insert(productSlugAliases).values([
+          { slug: `eski-promo-${sfx}`, productId: cpa.id },
+          { slug: `eski-katalog-${sfx}`, productId: cat.id },
+        ]);
+        invalidateLandingCache('test 110');
+        const get = (pth: string) => fetch(url(pth), { redirect: 'manual' });
+        const r1 = await get(`/promo/eski-promo-${sfx}?stream=own-6ab402&utm_source=facebook&fbclid=FB1`);
+        const r2 = await get(`/?p=eski-promo-${sfx}&stream=own-e99083&utm_campaign=c1`);
+        const r3 = await get(`/shop/product/eski-katalog-${sfx}?utm_source=ig`);
+        const r4 = await get(`/promo/${cpa.slug}?stream=5`);
+        const r5 = await get(`/${cpa.slug}?stream=own-6ab402`);
+        const r6 = await get(`/k/${cat.slug}`);
+        const r7 = await get(`/eski-promo-${sfx}`);
+        checks.push([
+          r1.status === 301 && r1.headers.get('location') === `/${cpa.slug}?stream=own-6ab402&utm_source=facebook&fbclid=FB1` &&
+            r2.status === 301 && r2.headers.get('location') === `/${cpa.slug}?stream=own-e99083&utm_campaign=c1` &&
+            r3.status === 301 && r3.headers.get('location') === `/k/${cat.slug}?utm_source=ig` &&
+            r4.status === 301 && r4.headers.get('location') === `/${cpa.slug}?stream=5` &&
+            r7.status === 301 && r7.headers.get('location') === `/${cpa.slug}`,
+          `301 old links → new code, query kept (${r1.status} ${r1.headers.get('location')} | ${r2.headers.get('location')} | ${r3.headers.get('location')})`,
+        ]);
+        checks.push([r5.status === 200 && r6.status === 200, 'canonical /<code> and /k/<number> not redirected']);
+        const reserved = await get('/admin');
+        checks.push([reserved.status === 200 && !isCpaCode('admin') && !isCpaCode('oqim') && isCpaCode('kjv-aqz') && !isCpaCode('abc1'), 'reserved words never a CPA code']);
+        const ownUrl = buildOwnerStreamUrl({ origin: 'https://karvonshop.uz', productSlug: 'kjv-aqz', streamCode: 'own-6ab402' });
+        checks.push([ownUrl === 'https://karvonshop.uz/kjv-aqz?stream=own-6ab402', 'own-* stream link in the new format']);
+        const byOld = await loadPublicLandingBySlug(`eski-promo-${sfx}`, 'promo');
+        checks.push([byOld.status === 200 && (byOld.body as any).product?.slug === cpa.slug, 'old slug served with the new code (SPA moves to it)']);
+
+        // --- partner streams: sequential ids, no reuse, partner_id from the token
+        const passHash = await bcrypt.hash('PartnerPass123!', 4);
+        const mkAff = async (n: string) =>
+          (await db.insert(affiliates).values({
+            uuid: `aff-url-${n}-${sfx}`, fullName: `URL Partner ${n}`, username: `url_${n}_${sfx}`, email: `url_${n}_${sfx}@example.uz`,
+            phone: '+998901230000', passwordHash: passHash, referralCode: `U${n.toUpperCase()}${sfx}`.slice(0, 12), status: 'ACTIVE',
+          }).returning())[0];
+        const affA = await mkAff('a');
+        const affB = await mkAff('b');
+        cleanupAffiliates.push(affA.id, affB.id);
+        const tokA = await createPartnerSession(affA.id);
+        const tokB = await createPartnerSession(affB.id);
+        const createStream = async (tok: string, body: Record<string, unknown>) => {
+          const r = await fetch(url('/api/partner/streams'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: JSON.stringify(body) });
+          return { status: r.status, body: (await r.json()) as any };
+        };
+        const sA1 = await createStream(tokA, { productId: cpa.id, name: 'A birinchi', streamCode: '999999', id: 1, affiliateId: affB.id });
+        const sB1 = await createStream(tokB, { productId: cpa.id, name: 'B birinchi' });
+        const sA2 = await createStream(tokA, { productId: cpa.id, name: 'A qayta' });
+        const sBad = await createStream(tokA, { productId: 99999999, name: 'Yo‘q mahsulot' });
+        const ids = [sA1, sB1, sA2].map(x => Number(x.body?.stream?.id));
+        checks.push([
+          sA1.status === 201 && sB1.status === 201 && sA2.status === 201 &&
+            ids[1] > ids[0] && ids[2] > ids[1] && new Set(ids).size === 3 &&
+            sA1.body.stream.streamCode === String(ids[0]) && sA2.body.stream.streamCode === String(ids[2]) &&
+            sA1.body.stream.affiliateId === affA.id && sB1.body.stream.affiliateId === affB.id && sA2.body.stream.productId === cpa.id,
+          `2 partners same product + repeat → new sequential ids, body id/code/partner ignored (${ids.join(',')})`,
+        ]);
+        checks.push([sBad.status === 404, 'stream for a missing product refused']);
+        const streamAudit = await db.select().from(auditLogs).where(and(eq(auditLogs.action, 'CREATE_PARTNER_STREAM'), eq(auditLogs.targetId, String(ids[0]))));
+        checks.push([streamAudit.length === 1, 'stream creation audited']);
+        const byId = await loadPublicLandingByStream(String(ids[1]));
+        checks.push([byId.status === 200 && (byId.body as any).product?.id === cpa.id, '/oqim/<id> opens the stream product']);
+
+        // --- click + order bound through the stream id (partner_id + product_id)
+        const submit = async (stream: string, productId: number, ip: string) => {
+          const phone = `+99890${String(Math.floor(1000000 + Math.random() * 8999999))}`;
+          const r = await fetch(url('/api/leads/submit'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip },
+            body: JSON.stringify({ customerName: 'Url Test', phoneNumber: phone, productId, quantity: 1, formFillMs: 6000, stream, region: 'Toshkent shahri', landingPage: `https://karvonshop.uz/oqim/${stream}` }),
+          });
+          const body = (await r.json()) as any;
+          const [lead] = await db.select().from(leads).where(eq(leads.phoneNumber, phone.replace('+', ''))).limit(1);
+          const [lead2] = lead ? [lead] : await db.select().from(leads).where(eq(leads.phoneNumber, phone)).limit(1);
+          return { status: r.status, body, lead: lead2 };
+        };
+        const okLead = await submit(String(ids[1]), cpa.id, `10.110.0.${Math.floor(Math.random() * 200) + 1}`);
+        const wrongProduct = await submit(String(ids[1]), cpa2.id, `10.111.0.${Math.floor(Math.random() * 200) + 1}`);
+        checks.push([
+          Boolean(okLead.lead) && okLead.lead.streamId === ids[1] && okLead.lead.affiliateId === affB.id && okLead.lead.productId === cpa.id,
+          `order bound via stream id → partner + product (${okLead.status} ${okLead.body?.error || ''})`,
+        ]);
+        checks.push([Boolean(wrongProduct.lead) && wrongProduct.lead.streamId === null && wrongProduct.lead.affiliateId === null, 'stream of another product → no attribution']);
+        if (okLead.lead) await db.delete(leads).where(eq(leads.id, okLead.lead.id));
+        if (wrongProduct.lead) await db.delete(leads).where(eq(leads.id, wrongProduct.lead.id));
+
+        // --- RBAC: only SUPER_ADMIN / ADMIN manage products & codes
+        const roleCheck = (role: string) => {
+          let code = 0;
+          let nexted = false;
+          const res: any = { status: (c: number) => ((code = c), res), json: () => res };
+          requireRole(...PRODUCT_MANAGER_ROLES)({ user: { role } } as any, res, () => { nexted = true; });
+          return nexted ? 200 : code;
+        };
+        checks.push([roleCheck('SUPER_ADMIN') === 200 && roleCheck('ADMIN') === 200 && roleCheck('OPERATOR') === 403, 'RBAC: OPERATOR cannot manage products']);
+
+        // SQL reserved list == TS list
+        const sqlReserved = (await pool.query(`SELECT oms_reserved_slugs() AS r`)).rows[0].r as string[];
+        checks.push([JSON.stringify([...sqlReserved].sort()) === JSON.stringify([...RESERVED_TOP_LEVEL_SLUGS].sort()), 'reserved list in sync (SQL / TS)']);
+      } finally {
+        httpServer.close();
+        if (cleanupAffiliates.length) {
+          await db.delete(affiliateStreams).where(inArray(affiliateStreams.affiliateId, cleanupAffiliates));
+          await db.delete(affiliates).where(inArray(affiliates.id, cleanupAffiliates));
+        }
+        if (cleanupProducts.length) await db.delete(products).where(inArray(products.id, cleanupProducts));
+      }
+      const failedChecks = checks.filter(c => !c[0]).map(c => c[1]);
+      assert(failedChecks.length === 0, `Test 110: URL structure — auto codes, catalog/CPA isolation, 301 for old links (query kept), own-* links, /oqim/<id> sequential per call, stream binding, RBAC${failedChecks.length ? ` [FAILED: ${failedChecks.join(' | ')}]` : ''}`);
     }
 
     console.log(`\n--- TEST RUN RESULTS: ${passed} PASSED, ${failed} FAILED ---`);

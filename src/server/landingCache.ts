@@ -73,6 +73,11 @@ function startLoad(key: string, loader: () => Promise<CachedResponse>): Promise<
   return promise;
 }
 
+/** Bumped on every invalidation (other small caches compare it to drop stale entries). */
+export function landingCacheGeneration(): number {
+  return generation;
+}
+
 export function invalidateLandingCache(_reason?: string): void {
   generation += 1;
   stats.invalidations += 1;

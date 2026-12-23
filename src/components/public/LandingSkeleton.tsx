@@ -1,4 +1,5 @@
 import React from 'react';
+import { isCpaCode } from '../../lib/slugRules.ts';
 
 /**
  * Instant placeholder for ad landings (/promo/:slug, /lp/:slug, /p/:slug, /oqim/:code, ?stream=…) while the
@@ -28,6 +29,9 @@ export const LandingSkeleton: React.FC = () => (
 /** Same rule as the inline script in index.html: is this address an ad landing? */
 export function isLandingLocation(pathname: string, search: string): boolean {
   if (/^\/(promo|lp|p|oqim)\/[^/]+/.test(pathname)) return true;
+  // CPA product code at the top level: /kjv-aqz
+  const top = /^\/([a-z]+(?:-[a-z]+)*)\/?$/.exec(pathname);
+  if (top && isCpaCode(top[1])) return true;
   const params = new URLSearchParams(search);
   return Boolean(params.get('stream') || params.get('p'));
 }

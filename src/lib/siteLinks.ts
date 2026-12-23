@@ -4,6 +4,7 @@
  */
 
 import type React from 'react';
+import { isCatalogCode, isCpaCode, isReservedTopLevel } from './slugRules.ts';
 export type StorefrontView = 'catalog' | 'promo';
 
 export function getSiteOrigin(): string {
@@ -15,12 +16,16 @@ function cleanSlug(slug: string): string {
   return encodeURIComponent(String(slug || '').trim());
 }
 
+/** Catalog product: /k/<number> (old non-numeric slugs keep the old path; the server 301-redirects them). */
 export function catalogProductPath(slug: string): string {
-  return `/shop/product/${cleanSlug(slug)}`;
+  const s = String(slug || '').trim();
+  return isCatalogCode(s) ? `/k/${s}` : `/shop/product/${cleanSlug(s)}`;
 }
 
+/** CPA product landing: /<letter-code> (no /promo/ segment); anything else keeps /promo/<slug>. */
 export function promoPath(slug: string): string {
-  return `/promo/${cleanSlug(slug)}`;
+  const s = String(slug || '').trim();
+  return isCpaCode(s) ? `/${s}` : `/promo/${cleanSlug(s)}`;
 }
 
 export function catalogProductUrl(slug: string, origin: string = getSiteOrigin()): string {
@@ -54,14 +59,24 @@ export function displayCatalogLabel(slug: string, origin: string = getSiteOrigin
   return `${origin.replace(/^https?:\/\//, '')}${catalogProductPath(slug)}`;
 }
 
-/** CPA partner stream link: /oqim/:code (resolves to the offer's /promo/:slug landing). */
-export function streamPath(code: string): string {
-  return `/oqim/${encodeURIComponent(String(code || '').trim())}`;
+/** CPA partner stream link: /oqim/<id> (old /oqim/<code> links keep working). */
+export function streamPath(idOrCode: string | number): string {
+  return `/oqim/${encodeURIComponent(String(idOrCode ?? '').trim())}`;
 }
 
-/** Extracts the stream code from /oqim/:code (null for any other path). */
+/** Full partner stream URL: https://domain/oqim/<id>. */
+export function streamUrl(id: string | number, origin: string = getSiteOrigin()): string {
+  return `${origin}${streamPath(id)}`;
+}
+
+/** Site-owner stream URL: https://domain/<letter-code>?stream=own-<id> (also for old own-* streams). */
+export function ownerStreamUrl(productSlug: string, streamCode: string, origin: string = getSiteOrigin()): string {
+  return promoUrlWithParams(productSlug, { stream: streamCode }, origin);
+}
+
+/** Extracts the stream id / code from /oqim/<id> or /oqim/<code> (null for any other path). */
 export function parseStreamPath(pathname: string): string | null {
-  const m = /^\/oqim\/([A-Za-z0-9_-]{3,32})\/?$/.exec(pathname || '');
+  const m = /^\/oqim\/([1-9][0-9]{0,11}|[A-Za-z0-9_-]{3,32})\/?$/.exec(pathname || '');
   return m ? m[1] : null;
 }
 
@@ -74,7 +89,7 @@ export interface ParsedStorefrontPath {
   slug: string | null;
 }
 
-/** Parses /, /shop/product/:slug (alias /product/:slug), /promo/:slug, /lp/:slug, legacy /p/:slug. */
+/** Parses /, /k/<number>, /<letter-code>, /shop/product/:slug (alias /product/:slug), /promo/:slug, /lp/:slug, legacy /p/:slug. */
 export function parseStorefrontPath(pathname: string): ParsedStorefrontPath {
   const path = pathname.replace(/\/+$/, '') || '/';
   const take = (prefix: string): string | null => {
@@ -95,7 +110,13 @@ export function parseStorefrontPath(pathname: string): ParsedStorefrontPath {
   if (lpSlug) return { view: 'promo', slug: lpSlug };
   const legacySlug = take('/p/');
   if (legacySlug) return { view: 'promo', slug: legacySlug };
+  // /k/<number> — catalog product
+  const kCode = take('/k/');
+  if (kCode) return { view: 'catalog', slug: kCode };
   if (path === '/' || path === '/shop') return { view: 'home', slug: null };
+  // /<letter-code> — CPA product landing (system routes such as /admin, /partner, /oqim are reserved)
+  const top = /^\/([a-z]+(?:-[a-z]+)*)$/.exec(path);
+  if (top && isCpaCode(top[1]) && !isReservedTopLevel(top[1])) return { view: 'promo', slug: top[1] };
   return { view: null, slug: null };
 }
 

@@ -295,3 +295,17 @@ export function requirePermission(permissionCode: string) {
     next();
   };
 }
+
+/** Roles that manage products, their public codes and site-owner streams ("Katta Menejer" = ADMIN). */
+export const PRODUCT_MANAGER_ROLES = ['SUPER_ADMIN', 'ADMIN'] as const;
+
+// Middleware: only the given admin roles (checked in addition to the granular permission)
+export function requireRole(...allowed: string[]) {
+  return (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!req.user) return res.status(401).json({ error: 'Ruxsatsiz kirish.' });
+    if (!allowed.includes(req.user.role)) {
+      return res.status(403).json({ error: 'Bu amal faqat Bosh admin va Katta menejer uchun ruxsat etilgan.' });
+    }
+    next();
+  };
+}

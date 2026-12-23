@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { findAffiliateStreamByKey } from '../productLinks.ts';
+import { isStreamId } from '../../lib/slugRules.ts';
 import { db } from '../../db/index.ts';
 import crypto from 'crypto';
 import { adIntegrations, affiliateStreams, ownerStreams, products, trackingEvents } from '../../db/schema.ts';
@@ -47,18 +49,22 @@ router.post('/catalog-view', async (req, res) => {
 router.post('/stream-click', async (req, res) => {
   try {
     const rawCode = typeof req.body?.streamCode === 'string' ? req.body.streamCode.trim() : '';
-    if (!rawCode || !/^[A-Za-z0-9_-]{3,32}$/.test(rawCode)) {
+    if (!rawCode || !(/^[A-Za-z0-9_-]{3,32}$/.test(rawCode) || isStreamId(rawCode))) {
       return res.json({ success: false });
     }
 
-    const updatedAffiliate = await db
-      .update(affiliateStreams)
-      .set({
-        clicksCount: sql`${affiliateStreams.clicksCount} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(affiliateStreams.streamCode, rawCode))
-      .returning({ id: affiliateStreams.id });
+    // Partner stream by code or /oqim/<id>: the click is counted on that stream (partner_id + product_id)
+    const partnerStream = await findAffiliateStreamByKey(rawCode);
+    const updatedAffiliate = partnerStream
+      ? await db
+          .update(affiliateStreams)
+          .set({
+            clicksCount: sql`${affiliateStreams.clicksCount} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(affiliateStreams.id, partnerStream.id))
+          .returning({ id: affiliateStreams.id })
+      : [];
 
     if (updatedAffiliate.length === 0) {
       await db
@@ -119,11 +125,8 @@ router.post('/event', async (req, res) => {
     const cleanStreamCode = typeof streamCode === 'string' && streamCode.trim() ? streamCode.trim() : null;
 
     if (cleanStreamCode && (!resolvedUtmSource || !resolvedUtmCampaign)) {
-      const affRows = await db
-        .select()
-        .from(affiliateStreams)
-        .where(eq(affiliateStreams.streamCode, cleanStreamCode))
-        .limit(1);
+      const affStream = await findAffiliateStreamByKey(cleanStreamCode);
+      const affRows = affStream ? [affStream] : [];
       if (affRows.length > 0) {
         resolvedUtmSource = resolvedUtmSource || affRows[0].utmSource || null;
         resolvedUtmMedium = resolvedUtmMedium || affRows[0].utmMedium || null;

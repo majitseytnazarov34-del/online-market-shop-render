@@ -1,3 +1,4 @@
+import { isCpaCode } from './slugRules.ts';
 export type LeadQualityReason = 'invalidPhone' | 'suspiciousName';
 
 export interface LeadQualityAnalysis {
@@ -361,13 +362,15 @@ export function buildOwnerStreamUrl(input: BuildOwnerStreamUrlInput): string {
   const utmMedium = (input.utmMedium || '').trim();
   const utmCampaign = (input.utmCampaign || '').trim();
 
-  if (slug) params.set('p', slug);
+  // New format: /<letter-code>?stream=own-<id> (old /?p=<slug>&stream= links still work via 301)
+  const codePath = isCpaCode(slug);
+  if (slug && !codePath) params.set('p', slug);
   params.set('stream', code);
   if (utmSource) params.set('utm_source', utmSource);
   if (utmMedium) params.set('utm_medium', utmMedium);
   if (utmCampaign) params.set('utm_campaign', utmCampaign);
 
-  return `${base}/?${params.toString()}`;
+  return codePath ? `${base}/${slug}?${params.toString()}` : `${base}/?${params.toString()}`;
 }
 
 export type OwnerStreamUrlStatus = 'empty' | 'invalid' | 'incomplete' | 'valid';

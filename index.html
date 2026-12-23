@@ -38,7 +38,9 @@
           document.documentElement.style.colorScheme = resolved;
           // Ad landings: show the static skeleton below until React renders (no white screen on slow phones)
           var qs = search;
-          if (/^\/(promo|lp|p|oqim)\/[^/]+/.test(path) || /[?&](stream|p)=[^&]/.test(qs)) {
+          // also CPA codes at the top level (/kjv-aqz); /k/<number> is a catalog page, not an ad landing
+          var topCode = !isSpecialPortal && path !== '/shop' && /^\/[a-z]{3,}(-[a-z]+)*\/?$/.test(path);
+          if (/^\/(promo|lp|p|oqim)\/[^/]+/.test(path) || topCode || /[?&](stream|p)=[^&]/.test(qs)) {
             document.documentElement.classList.add('lp-boot');
           }
         } catch (e) {

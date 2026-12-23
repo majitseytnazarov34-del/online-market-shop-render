@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { findAffiliateStreamByKey } from '../productLinks.ts';
 import { Router, type Request } from 'express';
 import { db } from '../../db/index.ts';
 import { affiliates, affiliateStreams, leads, leadNotes, ownerStreams, products, trackingEvents } from '../../db/schema.ts';
@@ -427,6 +428,11 @@ router.post('/submit', async (req, res) => {
         if (!resolvedRef) resolvedRef = (parsedLandingUrl.searchParams.get('ref') || '').trim();
         if (!resolvedAffId) resolvedAffId = (parsedLandingUrl.searchParams.get('aff') || '').trim();
         if (!resolvedStreamCode) resolvedStreamCode = (parsedLandingUrl.searchParams.get('stream') || '').trim();
+        if (!resolvedStreamCode) {
+          // /oqim/<id> landing without ?stream=
+          const oqim = /^\/oqim\/([A-Za-z0-9_-]{1,32})\/?$/.exec(parsedLandingUrl.pathname);
+          if (oqim) resolvedStreamCode = oqim[1];
+        }
         if (!resolvedSub1) {
           const s1 = (parsedLandingUrl.searchParams.get('sub1') || '').trim();
           if (s1) resolvedSub1 = s1.slice(0, 64);
@@ -451,13 +457,11 @@ router.post('/submit', async (req, res) => {
 
     let matchedStream: typeof affiliateStreams.$inferSelect | null = null;
     if (resolvedStreamCode) {
-      const sRows = await db
-        .select()
-        .from(affiliateStreams)
-        .where(eq(affiliateStreams.streamCode, resolvedStreamCode))
-        .limit(1);
-      if (sRows.length > 0) {
-        matchedStream = sRows[0];
+      // Stream code or /oqim/<id>. The stream decides partner_id and product_id: a stream of another
+      // product never gets attribution / commission for this order.
+      const found = await findAffiliateStreamByKey(resolvedStreamCode);
+      if (found && found.productId === productRow.id) {
+        matchedStream = found;
       }
     }
 

@@ -5,7 +5,7 @@ import { affiliateStreams, leads, ownerStreams, products } from '../../db/schema
 import { desc, eq } from 'drizzle-orm';
 import { normalizeLandingLanguage } from '../../lib/landingLanguage.ts';
 import { kaaSourceKey, translateUzToKaa } from '../../lib/kaaTranslator.ts';
-import { AuthRequest, requireAuth, requirePermission } from '../auth.ts';
+import { AuthRequest, requireAuth, requirePermission, requireRole, PRODUCT_MANAGER_ROLES } from '../auth.ts';
 import { logAudit } from '../audit.ts';
 import { normalizeAutoRedirectSeconds, sanitizeHttpUrl } from '../../lib/leadValidation.ts';
 import { invalidateLandingCacheOnWrite } from '../landingCache.ts';
@@ -143,7 +143,7 @@ router.get('/', requirePermission('products.view'), async (_req: AuthRequest, re
 });
 
 // POST /api/owner-streams
-router.post('/', requirePermission('products.create'), async (req: AuthRequest, res) => {
+router.post('/', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('products.create'), async (req: AuthRequest, res) => {
   try {
     const productId = parseInt(String(req.body?.productId || ''), 10);
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
@@ -250,7 +250,7 @@ router.post('/', requirePermission('products.create'), async (req: AuthRequest, 
 });
 
 // PUT /api/owner-streams/:id
-router.put('/:id', requirePermission('products.edit'), async (req: AuthRequest, res) => {
+router.put('/:id', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('products.edit'), async (req: AuthRequest, res) => {
   const id = parseInt(req.params.id, 10);
   if (isNaN(id)) return res.status(400).json({ error: 'Noto‘g‘ri oqim ID.' });
 
@@ -372,7 +372,7 @@ router.put('/:id', requirePermission('products.edit'), async (req: AuthRequest, 
 });
 
 // DELETE /api/owner-streams/:id
-router.delete('/:id', requirePermission('products.delete'), async (req: AuthRequest, res) => {
+router.delete('/:id', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('products.delete'), async (req: AuthRequest, res) => {
   const id = parseInt(req.params.id, 10);
   if (isNaN(id)) return res.status(400).json({ error: 'Noto‘g‘ri oqim ID.' });
 

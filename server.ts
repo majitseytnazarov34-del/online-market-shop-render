@@ -23,6 +23,8 @@ import cpaPostbackRoutes from './src/server/routes/cpaPostbackRoutes.ts';
 import { startSotuvchiAutoSync } from './src/server/sotuvchiService.ts';
 import { syncSuperAdminFromEnv } from './src/server/auth.ts';
 import { ensureCatalogPermissions, ensureSchemaExtensions } from './src/db/seed.ts';
+import { legacyLinkRedirect } from './src/server/productLinks.ts';
+import { isCpaCode } from './src/lib/slugRules.ts';
 import { getSiteSettings } from './src/server/siteSettings.ts';
 import { MetaMarketingService } from './src/server/metaService.ts';
 import { isValidStreamCode, loadPublicLandingBySlug, loadPublicLandingByStream } from './src/server/landingData.ts';
@@ -87,7 +89,7 @@ function getTemplateChunkFiles(distPath: string): string[] {
 }
 
 /**
- * For /promo/:slug, /lp/:slug, /p/:slug, ?p=slug, /oqim/:code and ?stream=CODE (public visitors only):
+ * For /<cpa-code>, /promo/:slug, /lp/:slug, /p/:slug, ?p=slug, /oqim/:id|code and ?stream=CODE (public visitors only):
  * a <script> with the same payload the client would fetch from /api/products/by-slug|by-stream, plus a
  * high-priority preload of the hero image. Returns '' when nothing applies or the data is not ready in time.
  */
@@ -97,8 +99,11 @@ async function buildLandingInline(req: express.Request, templateFiles: string[] 
     if (req.cookies?.admin_session) return '';
     const pathname = req.path.replace(/\/+$/, '');
     const pathMatch = /^\/(promo|lp|p)\/([^/]+)$/.exec(pathname);
+    // CPA product code at the top level: /kjv-aqz (system routes are reserved)
+    const codeMatch = /^\/([a-z]+(?:-[a-z]+)*)$/.exec(pathname);
+    const topLevelCode = codeMatch && isCpaCode(codeMatch[1]) ? codeMatch[1] : '';
     const querySlug = typeof req.query.p === 'string' ? req.query.p : '';
-    let slug = pathMatch ? decodeURIComponent(pathMatch[2]) : querySlug;
+    let slug = pathMatch ? decodeURIComponent(pathMatch[2]) : topLevelCode || querySlug;
     const oqim = /^\/oqim\/([^/]+)$/.exec(pathname);
     const streamCode = (oqim ? decodeURIComponent(oqim[1]) : typeof req.query.stream === 'string' ? req.query.stream : '').trim();
     if (!slug && !streamCode) return '';
@@ -255,6 +260,10 @@ async function startServer() {
     if (req.path === '/infrastructure/domains') return next();
     apiNotFound(req, res);
   });
+
+  // Old product links (/promo/<slug>, /?p=<slug>, /shop/product/<slug>, old slugs) → 301 to
+  // /k/<number> or /<letter-code>; the query string (stream, utm_*, fbclid, …) is kept.
+  app.use(legacyLinkRedirect());
 
   if (!isProduction) {
     // Development mode with Vite middleware

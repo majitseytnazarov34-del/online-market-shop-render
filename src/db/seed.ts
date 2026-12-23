@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import fs from 'node:fs';
 import { db } from './index.ts';
 import {
   permissions,
@@ -7,6 +8,7 @@ import {
   userPermissions,
   vendors,
   products,
+  productSlugAliases,
   productCreatives,
   leads,
   adIntegrations,
@@ -387,6 +389,22 @@ export async function ensureSchemaExtensions(): Promise<void> {
     console.error('[Schema Check] Failed to add product storefront columns / site_settings:', (err as Error)?.message);
   }
 
+  // Product / stream URL structure: /k/<number>, /<letter-code>, /oqim/<id> (idempotent; see the SQL file).
+  // One connection + advisory lock so two starting processes never run it at the same time.
+  try {
+    const sqlText = fs.readFileSync(new URL('./migrations/20261223_slug_structure.sql', import.meta.url), 'utf8');
+    const client = await pool.connect();
+    try {
+      await client.query('SELECT pg_advisory_lock(20261223)');
+      await client.query(sqlText);
+    } finally {
+      await client.query('SELECT pg_advisory_unlock(20261223)').catch(() => undefined);
+      client.release();
+    }
+  } catch (err) {
+    console.error('[Schema Check] Slug structure migration failed:', (err as Error)?.message);
+  }
+
   const checkRes = await pool.query(`
     SELECT column_name
     FROM information_schema.columns
@@ -708,6 +726,11 @@ export async function seedDatabase() {
 
   for (const sp of sampleProducts) {
     const existing = await db.select().from(products).where(eq(products.slug, sp.slug)).limit(1);
+    // The slug may have been replaced by a generated code (old slug kept as an alias)
+    if (existing.length === 0) {
+      const alias = await db.select().from(productSlugAliases).where(eq(productSlugAliases.slug, sp.slug)).limit(1);
+      if (alias.length > 0) continue;
+    }
     if (existing.length === 0) {
       await db.insert(products).values(sp);
       console.log(`Created sample product: ${sp.title} (${sp.slug})`);

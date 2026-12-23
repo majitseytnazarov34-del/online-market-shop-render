@@ -16,6 +16,8 @@ import { getSiteSettings } from './siteSettings.ts';
 import { getOrLoadLanding, type CachedResponse } from './landingCache.ts';
 import { applyStreamOverrides } from '../lib/streamOverrides.ts';
 import { normalizeStreamLandingTheme } from '../lib/landingTheme.ts';
+import { isStreamId } from '../lib/slugRules.ts';
+import { findAffiliateStreamByKey, resolveProductRef } from './productLinks.ts';
 
 /** Columns never sent to buyers (CPA economics, vendor and ranking internals). */
 const INTERNAL_PRODUCT_COLUMNS = [
@@ -77,7 +79,12 @@ export type LandingView = 'catalog' | 'promo' | null;
 export function loadPublicLandingBySlug(rawSlug: string, view: LandingView): Promise<CachedResponse> {
   const slug = sanitizeSlug(rawSlug);
   return getOrLoadLanding(`slug:${slug}:${view || 'any'}`, async () => {
-    const rows = await db.select(publicProductColumns).from(products).where(eq(products.slug, slug)).limit(1);
+    let rows = await db.select(publicProductColumns).from(products).where(eq(products.slug, slug)).limit(1);
+    if (rows.length === 0) {
+      // Old slug (before /k/<number> and /<letter-code>): serve the product; the client moves to its new address
+      const ref = await resolveProductRef(slug);
+      if (ref?.viaAlias) rows = await db.select(publicProductColumns).from(products).where(eq(products.id, ref.id)).limit(1);
+    }
     if (rows.length === 0) return { status: 404, body: { error: 'Mahsulot topilmadi.' } };
     const product = rows[0];
     if (!product.isPublished) {
@@ -99,7 +106,8 @@ export function loadPublicLandingBySlug(rawSlug: string, view: LandingView): Pro
 }
 
 export function isValidStreamCode(code: string): boolean {
-  return /^[A-Za-z0-9_-]{3,32}$/.test(code);
+  // old codes (6-digit partner codes, own-xxxxxx) and partner stream ids from /oqim/<id>
+  return /^[A-Za-z0-9_-]{3,32}$/.test(code) || isStreamId(code);
 }
 
 /** GET /api/products/by-stream/:code response (partner or site-owner stream). */
@@ -113,14 +121,10 @@ export function loadPublicLandingByStream(rawCode: string): Promise<CachedRespon
     let kaaStream: { kaaTitle: string | null; kaaDescription: string | null; kaaSourceKey: string | null } | null = null;
     // Site-owner stream A/B overrides (own landing template / cover image); null = product's own
     let streamOverrides: { landingTemplate: string | null; coverImage: string | null; landingTheme?: 'dark' | 'light' } | null = null;
-    const affStreamRows = await db
-      .select({ productId: affiliateStreams.productId })
-      .from(affiliateStreams)
-      .where(eq(affiliateStreams.streamCode, code))
-      .limit(1);
+    const affStream = await findAffiliateStreamByKey(code);
 
-    if (affStreamRows.length > 0) {
-      targetProductId = affStreamRows[0].productId;
+    if (affStream) {
+      targetProductId = affStream.productId;
     } else {
       const ownStreamRows = await db
         .select({

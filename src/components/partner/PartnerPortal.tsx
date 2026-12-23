@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { promoPath, streamPath } from '../../lib/siteLinks.ts';
 import {
   Handshake,
   LogOut,
@@ -231,14 +232,14 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({ partner, onLogout 
   ];
 
   const buildOfferReferralUrl = (offer: PartnerOffer) => {
-    const url = new URL(`${window.location.origin}/promo/${encodeURIComponent(offer.slug)}`);
+    const url = new URL(`${window.location.origin}${promoPath(offer.slug)}`);
     url.searchParams.set('ref', partner.referralCode);
     return url.toString();
   };
 
-  // Stream link: /oqim/:code (opens the offer's target landing; older ?p=&stream= links keep working)
+  // Stream link: /oqim/<id> (ids are sequential from 1; older /oqim/<code> and ?stream= links keep working)
   const buildStreamUrl = (stream: AffiliateStream) => {
-    const url = new URL(`${window.location.origin}/oqim/${encodeURIComponent(stream.streamCode)}`);
+    const url = new URL(`${window.location.origin}${streamPath(stream.id)}`);
     url.searchParams.set('ref', partner.referralCode);
     if (stream.subId1) url.searchParams.set('sub1', stream.subId1);
     if (stream.subId2) url.searchParams.set('sub2', stream.subId2);
