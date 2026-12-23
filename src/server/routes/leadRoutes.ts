@@ -29,7 +29,7 @@ import {
   normalizeUzbekPhone,
   productRequiresOtp,
 } from '../../lib/phoneSecurity.ts';
-import { resolveAutoRedirectSeconds,
+import { resolveAutoRedirectSeconds, resolveOwnerRedirectUrl, normalizeRedirectTarget,
   isMeaninglessCustomerName,
   normalizeOptionalOrderRegion,
   resolveRegionFieldVisibility,
@@ -161,6 +161,14 @@ async function findOrderProduct(productId: unknown, productSubdomain: unknown) {
 }
 
 // POST /api/leads/otp/request (PUBLIC) — send a 4-digit order confirmation code (OTP products only)
+/** Origin of the page that sent the order (Origin header, else the request host). */
+function requestSiteOrigin(req: Request): string {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  if (/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(origin)) return origin;
+  const host = req.get('host') || '';
+  return host ? `${req.protocol}://${host}` : '';
+}
+
 router.post('/otp/request', async (req, res) => {
   try {
     if (req.body?.website_url || req.body?.fax_number) {
@@ -351,7 +359,7 @@ router.post('/submit', async (req, res) => {
 
     if (existingRecentLead.length > 0) {
       const dupLead = existingRecentLead[0];
-      let dupOwnerStreamCta: { socialNetworkName: string; socialUrl: string; ctaButtonText: string; autoRedirectSeconds: number | null } | null = null;
+      let dupOwnerStreamCta: { socialNetworkName: string; socialUrl: string; ctaButtonText: string; autoRedirectSeconds: number | null; redirectTarget: 'social' | 'site' } | null = null;
       let dupStreamChannel: string | null = null;
       if (dupLead.sourceType !== 'affiliate' && dupLead.ownerStreamId) {
         const ownRows = await db
@@ -361,13 +369,14 @@ router.post('/submit', async (req, res) => {
           .limit(1);
         if (ownRows.length > 0) {
           dupStreamChannel = ownRows[0].deliveryChannel;
-          const safeUrl = sanitizeHttpUrl(ownRows[0].socialUrl);
+          const safeUrl = resolveOwnerRedirectUrl(ownRows[0].socialUrl, requestSiteOrigin(req));
           if (safeUrl) {
             dupOwnerStreamCta = {
               socialNetworkName: ownRows[0].socialNetworkName,
               socialUrl: safeUrl,
               ctaButtonText: ownRows[0].ctaButtonText,
               autoRedirectSeconds: resolveAutoRedirectSeconds(ownRows[0]),
+              redirectTarget: normalizeRedirectTarget(ownRows[0].redirectTarget),
             };
           }
         }
@@ -849,7 +858,8 @@ router.post('/submit', async (req, res) => {
       setImmediate(() => void runSiteLeadIntegrations(integrationLeadId));
     }
 
-    const safeOwnerUrl = matchedOwnerStream ? sanitizeHttpUrl(matchedOwnerStream.socialUrl) : null;
+    // "Sayt" streams keep a path such as /shop; it is turned into a full link on the buyer's domain
+    const safeOwnerUrl = matchedOwnerStream ? resolveOwnerRedirectUrl(matchedOwnerStream.socialUrl, requestSiteOrigin(req)) : null;
     const ownerStreamCta =
       matchedOwnerStream && safeOwnerUrl
         ? {
@@ -857,6 +867,7 @@ router.post('/submit', async (req, res) => {
             socialUrl: safeOwnerUrl,
             ctaButtonText: matchedOwnerStream.ctaButtonText,
             autoRedirectSeconds: resolveAutoRedirectSeconds(matchedOwnerStream),
+            redirectTarget: normalizeRedirectTarget(matchedOwnerStream.redirectTarget),
           }
         : null;
 

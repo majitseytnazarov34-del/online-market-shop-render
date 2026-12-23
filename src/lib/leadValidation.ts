@@ -308,6 +308,42 @@ export function isSafeHttpUrl(raw: string | null | undefined): boolean {
   return sanitizeHttpUrl(raw) !== null;
 }
 
+/** Where a site-owner stream sends the buyer after the order: a social page or our own site (catalog). */
+export type OwnerRedirectTarget = 'social' | 'site';
+/** Default "Sayt" link: the catalog home of the current domain */
+export const DEFAULT_SITE_REDIRECT_PATH = '/shop';
+export const SITE_REDIRECT_NETWORK_NAME = 'Sayt';
+export const SITE_REDIRECT_DEFAULT_CTA = 'Saytga o‘tish';
+
+export function normalizeRedirectTarget(raw: unknown): OwnerRedirectTarget {
+  return raw === 'site' ? 'site' : 'social';
+}
+
+/**
+ * Link stored for a stream. Social: an absolute http(s) URL. Site: an absolute URL or a path on this
+ * site such as /shop or /k/1001 (kept relative so it follows the domain).
+ */
+export function sanitizeOwnerRedirectUrl(raw: unknown, target: OwnerRedirectTarget): string | null {
+  if (typeof raw !== 'string') return target === 'site' ? DEFAULT_SITE_REDIRECT_PATH : null;
+  const trimmed = raw.trim();
+  if (target === 'site') {
+    if (!trimmed) return DEFAULT_SITE_REDIRECT_PATH;
+    if (/^\/(?!\/)[^\s\\]*$/.test(trimmed) && !/[\u0000-\u001f\u007f]/.test(trimmed) && trimmed.length <= 500) return trimmed;
+  }
+  return sanitizeHttpUrl(trimmed);
+}
+
+/** Absolute, safe link for the buyer (a relative site path is resolved against the site origin). */
+export function resolveOwnerRedirectUrl(raw: string | null | undefined, origin: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (/^\/(?!\/)/.test(trimmed)) {
+    const base = (origin || '').replace(/\/+$/, '');
+    return base ? sanitizeHttpUrl(`${base}${trimmed}`) : null;
+  }
+  return sanitizeHttpUrl(trimmed);
+}
+
 export interface SuccessModalOwnerCtaInput {
   socialNetworkName: string;
   socialUrl: string;

@@ -148,7 +148,8 @@ export async function ensureSchemaExtensions(): Promise<void> {
         ADD COLUMN IF NOT EXISTS kaa_description text,
         ADD COLUMN IF NOT EXISTS kaa_source_key text,
         ADD COLUMN IF NOT EXISTS auto_redirect_enabled boolean NOT NULL DEFAULT false,
-        ADD COLUMN IF NOT EXISTS auto_redirect_seconds integer NOT NULL DEFAULT 7;
+        ADD COLUMN IF NOT EXISTS auto_redirect_seconds integer NOT NULL DEFAULT 7,
+        ADD COLUMN IF NOT EXISTS redirect_target text NOT NULL DEFAULT 'social';
     `);
     // External CPA networks (admin-only module)
     await pool.query(`

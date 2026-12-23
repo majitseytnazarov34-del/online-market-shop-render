@@ -396,6 +396,8 @@ export interface OwnerStreamCta {
   ctaButtonText: string;
   /** Seconds before the success modal redirects to socialUrl (null/undefined = no auto redirect) */
   autoRedirectSeconds?: number | null;
+  /** 'site' = the link is our catalog (different texts in the success modal); default 'social' */
+  redirectTarget?: 'social' | 'site';
 }
 
 export interface OwnerStream {
@@ -415,6 +417,9 @@ export interface OwnerStream {
   kaaSourceKey?: string | null;
   autoRedirectEnabled?: boolean;
   autoRedirectSeconds?: number;
+  /** 'social' (default) | 'site' (catalog); redirectUrl mirrors socialUrl */
+  redirectTarget?: 'social' | 'site';
+  redirectUrl?: string;
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;

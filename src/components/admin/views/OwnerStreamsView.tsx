@@ -24,6 +24,11 @@ import {
   evaluateOwnerStreamUrlStatus,
   resolveSuccessModalActions,
   sanitizeHttpUrl,
+  sanitizeOwnerRedirectUrl,
+  resolveOwnerRedirectUrl,
+  DEFAULT_SITE_REDIRECT_PATH,
+  SITE_REDIRECT_NETWORK_NAME,
+  type OwnerRedirectTarget,
 } from '../../../lib/leadValidation.ts';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import { normalizeLandingLanguage, type LandingLanguage } from '../../../lib/landingLanguage.ts';
@@ -107,6 +112,8 @@ export const OwnerStreamsView: React.FC = () => {
   const [kaaTextsDirty, setKaaTextsDirty] = useState(false);
   // Auto redirect to the social link after the order
   const [formAutoRedirect, setFormAutoRedirect] = useState(false);
+  /** 'social' (Telegram / Instagram …) or 'site' (our catalog) */
+  const [formRedirectTarget, setFormRedirectTarget] = useState<OwnerRedirectTarget>('social');
   const [formRedirectSeconds, setFormRedirectSeconds] = useState(String(AUTO_REDIRECT_DEFAULT_SECONDS));
   const [formUtmSource, setFormUtmSource] = useState('');
   const [formUtmMedium, setFormUtmMedium] = useState('');
@@ -181,6 +188,7 @@ export const OwnerStreamsView: React.FC = () => {
     const defaultProd = cpaProducts[0];
     setFormProductId(defaultProd ? String(defaultProd.id) : '');
     setFormName('');
+    setFormRedirectTarget('social');
     setFormSocialName('Telegram');
     setFormSocialUrl('https://t.me/');
     setFormCtaText(getPresetCta(SOCIAL_PRESETS[0], 'uz'));
@@ -207,6 +215,7 @@ export const OwnerStreamsView: React.FC = () => {
     setEditingStream(stream);
     setFormProductId(String(stream.productId));
     setFormName(stream.name);
+    setFormRedirectTarget(stream.redirectTarget === 'site' ? 'site' : 'social');
     setFormSocialName(stream.socialNetworkName);
     setFormSocialUrl(stream.socialUrl);
     setFormCtaText(stream.ctaButtonText);
@@ -233,6 +242,25 @@ export const OwnerStreamsView: React.FC = () => {
     setFormError(null);
     setPreviewCopied(false);
     setIsModalOpen(true);
+  };
+
+  const isSiteTarget = formRedirectTarget === 'site';
+  const siteOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  const handleRedirectTargetSelect = (target: OwnerRedirectTarget) => {
+    if (target === formRedirectTarget) return;
+    const cta = formCtaText.trim();
+    const ctaIsDefault = !cta || presetDefaultsSet.has(cta) || cta === t.ownerStreams.siteCtaDefault;
+    setFormRedirectTarget(target);
+    if (target === 'site') {
+      setFormSocialName(SITE_REDIRECT_NETWORK_NAME);
+      setFormSocialUrl(DEFAULT_SITE_REDIRECT_PATH);
+      if (ctaIsDefault) setFormCtaText(t.ownerStreams.siteCtaDefault);
+    } else {
+      setFormSocialName(SOCIAL_PRESETS[0].name);
+      setFormSocialUrl('https://t.me/');
+      if (ctaIsDefault) setFormCtaText(getPresetCta(SOCIAL_PRESETS[0]));
+    }
   };
 
   const handlePresetSelect = (preset: (typeof SOCIAL_PRESETS)[number]) => {
@@ -265,7 +293,7 @@ export const OwnerStreamsView: React.FC = () => {
     e.preventDefault();
     setFormError(null);
 
-    const safeUrl = sanitizeHttpUrl(formSocialUrl);
+    const safeUrl = isSiteTarget ? sanitizeOwnerRedirectUrl(formSocialUrl, 'site') : sanitizeHttpUrl(formSocialUrl);
     if (!safeUrl) {
       setFormError(t.ownerStreams.errInvalidUrl);
       return;
@@ -281,8 +309,10 @@ export const OwnerStreamsView: React.FC = () => {
       const payload = {
         productId: Number(formProductId),
         name: formName.trim(),
-        socialNetworkName: formSocialName.trim(),
+        redirectTarget: formRedirectTarget,
+        socialNetworkName: isSiteTarget ? SITE_REDIRECT_NETWORK_NAME : formSocialName.trim(),
         socialUrl: safeUrl,
+        redirectUrl: safeUrl,
         ctaButtonText: formCtaText.trim(),
         landingLanguage: formLandingLanguage,
         ...(formLandingLanguage === 'kaa' ? { kaaTitle: formKaaTitle.trim(), kaaDescription: formKaaDescription.trim() } : {}),
@@ -391,7 +421,17 @@ export const OwnerStreamsView: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [isModalOpen, formAutoRedirect, previewRedirectSeconds]);
 
-  const liveUrlEvaluation = useMemo(() => evaluateOwnerStreamUrlStatus(formSocialUrl), [formSocialUrl]);
+  const liveUrlEvaluation = useMemo(() => {
+    if (!isSiteTarget) return evaluateOwnerStreamUrlStatus(formSocialUrl);
+    // "Sayt": a path on this site (/shop, /k/1001) or a full URL; empty = the catalog page
+    const stored = sanitizeOwnerRedirectUrl(formSocialUrl, 'site');
+    const absolute = stored ? resolveOwnerRedirectUrl(stored, siteOrigin) : null;
+    return absolute ? { status: 'valid' as const, safeUrl: absolute } : { status: 'invalid' as const, safeUrl: null };
+  }, [formSocialUrl, isSiteTarget, siteOrigin]);
+
+  const autoRedirectTitle = isSiteTarget
+    ? t.ownerStreams.autoRedirectLabelSite
+    : t.ownerStreams.autoRedirectLabel.replace('{platform}', formSocialName.trim() || 'Telegram');
 
   const liveSuccessActions = useMemo(
     () =>
@@ -399,13 +439,13 @@ export const OwnerStreamsView: React.FC = () => {
         'direct',
         liveUrlEvaluation.safeUrl
           ? {
-              socialNetworkName: formSocialName.trim() || 'Telegram',
+              socialNetworkName: isSiteTarget ? SITE_REDIRECT_NETWORK_NAME : formSocialName.trim() || 'Telegram',
               socialUrl: liveUrlEvaluation.safeUrl,
               ctaButtonText: formCtaText.trim() || '...',
             }
           : null
       ),
-    [liveUrlEvaluation.safeUrl, formSocialName, formCtaText]
+    [liveUrlEvaluation.safeUrl, formSocialName, formCtaText, isSiteTarget]
   );
 
   const liveGeneratedStreamUrl = useMemo(() => {
@@ -621,7 +661,11 @@ export const OwnerStreamsView: React.FC = () => {
                         )}
                         {stream.autoRedirectEnabled && (
                           <span
-                            title={t.ownerStreams.autoRedirectLabel}
+                            title={
+                              stream.redirectTarget === 'site'
+                                ? t.ownerStreams.autoRedirectLabelSite
+                                : t.ownerStreams.autoRedirectLabel.replace('{platform}', stream.socialNetworkName || 'Telegram')
+                            }
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:border-sky-500/30"
                           >
                             ⏱ {normalizeAutoRedirectSeconds(stream.autoRedirectSeconds)}s
@@ -674,7 +718,7 @@ export const OwnerStreamsView: React.FC = () => {
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-slate-500 dark:text-zinc-400 font-medium shrink-0">URL:</span>
                     <a
-                      href={sanitizeHttpUrl(stream.socialUrl) || '#'}
+                      href={resolveOwnerRedirectUrl(stream.socialUrl, siteOrigin) || '#'}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="font-mono text-[11px] text-sky-600 dark:text-sky-400 hover:underline truncate max-w-[260px]"
@@ -893,7 +937,37 @@ export const OwnerStreamsView: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Redirect target: social network or our own site (catalog) */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1.5">
+                      {t.ownerStreams.redirectTargetLabel}
+                    </label>
+                    <div role="radiogroup" aria-label={t.ownerStreams.redirectTargetLabel} className="grid grid-cols-2 gap-1.5">
+                      {(['social', 'site'] as const).map(target => {
+                        const active = formRedirectTarget === target;
+                        return (
+                          <button
+                            key={target}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            data-testid={`redirect-target-${target}`}
+                            onClick={() => handleRedirectTargetSelect(target)}
+                            className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                              active
+                                ? 'bg-amber-500 text-black border-amber-500'
+                                : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-amber-400 dark:bg-[#222227] dark:text-zinc-300 dark:border-[#32343d]'
+                            }`}
+                          >
+                            {target === 'site' ? t.ownerStreams.redirectTargetSite : t.ownerStreams.redirectTargetSocial}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* Social Presets */}
+                  {!isSiteTarget && (
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1.5">
                       {t.ownerStreams.socialNameLabel}
@@ -926,18 +1000,20 @@ export const OwnerStreamsView: React.FC = () => {
                       className="w-full min-h-[42px] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#32343d] rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                     />
                   </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1.5">
-                        {t.ownerStreams.socialUrlLabel}
+                        {isSiteTarget ? t.ownerStreams.siteUrlLabel : t.ownerStreams.socialUrlLabel}
                       </label>
                       <input
-                        type="url"
-                        required
+                        type={isSiteTarget ? 'text' : 'url'}
+                        required={!isSiteTarget}
+                        data-testid="redirect-url-input"
                         value={formSocialUrl}
                         onChange={e => setFormSocialUrl(e.target.value)}
-                        placeholder={t.ownerStreams.socialUrlPlaceholder}
+                        placeholder={isSiteTarget ? DEFAULT_SITE_REDIRECT_PATH : t.ownerStreams.socialUrlPlaceholder}
                         className={`w-full min-h-[42px] bg-slate-50 dark:bg-[#141417] border rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white font-mono focus:outline-none transition ${
                           liveUrlEvaluation.status === 'invalid' || liveUrlEvaluation.status === 'empty'
                             ? 'border-red-400 dark:border-red-500/60 focus:border-red-500'
@@ -946,6 +1022,9 @@ export const OwnerStreamsView: React.FC = () => {
                             : 'border-slate-300 dark:border-[#32343d] focus:border-amber-500'
                         }`}
                       />
+                      {isSiteTarget && (
+                        <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">{t.ownerStreams.siteUrlHint}</p>
+                      )}
                     </div>
 
                     <div>
@@ -967,14 +1046,14 @@ export const OwnerStreamsView: React.FC = () => {
                   <div data-testid="auto-redirect-settings" className="rounded-xl border border-slate-200 dark:border-[#2e2f36] bg-slate-50/70 dark:bg-[#141417] p-3 space-y-2.5">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-800 dark:text-zinc-200">{t.ownerStreams.autoRedirectLabel}</p>
+                        <p className="text-xs font-bold text-slate-800 dark:text-zinc-200" data-testid="auto-redirect-label">{autoRedirectTitle}</p>
                         <p className="mt-0.5 text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">{t.ownerStreams.autoRedirectHint}</p>
                       </div>
                       <button
                         type="button"
                         role="switch"
                         aria-checked={formAutoRedirect}
-                        aria-label={t.ownerStreams.autoRedirectLabel}
+                        aria-label={autoRedirectTitle}
                         data-testid="auto-redirect-toggle"
                         onClick={() => setFormAutoRedirect(v => !v)}
                         className={`relative shrink-0 w-11 h-6 rounded-full transition cursor-pointer ${
@@ -1327,7 +1406,9 @@ export const OwnerStreamsView: React.FC = () => {
                           totalSeconds={previewRedirectSeconds}
                           remainingMs={previewRemainingMs}
                           sentLabel={previewTexts.successModal.autoRedirectSent}
-                          countdownTemplate={previewTexts.successModal.autoRedirectCountdown}
+                          countdownTemplate={
+                            isSiteTarget ? previewTexts.successModal.siteRedirectCountdown : previewTexts.successModal.autoRedirectCountdown
+                          }
                           networkName={formSocialName.trim() || 'Telegram'}
                         />
                       )}
@@ -1346,11 +1427,15 @@ export const OwnerStreamsView: React.FC = () => {
                         <>
                           <div className="bg-brand-50 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/35 rounded-xl p-2 text-[11px] text-brand-900 dark:text-brand-200 flex items-start gap-1.5 text-left leading-snug">
                             <Sparkles className="w-3.5 h-3.5 text-brand-700 dark:text-brand-400 shrink-0 mt-0.5" />
-                            <span>
-                              {previewTexts.successModal.ownerStreamExtraPrefix}
-                              <strong>{formSocialName.trim() || '...'}</strong>
-                              {previewTexts.successModal.ownerStreamExtraSuffix}
-                            </span>
+                            {isSiteTarget ? (
+                              <span data-testid="preview-site-note">{previewTexts.successModal.siteRedirectNote}</span>
+                            ) : (
+                              <span>
+                                {previewTexts.successModal.ownerStreamExtraPrefix}
+                                <strong>{formSocialName.trim() || '...'}</strong>
+                                {previewTexts.successModal.ownerStreamExtraSuffix}
+                              </span>
+                            )}
                           </div>
                           <a
                             href={liveSuccessActions.safeSocialUrl}

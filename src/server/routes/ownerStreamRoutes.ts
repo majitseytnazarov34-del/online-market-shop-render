@@ -7,7 +7,14 @@ import { normalizeLandingLanguage } from '../../lib/landingLanguage.ts';
 import { kaaSourceKey, translateUzToKaa } from '../../lib/kaaTranslator.ts';
 import { AuthRequest, requireAuth, requirePermission, requireRole, PRODUCT_MANAGER_ROLES } from '../auth.ts';
 import { logAudit } from '../audit.ts';
-import { normalizeAutoRedirectSeconds, sanitizeHttpUrl } from '../../lib/leadValidation.ts';
+import {
+  normalizeAutoRedirectSeconds,
+  normalizeRedirectTarget,
+  sanitizeHttpUrl,
+  sanitizeOwnerRedirectUrl,
+  SITE_REDIRECT_DEFAULT_CTA,
+  SITE_REDIRECT_NETWORK_NAME,
+} from '../../lib/leadValidation.ts';
 import { invalidateLandingCacheOnWrite } from '../landingCache.ts';
 import { normalizeCoverImage, normalizeStreamChannelOverride, normalizeStreamIdOverride } from '../../lib/deliveryChannel.ts';
 import { LANDING_TEMPLATES } from '../../lib/landingTemplates.ts';
@@ -126,6 +133,7 @@ router.get('/', requirePermission('products.view'), async (_req: AuthRequest, re
       const prod = prodMap.get(s.productId);
       return {
         ...s,
+        redirectUrl: s.socialUrl,
         leadsCount: leadCountMap.get(s.id) || 0,
         productTitle: prod?.title ?? 'Mahsulot',
         productSlug: prod?.slug ?? '',
@@ -147,11 +155,16 @@ router.post('/', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('produ
   try {
     const productId = parseInt(String(req.body?.productId || ''), 10);
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    // redirectTarget: 'social' (default, old behaviour) | 'site' (our catalog); redirectUrl is an alias of socialUrl
+    const redirectTarget = normalizeRedirectTarget(req.body?.redirectTarget);
+    const rawRedirectUrl = req.body?.redirectUrl !== undefined ? req.body.redirectUrl : req.body?.socialUrl;
     const socialNetworkName =
-      typeof req.body?.socialNetworkName === 'string' ? req.body.socialNetworkName.trim() : '';
-    const safeSocialUrl = sanitizeHttpUrl(req.body?.socialUrl);
-    const ctaButtonText =
-      typeof req.body?.ctaButtonText === 'string' ? req.body.ctaButtonText.trim() : '';
+      redirectTarget === 'site'
+        ? SITE_REDIRECT_NETWORK_NAME
+        : typeof req.body?.socialNetworkName === 'string' ? req.body.socialNetworkName.trim() : '';
+    const safeSocialUrl = sanitizeOwnerRedirectUrl(rawRedirectUrl, redirectTarget);
+    const rawCta = typeof req.body?.ctaButtonText === 'string' ? req.body.ctaButtonText.trim() : '';
+    const ctaButtonText = redirectTarget === 'site' && !rawCta ? SITE_REDIRECT_DEFAULT_CTA : rawCta;
     const utmSource =
       typeof req.body?.utmSource === 'string' && req.body.utmSource.trim()
         ? req.body.utmSource.trim().slice(0, 64)
@@ -176,7 +189,10 @@ router.post('/', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('produ
     }
     if (!safeSocialUrl) {
       return res.status(400).json({
-        error: 'Ijtimoiy tarmoq havolasi faqat https:// yoki http:// bilan boshlanadigan haqiqiy URL bo‘lishi kerak.',
+        error:
+          redirectTarget === 'site'
+            ? 'Sayt havolasi /shop kabi sayt ichidagi yo‘l yoki https:// bilan boshlanadigan URL bo‘lishi kerak.'
+            : 'Ijtimoiy tarmoq havolasi faqat https:// yoki http:// bilan boshlanadigan haqiqiy URL bo‘lishi kerak.',
       });
     }
     if (ctaButtonText.length < 2 || ctaButtonText.length > 80) {
@@ -208,6 +224,7 @@ router.post('/', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('produ
         name,
         socialNetworkName,
         socialUrl: safeSocialUrl,
+        redirectTarget,
         ctaButtonText,
         landingLanguage: createLanguage,
         ...kaaTexts,
@@ -235,6 +252,7 @@ router.post('/', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('produ
       success: true,
       stream: {
         ...created,
+        redirectUrl: created.socialUrl,
         leadsCount: 0,
         productTitle: prod.title,
         productSlug: prod.slug,
@@ -262,11 +280,18 @@ router.put('/:id', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('pro
 
     const productId = parseInt(String(req.body?.productId || existingRows[0].productId), 10);
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    // redirectTarget: 'social' (default, old behaviour) | 'site' (our catalog); redirectUrl is an alias of socialUrl
+    const redirectTarget = normalizeRedirectTarget(
+      req.body?.redirectTarget !== undefined ? req.body.redirectTarget : existingRows[0].redirectTarget
+    );
+    const rawRedirectUrl = req.body?.redirectUrl !== undefined ? req.body.redirectUrl : req.body?.socialUrl;
     const socialNetworkName =
-      typeof req.body?.socialNetworkName === 'string' ? req.body.socialNetworkName.trim() : '';
-    const safeSocialUrl = sanitizeHttpUrl(req.body?.socialUrl);
-    const ctaButtonText =
-      typeof req.body?.ctaButtonText === 'string' ? req.body.ctaButtonText.trim() : '';
+      redirectTarget === 'site'
+        ? SITE_REDIRECT_NETWORK_NAME
+        : typeof req.body?.socialNetworkName === 'string' ? req.body.socialNetworkName.trim() : '';
+    const safeSocialUrl = sanitizeOwnerRedirectUrl(rawRedirectUrl, redirectTarget);
+    const rawCta = typeof req.body?.ctaButtonText === 'string' ? req.body.ctaButtonText.trim() : '';
+    const ctaButtonText = redirectTarget === 'site' && !rawCta ? SITE_REDIRECT_DEFAULT_CTA : rawCta;
     const utmSource =
       typeof req.body?.utmSource === 'string' && req.body.utmSource.trim()
         ? req.body.utmSource.trim().slice(0, 64)
@@ -291,7 +316,10 @@ router.put('/:id', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('pro
     }
     if (!safeSocialUrl) {
       return res.status(400).json({
-        error: 'Ijtimoiy tarmoq havolasi faqat https:// yoki http:// bilan boshlanadigan haqiqiy URL bo‘lishi kerak.',
+        error:
+          redirectTarget === 'site'
+            ? 'Sayt havolasi /shop kabi sayt ichidagi yo‘l yoki https:// bilan boshlanadigan URL bo‘lishi kerak.'
+            : 'Ijtimoiy tarmoq havolasi faqat https:// yoki http:// bilan boshlanadigan haqiqiy URL bo‘lishi kerak.',
       });
     }
     if (ctaButtonText.length < 2 || ctaButtonText.length > 80) {
@@ -323,6 +351,7 @@ router.put('/:id', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('pro
         name,
         socialNetworkName,
         socialUrl: safeSocialUrl,
+        redirectTarget,
         ctaButtonText,
         landingLanguage: nextLanguage,
         ...kaaTexts,
@@ -358,6 +387,7 @@ router.put('/:id', requireRole(...PRODUCT_MANAGER_ROLES), requirePermission('pro
       success: true,
       stream: {
         ...updated,
+        redirectUrl: updated.socialUrl,
         productTitle: prod.title,
         productSlug: prod.slug,
         productMainImage: prod.mainImage,

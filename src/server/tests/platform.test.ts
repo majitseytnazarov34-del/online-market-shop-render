@@ -17,6 +17,7 @@ import { db, createPool } from '../../db/index.ts';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import partnerRoutesForTest from '../routes/partnerRoutes.ts';
+import ownerStreamRoutesForTest from '../routes/ownerStreamRoutes.ts';
 import leadRoutesForTest from '../routes/leadRoutes.ts';
 import { legacyLinkRedirect } from '../productLinks.ts';
 import { isCatalogCode, isCpaCode, RESERVED_TOP_LEVEL_SLUGS } from '../../lib/slugRules.ts';
@@ -161,6 +162,9 @@ import {
   normalizeRegionFieldMode,
   resolveRegionFieldVisibility,
   sanitizeHttpUrl,
+  sanitizeOwnerRedirectUrl,
+  resolveOwnerRedirectUrl,
+  normalizeRedirectTarget,
   isSafeHttpUrl,
   resolveSuccessModalActions,
   buildOwnerStreamUrl,
@@ -4575,6 +4579,100 @@ async function runTests() {
       }
       const failedChecks = checks.filter(c => !c[0]).map(c => c[1]);
       assert(failedChecks.length === 0, `Test 110: URL structure — auto codes, catalog/CPA isolation, 301 for old links (query kept), own-* links, /oqim/<id> sequential per call, stream binding, RBAC${failedChecks.length ? ` [FAILED: ${failedChecks.join(' | ')}]` : ''}`);
+    }
+
+    // 111. Site-owner stream "Sayt" (catalog) redirect target; social streams unchanged
+    {
+      const checks: Array<[boolean, string]> = [];
+      checks.push([
+        normalizeRedirectTarget(undefined) === 'social' && normalizeRedirectTarget('site') === 'site' && normalizeRedirectTarget('x') === 'social' &&
+          sanitizeOwnerRedirectUrl('', 'site') === '/shop' && sanitizeOwnerRedirectUrl('/k/1001', 'site') === '/k/1001' &&
+          sanitizeOwnerRedirectUrl('//evil.example', 'site') === null && sanitizeOwnerRedirectUrl('javascript:alert(1)', 'site') === null &&
+          sanitizeOwnerRedirectUrl('/shop', 'social') === null && sanitizeOwnerRedirectUrl('https://instagram.com/x', 'social') === 'https://instagram.com/x' &&
+          resolveOwnerRedirectUrl('/shop', 'https://karvonshop.uz') === 'https://karvonshop.uz/shop' &&
+          resolveOwnerRedirectUrl('https://t.me/kanal', 'https://karvonshop.uz') === 'https://t.me/kanal',
+        'url rules',
+      ]);
+      checks.push([
+        uz.successModal.siteRedirectCountdown.replace('{N}', '7') === '7s dan so‘ng saytimizga yo‘naltirilasiz...' &&
+          uz.successModal.siteRedirectNote === 'Boshqa mahsulotlarimizni ham ko‘rish uchun pastdagi Saytimizga o‘ting!' &&
+          uz.ownerStreams.siteCtaDefault === 'Saytga o‘tish' &&
+          uz.ownerStreams.autoRedirectLabel.replace('{platform}', 'Instagram') === 'Avtomatik Instagramga yo‘naltirish' &&
+          uz.ownerStreams.autoRedirectLabelSite === 'Avtomatik saytga yo‘naltirish',
+        'texts',
+      ]);
+
+      const [admin] = await db.select().from(users).where(eq(users.role, 'SUPER_ADMIN')).limit(1);
+      const [prod] = await db.insert(products).values({
+        uuid: `prod-site-${crypto.randomUUID()}`, title: 'Sayt redirect test', slug: '', description: 'x', mainImage: '',
+        originalPrice: 200000, discountPrice: 150000, productType: 'cpa', isPublished: true,
+      } as any).returning();
+      const adminToken = crypto.randomBytes(24).toString('hex');
+      await db.insert(sessions).values({ token: adminToken, userId: admin.id, expiresAt: new Date(Date.now() + 3600_000) } as any);
+      const server = express();
+      server.set('trust proxy', 1);
+      server.use(express.json());
+      server.use(cookieParser());
+      server.use('/api/owner-streams', ownerStreamRoutesForTest);
+      server.use('/api/leads', leadRoutesForTest);
+      const httpServer = server.listen(0);
+      const port = (httpServer.address() as any).port;
+      const api = async (method: string, pth: string, body?: unknown, headers: Record<string, string> = {}) => {
+        const r = await fetch(`http://127.0.0.1:${port}${pth}`, {
+          method,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, ...headers },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        return { status: r.status, body: (await r.json().catch(() => ({}))) as any };
+      };
+      const created: number[] = [];
+      try {
+        const social = await api('POST', '/api/owner-streams', {
+          productId: prod.id, name: 'Insta oqim', socialNetworkName: 'Instagram', socialUrl: 'https://instagram.com/karvon',
+          ctaButtonText: 'Instagram sahifamizga o‘tish', autoRedirectEnabled: true, autoRedirectSeconds: 5,
+        });
+        const site = await api('POST', '/api/owner-streams', {
+          productId: prod.id, name: 'Sayt oqim', redirectTarget: 'site', socialNetworkName: 'Instagram', redirectUrl: '', ctaButtonText: '',
+          autoRedirectEnabled: true, autoRedirectSeconds: 6,
+        });
+        const badSite = await api('POST', '/api/owner-streams', { productId: prod.id, name: 'Yomon', redirectTarget: 'site', redirectUrl: '//evil.example', ctaButtonText: 'x x' });
+        if (social.body?.stream?.id) created.push(social.body.stream.id);
+        if (site.body?.stream?.id) created.push(site.body.stream.id);
+        const ss = social.body?.stream || {};
+        const st = site.body?.stream || {};
+        checks.push([social.status === 201 && ss.redirectTarget === 'social' && ss.socialUrl === 'https://instagram.com/karvon' && ss.redirectUrl === ss.socialUrl, `social stream unchanged (${social.status} ${social.body?.error || ''})`]);
+        checks.push([site.status === 201 && st.redirectTarget === 'site' && st.socialUrl === '/shop' && st.redirectUrl === '/shop' && st.socialNetworkName === 'Sayt' && st.ctaButtonText === 'Saytga o‘tish', `site stream saved (${site.status} ${site.body?.error || ''})`]);
+        checks.push([badSite.status === 400, 'unsafe site link refused']);
+        // edit keeps the target when the body does not send it; can switch back to social
+        const kept = await api('PUT', `/api/owner-streams/${st.id}`, { productId: prod.id, name: 'Sayt oqim 2', redirectUrl: '/k/1001', ctaButtonText: 'Saytga o‘tish' });
+        const back = await api('PUT', `/api/owner-streams/${st.id}`, { productId: prod.id, name: 'Sayt oqim 2', redirectTarget: 'social', socialNetworkName: 'Telegram', socialUrl: 'https://t.me/karvon', ctaButtonText: 'Telegram kanalga o‘tish' });
+        checks.push([kept.status === 200 && kept.body.stream.redirectTarget === 'site' && kept.body.stream.socialUrl === '/k/1001' && back.status === 200 && back.body.stream.redirectTarget === 'social' && back.body.stream.socialUrl === 'https://t.me/karvon', 'edit keeps / switches target']);
+        await api('PUT', `/api/owner-streams/${st.id}`, { productId: prod.id, name: 'Sayt oqim', redirectTarget: 'site', redirectUrl: '/shop', ctaButtonText: 'Saytga o‘tish' });
+
+        // order on the "Sayt" stream → CTA with the full site link + target
+        const order = async (code: string, ip: string) => {
+          const phone = `+99890${String(Math.floor(1000000 + Math.random() * 8999999))}`;
+          return api('POST', '/api/leads/submit', {
+            customerName: 'Sayt Test', phoneNumber: phone, productId: prod.id, quantity: 1, formFillMs: 6000, stream: code, region: 'Toshkent shahri',
+          }, { Origin: 'https://karvonshop.uz', 'X-Forwarded-For': ip });
+        };
+        const o1 = await order(st.streamCode, `10.120.0.${Math.floor(Math.random() * 200) + 1}`);
+        const o2 = await order(ss.streamCode, `10.121.0.${Math.floor(Math.random() * 200) + 1}`);
+        const c1 = o1.body?.ownerStreamCta;
+        const c2 = o2.body?.ownerStreamCta;
+        checks.push([o1.status === 201 && c1?.redirectTarget === 'site' && c1?.socialUrl === 'https://karvonshop.uz/shop' && c1?.autoRedirectSeconds === 6 && c1?.ctaButtonText === 'Saytga o‘tish', `site order CTA (${o1.status} ${JSON.stringify(o1.body)})`]);
+        checks.push([o2.status === 201 && c2?.redirectTarget === 'social' && c2?.socialUrl === 'https://instagram.com/karvon' && c2?.ctaButtonText === 'Instagram sahifamizga o‘tish', `social order CTA unchanged (${o2.status})`]);
+        const site2 = resolveSuccessModalActions('direct', c1);
+        checks.push([site2.showOwnerStreamCta && site2.safeSocialUrl === 'https://karvonshop.uz/shop', 'success modal shows the site CTA']);
+        for (const o of [o1, o2]) if (o.body?.leadUuid) await db.delete(leads).where(eq(leads.leadUuid, o.body.leadUuid));
+      } finally {
+        httpServer.close();
+        if (created.length) await db.delete(ownerStreams).where(inArray(ownerStreams.id, created));
+        await db.delete(sessions).where(eq(sessions.token, adminToken));
+        await db.delete(products).where(eq(products.id, prod.id));
+      }
+      const failedChecks = checks.filter(c => !c[0]).map(c => c[1]);
+      assert(failedChecks.length === 0, `Test 111: owner stream "Sayt" redirect target (texts, /shop default, saved in API, order CTA) while social streams stay unchanged${failedChecks.length ? ` [FAILED: ${failedChecks.join(' | ')}]` : ''}`);
     }
 
     console.log(`\n--- TEST RUN RESULTS: ${passed} PASSED, ${failed} FAILED ---`);

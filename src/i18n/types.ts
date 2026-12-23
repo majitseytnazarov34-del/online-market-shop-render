@@ -148,6 +148,9 @@ export interface TranslationDictionary {
     ownerStreamExtraSuffix: string;
     autoRedirectSent: string;
     autoRedirectCountdown: string;
+    /** "Sayt" streams: countdown with {N}, note above the button */
+    siteRedirectCountdown: string;
+    siteRedirectNote: string;
   };
   auth: {
     modalTitle: string;
@@ -1476,7 +1479,15 @@ export interface TranslationDictionary {
     kaaTitleLabel: string;
     kaaDescriptionLabel: string;
     kaaRetranslateBtn: string;
+    /** Template with {platform} */
     autoRedirectLabel: string;
+    autoRedirectLabelSite: string;
+    redirectTargetLabel: string;
+    redirectTargetSocial: string;
+    redirectTargetSite: string;
+    siteUrlLabel: string;
+    siteUrlHint: string;
+    siteCtaDefault: string;
     autoRedirectHint: string;
     autoRedirectSecondsLabel: string;
     autoRedirectBadge: string;

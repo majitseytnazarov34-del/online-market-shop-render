@@ -492,6 +492,8 @@ export const ownerStreams = pgTable('owner_streams', {
   /** Auto-redirect to socialUrl N seconds after the order (site-owner streams only) */
   autoRedirectEnabled: boolean('auto_redirect_enabled').notNull().default(false),
   autoRedirectSeconds: integer('auto_redirect_seconds').notNull().default(7),
+  /** 'social' (default: socialUrl is a social page) | 'site' (socialUrl is our catalog, e.g. /shop) */
+  redirectTarget: text('redirect_target').notNull().default('social'),
   utmSource: text('utm_source'),
   utmMedium: text('utm_medium'),
   utmCampaign: text('utm_campaign'),

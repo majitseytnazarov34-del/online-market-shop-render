@@ -30,6 +30,8 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
   onClose,
 }) => {
   const t = translations ?? uz;
+  // "Sayt" streams send the buyer to our catalog: own countdown / note texts
+  const isSiteTarget = ownerStreamCta?.redirectTarget === 'site';
   const { showOwnerStreamCta, safeSocialUrl, showConfirmButton } = resolveSuccessModalActions(
     sourceType,
     ownerStreamCta
@@ -116,7 +118,7 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
               totalSeconds={redirectSeconds}
               remainingMs={remainingMs}
               sentLabel={t.successModal.autoRedirectSent}
-              countdownTemplate={t.successModal.autoRedirectCountdown}
+              countdownTemplate={isSiteTarget ? t.successModal.siteRedirectCountdown : t.successModal.autoRedirectCountdown}
               networkName={ownerStreamCta.socialNetworkName}
             />
           </div>
@@ -143,13 +145,17 @@ export const OrderModalSuccess: React.FC<OrderModalSuccessProps> = ({
           <>
             <div className="bg-brand-50 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/35 rounded-xl p-3.5 text-sm text-brand-900 dark:text-brand-200 font-medium flex items-start gap-2.5 mb-5 text-left leading-snug">
               <Sparkles className="w-5 h-5 text-brand-700 dark:text-brand-400 shrink-0 mt-0.5" />
-              <span>
-                {t.successModal.ownerStreamExtraPrefix}
-                <strong className="font-bold text-brand-950 dark:text-brand-100">
-                  {ownerStreamCta.socialNetworkName}
-                </strong>
-                {t.successModal.ownerStreamExtraSuffix}
-              </span>
+              {isSiteTarget ? (
+                <span data-testid="site-redirect-note">{t.successModal.siteRedirectNote}</span>
+              ) : (
+                <span>
+                  {t.successModal.ownerStreamExtraPrefix}
+                  <strong className="font-bold text-brand-950 dark:text-brand-100">
+                    {ownerStreamCta.socialNetworkName}
+                  </strong>
+                  {t.successModal.ownerStreamExtraSuffix}
+                </span>
+              )}
             </div>
 
             <a

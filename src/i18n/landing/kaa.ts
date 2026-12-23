@@ -129,6 +129,8 @@ const kaaOverrides: DeepPartial<TranslationDictionary> = {
     ownerStreamExtraSuffix: ' kanalımızǵa aǵza bolıń!',
     autoRedirectSent: 'Jiberildi',
     autoRedirectCountdown: '{N}s dan keyin {network}ǵa baǵdarlanasız...',
+    siteRedirectCountdown: '{N}s dan keyin saytımızǵa baǵdarlanasız...',
+    siteRedirectNote: 'Basqa ónimlerimizdi de kóriw ushın tómendegi Saytımızǵa ótiń!',
   },
 };
 
