@@ -20,6 +20,7 @@ import partnerRoutesForTest from '../routes/partnerRoutes.ts';
 import ownerStreamRoutesForTest from '../routes/ownerStreamRoutes.ts';
 import leadRoutesForTest from '../routes/leadRoutes.ts';
 import { legacyLinkRedirect } from '../productLinks.ts';
+import { leadSourceKind, leadMatchesSourceFilter } from '../../lib/leadExport.ts';
 import { isCatalogCode, isCpaCode, RESERVED_TOP_LEVEL_SLUGS } from '../../lib/slugRules.ts';
 import { requireRole, PRODUCT_MANAGER_ROLES } from '../auth.ts';
 import {
@@ -4673,6 +4674,128 @@ async function runTests() {
       }
       const failedChecks = checks.filter(c => !c[0]).map(c => c[1]);
       assert(failedChecks.length === 0, `Test 111: owner stream "Sayt" redirect target (texts, /shop default, saved in API, order CTA) while social streams stay unchanged${failedChecks.length ? ` [FAILED: ${failedChecks.join(' | ')}]` : ''}`);
+    }
+
+    // 112. Catalog isolation: /k/<number> orders are source = catalog, never reach 100k.uz / CPA / webhooks;
+    //      no offer_id → external send cancelled; Buyurtmalar filter source=catalog&productId
+    {
+      const checks: Array<[boolean, string]> = [];
+      const sfx = crypto.randomBytes(3).toString('hex');
+      const created: { products: number[]; nets: number[]; integs: number[]; leads: number[]; affs: number[] } = { products: [], nets: [], integs: [], leads: [], affs: [] };
+      const server = express();
+      server.set('trust proxy', 1);
+      server.use(express.json());
+      server.use(cookieParser());
+      server.use('/api/leads', leadRoutesForTest);
+      const httpServer = server.listen(0);
+      const port = (httpServer.address() as any).port;
+      const adminToken = crypto.randomBytes(24).toString('hex');
+      const [admin] = await db.select().from(users).where(eq(users.role, 'SUPER_ADMIN')).limit(1);
+      await db.insert(sessions).values({ token: adminToken, userId: admin.id, expiresAt: new Date(Date.now() + 3600_000) } as any);
+      try {
+        const [net] = await db.insert(cpaNetworks).values({
+          slug: `100k-${sfx}`, name: '100k.uz test', mode: 'api', isEnabled: true, apiUrl: 'https://api.100k.uz/api/shop/v1/lead', httpMethod: 'POST', bodyFormat: 'json',
+          authHeaderName: 'Authorization', authToken: 'tok', fieldMapping: '{}', extraParams: '{}', phoneFormat: 'plus998', responseIdPath: 'id',
+          redirectUrlTemplate: '', clickIdParam: 'click_id', postbackSecret: generatePostbackSecret(), notes: '',
+        } as any).returning();
+        created.nets.push(net.id);
+        const mk = async (vals: Record<string, any>) => {
+          const [p] = await db.insert(products).values({ description: 'x', mainImage: '', originalPrice: 200000, discountPrice: 150000, isPublished: true, slug: '', ...vals } as any).returning();
+          created.products.push(p.id);
+          return p;
+        };
+        const cat = await mk({ uuid: `prod-iso-c-${sfx}`, title: 'Izolyatsiya katalog', productType: 'catalog', showInCatalog: true });
+        const cpaNoOffer = await mk({ uuid: `prod-iso-n-${sfx}`, title: 'Offer yo‘q CPA', productType: 'cpa' });
+        // even a (wrong) binding on a catalog product must never be used
+        await db.insert(externalCpaProducts).values({ productId: cat.id, networkId: net.id, offerId: 'JOYNAMOZ-1', streamUrl: '', expectedPayout: 1, isActive: true } as any);
+        await db.insert(externalCpaProducts).values({ productId: cpaNoOffer.id, networkId: net.id, offerId: '', externalFlowId: '', streamUrl: '', expectedPayout: 1, isActive: true } as any);
+        const [integ] = await db.insert(leadIntegrations).values({
+          name: `Site hook ${sfx}`, source: 'site', destType: 'webhook', webhookUrl: 'https://hook.example/lead', bodyFormat: 'json', fields: '[]',
+          inboundToken: `ab${crypto.randomBytes(12).toString('hex')}`, isActive: true,
+        } as any).returning();
+        created.integs.push(integ.id);
+
+        const submit = async (productId: number, extra: Record<string, unknown> = {}) => {
+          const phone = `+99890${String(Math.floor(1000000 + Math.random() * 8999999))}`;
+          const r = await fetch(`http://127.0.0.1:${port}/api/leads/submit`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `10.130.${Math.floor(Math.random() * 200)}.${Math.floor(Math.random() * 200) + 1}` },
+            body: JSON.stringify({ customerName: 'Katalog Test', phoneNumber: phone, productId, quantity: 1, formFillMs: 6000, region: 'Toshkent shahri', ...extra }),
+          });
+          const body = (await r.json()) as any;
+          const [lead] = body?.leadUuid ? await db.select().from(leads).where(eq(leads.leadUuid, body.leadUuid)).limit(1) : [];
+          if (lead) created.leads.push(lead.id);
+          return { status: r.status, body, lead };
+        };
+        // /k/1001 order, with a stray ?stream= / ref in the URL
+        const k = await submit(cat.id, { leadSource: 'organic_catalog', stream: 'own-6ab402', ref: 'XYZ', landingPage: `https://karvonshop.uz/k/${cat.slug}?stream=own-6ab402` });
+        await new Promise(r => setTimeout(r, 300));
+        const kl = k.lead;
+        checks.push([
+          k.status === 201 && kl && kl.leadSource === 'organic_catalog' && kl.streamId === null && kl.affiliateId === null && kl.ownerStreamId === null &&
+            kl.sourceType === 'direct' && kl.cpaNetworkId === null && kl.cpaStatus === 'none',
+          `catalog order: source=catalog, no stream / partner / CPA (${k.status} ${JSON.stringify({ s: kl?.leadSource, st: kl?.streamId, cpa: kl?.cpaStatus })})`,
+        ]);
+        // even without leadSource from the client, a catalog product order is catalog
+        const k2 = await submit(cat.id);
+        checks.push([k2.status === 201 && k2.lead?.leadSource === 'organic_catalog', 'catalog product → catalog source without client hint']);
+        const deliveries = await db.select().from(cpaDeliveries).where(inArray(cpaDeliveries.leadId, [kl.id, k2.lead.id]));
+        let hundredkCalls = 0;
+        const spy = (async (url: any) => {
+          if (String(url).includes('100k') || String(url).includes('hook.example')) hundredkCalls++;
+          return new Response('{"id":1}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }) as typeof fetch;
+        const forced = await dispatchLeadToCpaNetwork(kl.id, spy);
+        await runSiteLeadIntegrations(kl.id, spy);
+        checks.push([deliveries.length === 0 && forced.status === 'skipped' && hundredkCalls === 0, `catalog lead never sent to 100k.uz / webhook (${forced.status}, calls=${hundredkCalls})`]);
+
+        // CPA product whose binding has no offer_id: no fallback id, the send is cancelled with a log
+        const n = await submit(cpaNoOffer.id);
+        await new Promise(r => setTimeout(r, 300));
+        hundredkCalls = 0;
+        const noOffer = await dispatchLeadToCpaNetwork(n.lead.id, spy);
+        const [nd] = await db.select().from(cpaDeliveries).where(eq(cpaDeliveries.leadId, n.lead.id)).limit(1);
+        checks.push([noOffer.status === 'failed' && /offer_id/.test(String(noOffer.error)) && hundredkCalls === 0 && Boolean(nd) && /offer_id/.test(nd.errorMessage || ''), `no offer_id → cancelled (${noOffer.status} ${noOffer.error})`]);
+        // the same site webhook does fire for a normal (non-catalog) order
+        hundredkCalls = 0;
+        await runSiteLeadIntegrations(n.lead.id, spy);
+        checks.push([hundredkCalls === 1, 'site webhook still works for CPA orders']);
+
+        // Buyurtmalar list: source badges + filter source=catalog&productId
+        const list = async (q: string) => {
+          const r = await fetch(`http://127.0.0.1:${port}/api/leads?limit=500&${q}`, { headers: { Authorization: `Bearer ${adminToken}` } });
+          return (await r.json()) as any;
+        };
+        const byCat = await list(`source=catalog&productId=${cat.id}`);
+        const allCat = await list('source=catalog');
+        checks.push([
+          byCat.leads.length === 2 && byCat.leads.every((l: any) => l.productId === cat.id && l.leadSource === 'organic_catalog') &&
+            allCat.leads.every((l: any) => l.leadSource === 'organic_catalog') && typeof allCat.sourceCounts?.catalog === 'number' && allCat.sourceCounts.catalog >= 2,
+          `leads filter source=catalog&productId (${byCat.leads?.length})`,
+        ]);
+        checks.push([
+          leadSourceKind({ leadSource: 'organic_catalog' }) === 'catalog' && leadSourceKind({ sourceType: 'affiliate' }) === 'cpa' &&
+            leadSourceKind({ ownerStreamId: 3 }) === 'owner' && leadSourceKind({}) === 'direct' &&
+            leadMatchesSourceFilter({ sourceType: 'direct', leadSource: 'organic_catalog' }, 'direct') && !leadMatchesSourceFilter({ sourceType: 'direct' }, 'catalog'),
+          'source kinds / filters',
+        ]);
+      } finally {
+        httpServer.close();
+        if (created.leads.length) {
+          await db.delete(cpaDeliveries).where(inArray(cpaDeliveries.leadId, created.leads));
+          await db.delete(integrationLogs).where(inArray(integrationLogs.leadId, created.leads));
+          await db.delete(leads).where(inArray(leads.id, created.leads));
+        }
+        if (created.integs.length) await db.delete(leadIntegrations).where(inArray(leadIntegrations.id, created.integs));
+        if (created.products.length) {
+          await db.delete(externalCpaProducts).where(inArray(externalCpaProducts.productId, created.products));
+          await db.delete(products).where(inArray(products.id, created.products));
+        }
+        if (created.nets.length) await db.delete(cpaNetworks).where(inArray(cpaNetworks.id, created.nets));
+        await db.delete(sessions).where(eq(sessions.token, adminToken));
+      }
+      const failedChecks = checks.filter(c => !c[0]).map(c => c[1]);
+      assert(failedChecks.length === 0, `Test 112: catalog isolation — /k/ orders source=catalog, no 100k.uz / CPA / webhook, no offer_id fallback, leads filter source=catalog&productId${failedChecks.length ? ` [FAILED: ${failedChecks.join(' | ')}]` : ''}`);
     }
 
     console.log(`\n--- TEST RUN RESULTS: ${passed} PASSED, ${failed} FAILED ---`);

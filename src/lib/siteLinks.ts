@@ -25,6 +25,8 @@ export function catalogProductPath(slug: string): string {
 /** CPA product landing: /<letter-code> (no /promo/ segment); anything else keeps /promo/<slug>. */
 export function promoPath(slug: string): string {
   const s = String(slug || '').trim();
+  // A numeric code is always a catalog product (/k/<number>); CPA codes are letters only
+  if (isCatalogCode(s)) return `/k/${s}`;
   return isCpaCode(s) ? `/${s}` : `/promo/${cleanSlug(s)}`;
 }
 

@@ -81,8 +81,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   // Status filter the orders list opens with when reached from a statistics card (reset by normal navigation)
   const [leadsInitialStatus, setLeadsInitialStatus] = useState<string | undefined>(undefined);
+  // Source / product filter the orders list opens with (Organik katalog → source=catalog&product_id=<id>)
+  const [leadsInitialFilter, setLeadsInitialFilter] = useState<{ source?: 'catalog'; productId?: number; productTitle?: string } | null>(null);
   useEffect(() => {
-    if (activeTab !== 'leads') setLeadsInitialStatus(undefined);
+    if (activeTab !== 'leads') {
+      setLeadsInitialStatus(undefined);
+      setLeadsInitialFilter(null);
+    }
   }, [activeTab]);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [telegramStatus, setTelegramStatus] = useState<TelegramStatus | null>(null);
@@ -214,6 +219,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
 
   const handleNavClick = (id: string) => {
     setLeadsInitialStatus(undefined);
+    setLeadsInitialFilter(null);
     setActiveTab(id);
     setIsMobileMenuOpen(false);
     setNavQuery('');
@@ -519,7 +525,15 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
             canManageCpaNetworks={canManageCpaNetworks}
           />
         )}
-        {activeTab === 'leads' && <LeadsView userRole={user.role} initialStatus={leadsInitialStatus} />}
+        {activeTab === 'leads' && (
+          <LeadsView
+            userRole={user.role}
+            initialStatus={leadsInitialStatus}
+            initialSource={leadsInitialFilter?.source}
+            initialProductId={leadsInitialFilter?.productId ?? null}
+            initialProductTitle={leadsInitialFilter?.productTitle ?? null}
+          />
+        )}
         {activeTab === 'vendors' && <VendorsView />}
         {activeTab === 'affiliates' && <AffiliatesView />}
         {activeTab === 'owner-streams' && <OwnerStreamsView />}
@@ -535,7 +549,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
             }}
           />
         )}
-        {activeTab === 'organic-stats' && <OrganicStatsView />}
+        {activeTab === 'organic-stats' && (
+          <OrganicStatsView
+            onOpenLeads={filter => {
+              setLeadsInitialStatus(undefined);
+              setLeadsInitialFilter({ source: 'catalog', productId: filter.productId, productTitle: filter.productTitle });
+              setActiveTab('leads');
+              window.scrollTo({ top: 0 });
+            }}
+          />
+        )}
         {activeTab === 'admins' && <AdminsView />}
         {activeTab === 'meta' && <MetaIntegrationView />}
         {activeTab === 'settings' && (

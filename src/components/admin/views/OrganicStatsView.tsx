@@ -62,7 +62,12 @@ const STATUS_COLORS: Record<string, string> = {
   'Bekor qilindi': 'bg-rose-500',
 };
 
-export const OrganicStatsView: React.FC = () => {
+interface OrganicStatsViewProps {
+  /** Opens Buyurtmalar (Lidlar) filtered by source = catalog (and the product, from the Top mahsulotlar table) */
+  onOpenLeads?: (filter: { productId?: number; productTitle?: string }) => void;
+}
+
+export const OrganicStatsView: React.FC<OrganicStatsViewProps> = ({ onOpenLeads }) => {
   const { language, dateLocale } = useLanguage();
   const tx = getOrganicTexts(language);
   const { resolvedTheme } = useTheme();
@@ -221,9 +226,21 @@ export const OrganicStatsView: React.FC = () => {
               <k.icon className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span className="truncate">{k.label}</span>
             </div>
-            <div className="mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums break-words" data-testid={`organic-kpi-${k.id}-value`}>
-              {loading && !data ? '—' : k.value}
-            </div>
+            {k.id === 'leads' && onOpenLeads ? (
+              <button
+                type="button"
+                onClick={() => onOpenLeads({})}
+                title={tx.openLeads}
+                data-testid={`organic-kpi-${k.id}-value`}
+                className="mt-2 block text-left text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums break-words underline decoration-dotted decoration-amber-500/60 underline-offset-4 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer"
+              >
+                {loading && !data ? '—' : k.value}
+              </button>
+            ) : (
+              <div className="mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums break-words" data-testid={`organic-kpi-${k.id}-value`}>
+                {loading && !data ? '—' : k.value}
+              </div>
+            )}
             <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-500 leading-snug">{k.hint}</p>
           </div>
         ))}
@@ -352,14 +369,28 @@ export const OrganicStatsView: React.FC = () => {
                               rel="noreferrer"
                               className="text-[11px] font-mono text-amber-700 dark:text-amber-300 hover:underline"
                             >
-                              /{p.slug}
+                              {catalogProductPath(p.slug)}
                             </a>
                           )}
                         </span>
                       </div>
                     </td>
                     <td className="py-2.5 px-3 text-right tabular-nums text-slate-700 dark:text-zinc-200">{p.views.toLocaleString(dateLocale)}</td>
-                    <td className="py-2.5 px-3 text-right tabular-nums font-bold text-slate-900 dark:text-white">{p.leads.toLocaleString(dateLocale)}</td>
+                    <td className="py-2.5 px-3 text-right tabular-nums font-bold text-slate-900 dark:text-white">
+                      {onOpenLeads && p.leads > 0 ? (
+                        <button
+                          type="button"
+                          data-testid="organic-product-leads"
+                          title={tx.openLeads}
+                          onClick={() => onOpenLeads({ productId: p.productId, productTitle: p.title })}
+                          className="tabular-nums font-bold underline decoration-dotted decoration-amber-500/60 underline-offset-4 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer"
+                        >
+                          {p.leads.toLocaleString(dateLocale)}
+                        </button>
+                      ) : (
+                        p.leads.toLocaleString(dateLocale)
+                      )}
+                    </td>
                     <td className="py-2.5 px-3 text-right tabular-nums text-slate-700 dark:text-zinc-200">{p.conversion}%</td>
                     <td className="py-2.5 px-3 text-slate-700 dark:text-zinc-200">
                       {p.topOption ? (

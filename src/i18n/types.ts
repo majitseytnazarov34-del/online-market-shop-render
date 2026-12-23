@@ -632,6 +632,13 @@ export interface TranslationDictionary {
     sourceAll: string;
     sourceDirect: string;
     sourceAffiliate: string;
+    sourceCatalog: string;
+    sourceOwner: string;
+    badgeCatalog: string;
+    badgeCpa: string;
+    badgeOwner: string;
+    productFilterLabel: string;
+    clearFilter: string;
     sourceDirectShort: string;
     sourceAffiliatePrefix: string;
     commissionHold: string;

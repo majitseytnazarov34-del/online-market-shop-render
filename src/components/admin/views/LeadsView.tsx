@@ -24,6 +24,8 @@ import {
   GripVertical,
   Handshake,
   Store,
+  Leaf,
+  Megaphone,
   Archive,
   ArchiveRestore,
   FlaskConical,
@@ -34,6 +36,7 @@ import { ResetDataModal } from './ResetDataModal.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import { analyzeLeadQuality } from '../../../lib/leadValidation.ts';
 import { displayPromoLabel } from '../../../lib/siteLinks.ts';
+import { leadSourceKind } from '../../../lib/leadExport.ts';
 import { getLeadBucketTexts } from '../../../i18n/leadBucketTexts.ts';
 import type { LeadBucket } from '../../../lib/leadBuckets.ts';
 
@@ -41,7 +44,7 @@ const LEADS_RESET_SCOPES = ['leads', 'tracking'];
 export const LEADS_VIEW_MODE_STORAGE_KEY = 'oms_admin_leads_view_mode';
 
 type QualityFilter = 'all' | 'valid' | 'suspicious';
-type SourceFilter = 'all' | 'direct' | 'affiliate';
+type SourceFilter = 'all' | 'direct' | 'affiliate' | 'catalog' | 'owner';
 type LeadViewMode = 'table' | 'grid' | 'list' | 'kanban' | 'gallery';
 
 const VALID_LEAD_VIEW_MODES: readonly LeadViewMode[] = ['table', 'grid', 'list', 'kanban', 'gallery'];
@@ -105,9 +108,19 @@ interface LeadsViewProps {
   userRole?: string;
   /** Status filter to open with ('all', a single status or the 'confirmed' group), e.g. from the statistics cards */
   initialStatus?: string;
+  /** Source / product filter to open with (e.g. Organik katalog → source=catalog&product_id=<id>) */
+  initialSource?: SourceFilter;
+  initialProductId?: number | null;
+  initialProductTitle?: string | null;
 }
 
-export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN', initialStatus }) => {
+export const LeadsView: React.FC<LeadsViewProps> = ({
+  userRole = 'ADMIN',
+  initialStatus,
+  initialSource,
+  initialProductId = null,
+  initialProductTitle = null,
+}) => {
   const { t, dateLocale, language } = useLanguage();
   const bucketTx = getLeadBucketTexts(language);
   const statusList: { key: LeadStatus; label: string; color: string; headerAccent: string }[] = [
@@ -159,17 +172,20 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN', initia
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
-  const [sourceCounts, setSourceCounts] = useState<{ all: number; direct: number; affiliate: number }>({
+  const [sourceCounts, setSourceCounts] = useState<{ all: number; direct: number; affiliate: number; catalog?: number; owner?: number }>({
     all: 0,
     direct: 0,
     affiliate: 0,
   });
+  const [productFilter, setProductFilter] = useState<{ id: number; title: string | null } | null>(
+    initialProductId ? { id: initialProductId, title: initialProductTitle } : null
+  );
   const [selectedStatus, setSelectedStatus] = useState<string>(initialStatus || 'all');
   // Active / archived / test orders (archived & test are excluded from dashboard statistics)
   const [bucket, setBucket] = useState<LeadBucket>('active');
   const [bucketCounts, setBucketCounts] = useState<Record<LeadBucket, number>>({ active: 0, archived: 0, test: 0 });
   const [bucketActionLeadId, setBucketActionLeadId] = useState<number | null>(null);
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>(initialSource || 'all');
   const [qualityFilter, setQualityFilter] = useState<QualityFilter>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMode, setViewMode] = useState<LeadViewMode>(readInitialLeadViewMode);
@@ -203,7 +219,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN', initia
 
   useEffect(() => {
     loadLeads();
-  }, [selectedStatus, sourceFilter, bucket]);
+  }, [selectedStatus, sourceFilter, bucket, productFilter?.id]);
 
   const loadLeads = async () => {
     setIsLoading(true);
@@ -211,11 +227,12 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN', initia
       const params = new URLSearchParams({ limit: '500' });
       if (selectedStatus !== 'all') params.set('status', selectedStatus);
       if (sourceFilter !== 'all') params.set('source', sourceFilter);
+      if (productFilter) params.set('productId', String(productFilter.id));
       if (bucket !== 'active') params.set('bucket', bucket);
       const data = await apiRequest<{
         leads: Lead[];
         statusCounts: Record<string, number>;
-        sourceCounts?: { all: number; direct: number; affiliate: number };
+        sourceCounts?: { all: number; direct: number; affiliate: number; catalog?: number; owner?: number };
         bucketCounts?: Record<LeadBucket, number>;
       }>(`/api/leads?${params.toString()}`);
       setLeads(data.leads || []);
@@ -229,6 +246,24 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN', initia
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // Source badge: Katalog / Organik (/k/<number>), CPA partner, site-owner stream (plain site orders: none)
+  const renderSourceBadge = (lead: Lead) => {
+    const kind = leadSourceKind(lead);
+    if (kind === 'direct') return null;
+    const cls =
+      kind === 'catalog'
+        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+        : kind === 'cpa'
+        ? 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300'
+        : 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300';
+    const label = kind === 'catalog' ? t.leads.badgeCatalog : kind === 'cpa' ? t.leads.badgeCpa : t.leads.badgeOwner;
+    return (
+      <span data-testid={`lead-source-badge-${kind}`} className={`px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${cls}`}>
+        {label}
+      </span>
+    );
   };
 
   const handleOpenLeadDetails = async (lead: Lead) => {
@@ -798,7 +833,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN', initia
 
         {/* Traffic Source Filter + Quality / Suspicious Filter Chips */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+          <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
             <button
               type="button"
               onClick={() => setSourceFilter('all')}
@@ -836,6 +871,58 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN', initia
               <Handshake className="w-3.5 h-3.5 shrink-0" />
               <span>{t.leads.sourceAffiliate} ({sourceCounts.affiliate})</span>
             </button>
+
+            <button
+              type="button"
+              data-testid="leads-source-catalog"
+              onClick={() => setSourceFilter('catalog')}
+              className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
+                sourceFilter === 'catalog'
+                  ? 'bg-amber-500 text-black border-amber-400 shadow-sm'
+                  : 'bg-white dark:bg-[#1c1c20] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-[#2e2f36] hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Leaf className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.leads.sourceCatalog} ({sourceCounts.catalog ?? 0})</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="leads-source-owner"
+              onClick={() => setSourceFilter('owner')}
+              className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
+                sourceFilter === 'owner'
+                  ? 'bg-amber-500 text-black border-amber-400 shadow-sm'
+                  : 'bg-white dark:bg-[#1c1c20] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-[#2e2f36] hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Megaphone className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.leads.sourceOwner} ({sourceCounts.owner ?? 0})</span>
+            </button>
+            {productFilter && (
+              <span
+                data-testid="leads-product-filter"
+                className="px-2.5 py-1.5 min-h-[38px] rounded-xl text-xs font-semibold border border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-500/40 flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+              >
+                <span className="truncate max-w-[180px]">
+                  {t.leads.productFilterLabel} {productFilter.title || `#${productFilter.id}`}
+                </span>
+              </span>
+            )}
+            {(productFilter || sourceFilter !== 'all') && (
+              <button
+                type="button"
+                data-testid="leads-clear-filter"
+                onClick={() => {
+                  setProductFilter(null);
+                  setSourceFilter('all');
+                }}
+                className="px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold border border-slate-200 dark:border-[#2e2f36] bg-white dark:bg-[#1c1c20] text-slate-600 dark:text-zinc-300 hover:text-red-600 dark:hover:text-red-400 flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5 shrink-0" />
+                {t.leads.clearFilter}
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
@@ -1085,11 +1172,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN', initia
                                 {displayPromoLabel(lead.productSubdomain)}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                {lead.leadSource === 'organic_catalog' && (
-                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 font-bold" title="Organik katalog">
-                                    🌿 Organik
-                                  </span>
-                                )}
+                                {renderSourceBadge(lead)}
                                 {lead.selectedVariant && (
                                   <span className="text-violet-700 dark:text-violet-300 font-semibold">🎨 {lead.selectedVariant}</span>
                                 )}
@@ -1257,6 +1340,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ userRole = 'ADMIN', initia
                             </>
                           )}
                           <span aria-hidden="true">·</span>
+                          {renderSourceBadge(lead)}
                           <span className="font-mono text-slate-700 dark:text-zinc-300 truncate max-w-[200px]">
                             {lead.sourceType === 'affiliate' || lead.affiliateCode
                               ? `${t.leads.sourceAffiliatePrefix} ${lead.affiliateCode || ''}${lead.subId1 ? ` (${lead.subId1})` : ''}`

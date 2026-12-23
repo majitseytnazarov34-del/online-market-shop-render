@@ -386,10 +386,29 @@ function streamIdOf(rows: FieldRow[], values: Record<string, string> = {}): stri
 // ------------------------------------------------------------------------------------------
 
 /** Site order → Telegram copy of its CPA binding + every active "site" integration. Never throws. */
-export async function runSiteLeadIntegrations(leadId: number, fetchImpl?: typeof fetch): Promise<void> {
+export async function runSiteLeadIntegrations(
+  leadId: number,
+  fetchImpl?: typeof fetch,
+  options: { telegramOnly?: boolean } = {}
+): Promise<void> {
   try {
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
     if (!lead) return;
+    // Catalog orders (source = catalog) never leave the site through a webhook / CPA binding
+    const catalogLead = options.telegramOnly === true || lead.leadSource === 'organic_catalog';
+    if (catalogLead) {
+      const rows = await db
+        .select()
+        .from(leadIntegrations)
+        .where(and(eq(leadIntegrations.source, 'site'), eq(leadIntegrations.isActive, true)));
+      for (const integ of rows) {
+        if (integ.productId && integ.productId !== lead.productId) continue;
+        if (integ.destType === 'telegram' || integrationTelegram(integ).enabled) {
+          await deliverSiteIntegration(integ, lead, null, fetchImpl, 'telegram');
+        }
+      }
+      return;
+    }
     if (lead.productId) {
       const [binding] = await db.select().from(externalCpaProducts).where(eq(externalCpaProducts.productId, lead.productId)).limit(1);
       if (binding?.tgEnabled && binding.isActive) {

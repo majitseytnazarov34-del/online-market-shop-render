@@ -983,6 +983,12 @@ export async function dispatchLeadToCpaNetwork(
   let lead = leadRows[0];
   const productId = lead.productId;
   if (!productId) return { status: 'failed', error: 'Buyurtmada mahsulot yo‘q.' };
+  // Catalog orders (source = catalog, /k/<number>) are never sent to an external CPA network
+  const [typeRow] = await db.select({ productType: products.productType }).from(products).where(eq(products.id, productId)).limit(1);
+  if (lead.leadSource === 'organic_catalog' || typeRow?.productType === 'catalog') {
+    console.warn(`[CPA] lead=${lead.leadUuid} katalog buyurtmasi — tashqi CPA tarmoqqa yuborilmaydi.`);
+    return { status: 'skipped', error: 'Katalog buyurtmasi tashqi CPA tarmoqqa yuborilmaydi.' };
+  }
 
   const ext = await loadExternalCpaForProduct(productId);
   const now = new Date();
@@ -1069,6 +1075,12 @@ export async function dispatchLeadToCpaNetwork(
   const link = applyStreamIdOverride(ext.link, network, streamRow?.cpaStreamId);
   const ctx = leadToContext(lead, link, productRow || null);
   const channel = resolveDeliveryChannel(ext.link.deliveryChannel, streamRow?.deliveryChannel);
+
+  // No offer_id / stream id on THIS product's binding: never fall back to another product's id
+  if ((mode === 'api' || channel !== 'site') && !String(ctx.offerId || '').trim() && !String(ctx.flowId || '').trim()) {
+    console.error(`[CPA] ${network.slug} lead=${lead.leadUuid} product=${productId}: offer_id / external_product_id yo‘q — tashqi yuborish bekor qilindi.`);
+    return fail('Mahsulot bog‘lamasida offer_id (yoki Oqim ID) kiritilmagan — tashqi yuborish bekor qilindi.');
+  }
 
   // Exactly one channel: Yuboraman.uz / Targenix webhook INSTEAD of the site's own CPA call
   if (channel !== 'site') {

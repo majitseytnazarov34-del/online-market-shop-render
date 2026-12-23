@@ -42,6 +42,7 @@ import {
   filterLeadsForExport,
   normalizeQualityFilter,
   normalizeSourceFilter,
+  leadMatchesSourceFilter,
 } from '../../lib/leadExport.ts';
 import {
   buildCpaRedirectUrl,
@@ -341,11 +342,17 @@ router.post('/submit', async (req, res) => {
       phoneVerified = true;
     }
 
+    // Catalog product (/k/<number>): source = catalog, no partner / stream, never sent to an external
+    // CPA network (100k.uz, Sotuvchi …) or to the Yuboraman / Targenix / site webhooks
+    const isCatalogProductOrder = normalizeProductType(productRow.productType) === 'catalog';
+
     // 4c. External CPA network product (admin-only module): never attributed to our own partners
-    const externalCpa = await loadExternalCpaForProduct(productRow.id).catch(err => {
-      console.error('[CPA] external product lookup failed:', err);
-      return null;
-    });
+    const externalCpa = isCatalogProductOrder
+      ? null
+      : await loadExternalCpaForProduct(productRow.id).catch(err => {
+          console.error('[CPA] external product lookup failed:', err);
+          return null;
+        });
 
     // 5. Duplicate Submission Prevention (5 min window for same phone + same product)
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
@@ -510,13 +517,13 @@ router.post('/submit', async (req, res) => {
     }
 
     // External CPA network products earn no commission for our own partners (admin-only offers)
-    if (externalCpa) {
+    if (externalCpa || isCatalogProductOrder) {
       matchedAffiliate = null;
       matchedStream = null;
     }
 
     let matchedOwnerStream: typeof ownerStreams.$inferSelect | null = null;
-    if (!matchedAffiliate && !matchedStream && resolvedStreamCode) {
+    if (!isCatalogProductOrder && !matchedAffiliate && !matchedStream && resolvedStreamCode) {
       const ownerRows = await db
         .select()
         .from(ownerStreams)
@@ -637,7 +644,8 @@ router.post('/submit', async (req, res) => {
     const sourceType: TrafficSourceType = matchedAffiliate ? 'affiliate' : 'direct';
     // Organic catalog order: placed on /shop/product/:slug without any partner / stream / ad attribution
     const isOrganicCatalog =
-      leadSource === 'organic_catalog' && !matchedAffiliate && !matchedStream && !matchedOwnerStream;
+      isCatalogProductOrder ||
+      (leadSource === 'organic_catalog' && !matchedAffiliate && !matchedStream && !matchedOwnerStream);
     const finalLeadSource = isOrganicCatalog ? 'organic_catalog' : '';
     // Catalog delivery fee: the product's own fee, else Admin → Sozlamalar default (0 = "Bepul")
     const deliveryFee = isOrganicCatalog ? resolveCatalogDelivery(productRow, await getSiteSettings()).fee : 0;
@@ -792,7 +800,7 @@ router.post('/submit', async (req, res) => {
 
     // Yuboraman.uz webhook: the order is already saved; fire-and-forget so a failing webhook
     // never affects the order, Telegram, CAPI, CPA dispatch or the buyer's response.
-    if (!channelGoverned) try {
+    if (!channelGoverned && !isOrganicCatalog) try {
       void sendLeadToYuboraman({
         leadUuid,
         leadId: newLead[0]?.id ?? null,
@@ -855,7 +863,8 @@ router.post('/submit', async (req, res) => {
     // Integrations (Telegram copy of the CPA product, "Sayt → Telegram / webhook"): background, never blocks the order
     if (newLead[0]) {
       const integrationLeadId = newLead[0].id;
-      setImmediate(() => void runSiteLeadIntegrations(integrationLeadId));
+      // Catalog orders: Telegram copies only, never a webhook
+      setImmediate(() => void runSiteLeadIntegrations(integrationLeadId, undefined, { telegramOnly: isOrganicCatalog }));
     }
 
     // "Sayt" streams keep a path such as /shop; it is turned into a full link on the buyer's domain
@@ -919,7 +928,7 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
     let filtered = allLeads;
 
     if (sourceFilter !== 'all') {
-      filtered = filtered.filter(l => (l.sourceType === 'affiliate' ? 'affiliate' : 'direct') === sourceFilter);
+      filtered = filtered.filter(l => leadMatchesSourceFilter(l, sourceFilter));
     }
     if (status && status !== 'all') {
       filtered = filtered.filter(l => leadMatchesStatusFilter(l.status, String(status)));
@@ -977,7 +986,7 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
     const sourceScopedLeads =
       sourceFilter === 'all'
         ? allLeads
-        : allLeads.filter(l => (l.sourceType === 'affiliate' ? 'affiliate' : 'direct') === sourceFilter);
+        : allLeads.filter(l => leadMatchesSourceFilter(l, sourceFilter));
 
     const statusCounts = {
       total: sourceScopedLeads.length,
@@ -993,6 +1002,8 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
       all: allLeads.length,
       direct: allLeads.filter(l => l.sourceType !== 'affiliate').length,
       affiliate: allLeads.filter(l => l.sourceType === 'affiliate').length,
+      catalog: allLeads.filter(l => leadMatchesSourceFilter(l, 'catalog')).length,
+      owner: allLeads.filter(l => leadMatchesSourceFilter(l, 'owner')).length,
     };
 
     const canSeeCpa = canManageCpaNetworks(req.user);

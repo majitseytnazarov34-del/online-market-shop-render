@@ -2,7 +2,28 @@ import { analyzeLeadQuality, cleanPhoneString } from './leadValidation.ts';
 import { leadMatchesStatusFilter } from './leadStatusFilter.ts';
 
 export type LeadExportQualityFilter = 'all' | 'valid' | 'suspicious';
-export type LeadExportSourceFilter = 'all' | 'direct' | 'affiliate';
+export type LeadExportSourceFilter = 'all' | 'direct' | 'affiliate' | 'catalog' | 'owner';
+
+/** Where an order came from: catalog (/k/<number>), CPA partner, site-owner stream or a plain site / ad order. */
+export type LeadSourceKind = 'catalog' | 'cpa' | 'owner' | 'direct';
+
+export function leadSourceKind(lead: { leadSource?: string | null; sourceType?: string | null; affiliateCode?: string | null; ownerStreamId?: number | null }): LeadSourceKind {
+  if (lead.leadSource === 'organic_catalog') return 'catalog';
+  if (lead.sourceType === 'affiliate' || lead.affiliateCode) return 'cpa';
+  if (lead.ownerStreamId) return 'owner';
+  return 'direct';
+}
+
+/** 'direct' / 'affiliate' keep their old meaning (sourceType); 'catalog' and 'owner' narrow it down. */
+export function leadMatchesSourceFilter(
+  lead: { leadSource?: string | null; sourceType?: string | null; affiliateCode?: string | null; ownerStreamId?: number | null },
+  filter: LeadExportSourceFilter
+): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'catalog') return lead.leadSource === 'organic_catalog';
+  if (filter === 'owner') return Boolean(lead.ownerStreamId) && lead.sourceType !== 'affiliate';
+  return (lead.sourceType === 'affiliate' ? 'affiliate' : 'direct') === filter;
+}
 
 export interface ExportableLeadRecord {
   id: number;
@@ -74,7 +95,7 @@ export function normalizeQualityFilter(raw?: string): LeadExportQualityFilter {
 }
 
 export function normalizeSourceFilter(raw?: string): LeadExportSourceFilter {
-  if (raw === 'direct' || raw === 'affiliate') {
+  if (raw === 'direct' || raw === 'affiliate' || raw === 'catalog' || raw === 'owner') {
     return raw;
   }
   return 'all';
@@ -173,10 +194,7 @@ export function filterLeadsForExport<T extends ExportableLeadRecord>(
       return false;
     }
 
-    if (sourceFilter !== 'all') {
-      const leadSource = lead.sourceType === 'affiliate' ? 'affiliate' : 'direct';
-      if (leadSource !== sourceFilter) return false;
-    }
+    if (!leadMatchesSourceFilter(lead, sourceFilter)) return false;
 
     if (qualityFilter !== 'all') {
       const quality = analyzeLeadQuality(lead.customerName || '', lead.phoneNumber || '');
