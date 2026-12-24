@@ -22,6 +22,9 @@ const surface =
 const ctaCls =
   'inline-flex items-center gap-1.5 rounded-lg sm:rounded-xl bg-brand-700 hover:bg-brand-800 dark:bg-brand-600 dark:hover:bg-brand-500 text-white text-xs sm:text-sm font-bold px-3 sm:px-3.5 py-1.5 sm:py-2 transition-colors shrink-0';
 
+/** Same height for the split banner and its loading skeleton (no layout shift when data arrives) */
+export const SPLIT_BANNER_MIN_H = 'min-h-[158px] sm:min-h-[138px]';
+
 const hasDiscount = (p: CatalogProduct) => p.originalPrice > p.discountPrice && p.discountPercent > 0;
 
 const ProductImage: React.FC<{ product: CatalogProduct; className: string; eager?: boolean }> = ({ product, className, eager }) =>
@@ -40,8 +43,8 @@ const ProductImage: React.FC<{ product: CatalogProduct; className: string; eager
     </div>
   );
 
-const PriceLine: React.FC<{ product: CatalogProduct; compact?: boolean }> = ({ product, compact }) => (
-  <div className="flex items-baseline flex-wrap gap-x-2 gap-y-0.5 min-w-0">
+const PriceLine: React.FC<{ product: CatalogProduct; compact?: boolean; nowrap?: boolean }> = ({ product, compact, nowrap }) => (
+  <div className={`flex items-baseline ${nowrap ? 'flex-nowrap overflow-hidden whitespace-nowrap' : 'flex-wrap'} gap-x-2 gap-y-0.5 min-w-0`}>
     <span
       data-testid="home-hero-price"
       className={`${compact ? 'text-sm sm:text-lg' : 'text-base sm:text-xl'} font-black text-slate-950 dark:text-white tabular-nums leading-tight`}
@@ -66,7 +69,7 @@ const PriceLine: React.FC<{ product: CatalogProduct; compact?: boolean }> = ({ p
 export const SplitBanner: React.FC<{ texts: HeroTexts; product: CatalogProduct | null }> = ({ texts, product }) => {
   const href = product ? catalogProductPath(product.slug) : '#new';
   return (
-    <section data-testid="home-hero-split" aria-labelledby="home-hero-title" className={`${surface} px-3.5 py-3 sm:px-6 sm:py-4`}>
+    <section data-testid="home-hero-split" aria-labelledby="home-hero-title" className={`${surface} ${SPLIT_BANNER_MIN_H} flex flex-col justify-center px-3.5 py-3 sm:px-6 sm:py-4`}>
       <div aria-hidden="true" className="pointer-events-none absolute -left-24 -top-24 w-64 h-64 rounded-full bg-brand-500/[0.06] dark:bg-brand-400/[0.07] blur-3xl" />
       <div className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:gap-6">
         <div className="min-w-0">
@@ -113,18 +116,20 @@ export const SplitBanner: React.FC<{ texts: HeroTexts; product: CatalogProduct |
                 {product.title}
               </p>
               <div className="mt-1 hidden sm:block">
-                <PriceLine product={product} />
+                {/* One line: a long price must not make the banner taller (CLS) */}
+                <PriceLine product={product} nowrap />
               </div>
+              {/* Fixed two lines (price, old price): the banner height does not depend on the price length (CLS) */}
               <div className="sm:hidden leading-tight">
-                <span className="text-[13px] font-black text-slate-950 dark:text-white tabular-nums">
-                  {formatPrice(product.discountPrice)}
-                </span>
-                <span className="ml-1 text-[10px] font-bold text-slate-500 dark:text-zinc-400">{displayCurrency(product.currency)}</span>
-                {hasDiscount(product) && (
-                  <span className="ml-1 text-[10px] text-slate-400 dark:text-zinc-500 line-through tabular-nums">
-                    {formatPrice(product.originalPrice)}
+                <div className="whitespace-nowrap overflow-hidden text-ellipsis">
+                  <span className="text-[13px] font-black text-slate-950 dark:text-white tabular-nums">
+                    {formatPrice(product.discountPrice)}
                   </span>
-                )}
+                  <span className="ml-1 text-[10px] font-bold text-slate-500 dark:text-zinc-400">{displayCurrency(product.currency)}</span>
+                </div>
+                <div className="h-[13px] text-[10px] leading-[13px] whitespace-nowrap overflow-hidden text-ellipsis text-slate-400 dark:text-zinc-500 line-through tabular-nums">
+                  {hasDiscount(product) ? formatPrice(product.originalPrice) : null}
+                </div>
               </div>
             </div>
           </a>

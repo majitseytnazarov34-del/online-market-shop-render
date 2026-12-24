@@ -6,7 +6,7 @@ import { ProductGrid } from './ProductCard.tsx';
 import { useCatalog, searchCatalog } from '../../lib/catalogStore.ts';
 import { useBrand, useDocumentTitle } from '../../brand/BrandContext.tsx';
 import { CATALOG_TEXT } from './catalogText.ts';
-import { CategoryChips, CompactSlider, SplitBanner, TrustLine } from './HomeHero.tsx';
+import { CategoryChips, CompactSlider, SplitBanner, SPLIT_BANNER_MIN_H, TrustLine } from './HomeHero.tsx';
 import { catalogCategories, normalizeHomeLayout, pickHomeHeroProduct, pickHomeSlides, type HomeLayout } from '../../lib/homeLayout.ts';
 
 // Last known layout: the first paint uses it, so a returning visitor does not see the banner jump
@@ -84,7 +84,8 @@ export const CatalogHome: React.FC<CatalogHomeProps> = ({ onSecretAdminOpen, onV
     <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0F0F12] text-slate-900 dark:text-white flex flex-col">
       <SiteHeader query={query} onQueryChange={setQuery} onVendorLogin={onVendorLogin} />
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-5">
+      {/* min-h-screen: the footer stays below the first screen while the catalog loads, so it never jumps (CLS) */}
+      <main className="flex-1 min-h-screen w-full max-w-6xl mx-auto px-4 pt-5">
         {isSearching ? (
           <section>
             <SectionTitle icon={<Sparkles className="w-5 h-5 text-brand-700 dark:text-brand-400" />} title={`${CATALOG_TEXT.searchResultsTitle} (${results.length})`} />
@@ -97,10 +98,13 @@ export const CatalogHome: React.FC<CatalogHomeProps> = ({ onSecretAdminOpen, onV
         ) : (
           <>
             {/* Top block: chosen in Admin → Sozlamalar → Bosh sahifa ko‘rinishi */}
-            {layout === 'split' && (loading ? <HeroSkeleton className="h-[136px] sm:h-[146px]" /> : <SplitBanner texts={heroTexts} product={heroProduct} />)}
+            {layout === 'split' && (loading ? <HeroSkeleton className={SPLIT_BANNER_MIN_H} /> : <SplitBanner texts={heroTexts} product={heroProduct} />)}
             {layout === 'slider' &&
               (loading ? (
-                <HeroSkeleton className="h-[130px] sm:h-[200px]" />
+                <>
+                  <HeroSkeleton className="h-[130px] sm:h-[200px]" />
+                  <TrustLine />
+                </>
               ) : (
                 <>
                   <CompactSlider texts={heroTexts} products={slides} />
