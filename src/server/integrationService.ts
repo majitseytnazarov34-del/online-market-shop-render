@@ -9,6 +9,7 @@
  * Every outside call runs on the server; tokens never reach the browser. A failing integration never
  * affects the order itself (it is already saved before anything here runs).
  */
+import { DRY_RUN_STATUS, isCpaOutboundDisabled, logDryRunSkip } from './cpaOutbound.ts';
 import crypto from 'crypto';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
@@ -242,7 +243,20 @@ export interface ChannelResult {
   request: string;
   response: string;
   externalId?: string | null;
+  /** Not sent because CPA_OUTBOUND_DISABLED / CPA_DRY_RUN is on (logged as "skipped_dry_run", never retried) */
+  skipped?: boolean;
 }
+
+const channelLogStatus = (r: ChannelResult) => (r.skipped ? DRY_RUN_STATUS : r.ok ? 'sent' : 'failed');
+const dryRunChannel = (channel: ChannelResult['channel'], target: string): ChannelResult => ({
+  channel,
+  ok: false,
+  skipped: true,
+  httpStatus: null,
+  error: logDryRunSkip(target),
+  request: '',
+  response: '',
+});
 
 async function sendTelegramChannel(tg: TelegramSettings, text: string, fetchImpl?: typeof fetch): Promise<ChannelResult> {
   const r = await sendTelegramToChat(tg.chatId, tg.forum ? tg.topicId : '', text, fetchImpl);
@@ -262,6 +276,7 @@ async function sendWebhookChannel(
   params: Record<string, string>,
   fetchImpl: typeof fetch = fetch
 ): Promise<ChannelResult> {
+  if (isCpaOutboundDisabled()) return dryRunChannel('webhook', 'integration webhook');
   if (!isAllowedOutboundUrl(url)) {
     return { channel: 'webhook', ok: false, httpStatus: null, error: 'Webhook URL noto‘g‘ri yoki ruxsat etilmagan manzil.', request: url, response: '' };
   }
@@ -292,6 +307,7 @@ async function sendNetworkChannel(
   extra: Record<string, string>,
   fetchImpl: typeof fetch = fetch
 ): Promise<ChannelResult> {
+  if (isCpaOutboundDisabled()) return dryRunChannel('api', `integration → ${network.slug}`);
   if (!network.isEnabled) return { channel: 'api', ok: false, httpStatus: null, error: `"${network.name}" tarmog‘i o‘chirilgan (nofaol).`, request: '', response: '' };
   if (network.mode === 'redirect') return { channel: 'api', ok: false, httpStatus: null, error: 'Redirect rejimidagi tarmoqqa lidni server orqali yuborib bo‘lmaydi.', request: '', response: '' };
   const hundredk = is100kNetwork(network);
@@ -433,7 +449,7 @@ async function deliverBindingTelegram(binding: BindingRow, lead: typeof leads.$i
   const title = binding.integrationName || lead.productTitleSnapshot;
   const r = await sendTelegramChannel(bindingTelegram(binding), formatIntegrationTelegram(title, richOrderValues(ctx)), fetchImpl);
   await writeLog(
-    { key: `b:${binding.productId}`, leadId: lead.id, channel: 'telegram', status: r.ok ? 'sent' : 'failed', httpStatus: r.httpStatus, requestSummary: r.request, responseBody: r.response, errorMessage: r.error },
+    { key: `b:${binding.productId}`, leadId: lead.id, channel: 'telegram', status: channelLogStatus(r), httpStatus: r.httpStatus, requestSummary: r.request, responseBody: r.response, errorMessage: r.error },
     logId
   );
   if (!r.ok) console.warn(`[Integrations] b:${binding.productId} lead=${lead.leadUuid} Telegram xato: ${r.error}`);
@@ -455,7 +471,7 @@ async function deliverSiteIntegration(integ: IntegrationRow, lead: typeof leads.
   }
   for (const r of results) {
     await writeLog(
-      { key: `i:${integ.id}`, leadId: lead.id, channel: r.channel, status: r.ok ? 'sent' : 'failed', httpStatus: r.httpStatus, requestSummary: r.request, responseBody: r.response, errorMessage: r.error },
+      { key: `i:${integ.id}`, leadId: lead.id, channel: r.channel, status: channelLogStatus(r), httpStatus: r.httpStatus, requestSummary: r.request, responseBody: r.response, errorMessage: r.error },
       only ? logId : null
     );
   }
@@ -521,7 +537,7 @@ async function forwardInbound(
   if (!test) {
     for (const r of results) {
       await writeLog(
-        { key: `i:${integ.id}`, channel: r.channel, status: r.ok ? 'sent' : 'failed', httpStatus: r.httpStatus, requestSummary: r.request, responseBody: r.response, errorMessage: r.error, payload },
+        { key: `i:${integ.id}`, channel: r.channel, status: channelLogStatus(r), httpStatus: r.httpStatus, requestSummary: r.request, responseBody: r.response, errorMessage: r.error, payload },
         only ? logId : null
       );
     }

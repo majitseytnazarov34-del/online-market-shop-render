@@ -34,6 +34,7 @@ import {
   parseNetworkAlerts,
   sotuvchiCall,
 } from './sotuvchiService.ts';
+import { isCpaOutboundDisabled, logDryRunSkip } from './cpaOutbound.ts';
 
 export type CpaNetworkRow = typeof cpaNetworks.$inferSelect;
 export type ExternalCpaProductRow = typeof externalCpaProducts.$inferSelect;
@@ -1058,6 +1059,8 @@ export async function dispatchLeadToCpaNetwork(
 
   if (!ext.link.isActive) return skip('Mahsulot ↔ tarmoq bog‘lamasi nofaol — buyurtma tarmoqqa yuborilmadi.');
   if (!network.isEnabled) return skip(`"${network.name}" tarmog‘i o‘chirilgan (nofaol) — buyurtma tarmoqqa yuborilmadi.`);
+  // Dry run (CPA_OUTBOUND_DISABLED / CPA_DRY_RUN): no API / webhook call and no redirect, the order stays saved
+  if (isCpaOutboundDisabled()) return skip(logDryRunSkip(`${network.slug} lead=${lead.leadUuid}`));
 
   const [productRow] = await db
     .select({ slug: products.slug, variantsJson: products.variantsJson, currency: products.currency })
@@ -1341,6 +1344,9 @@ export interface ChannelWebhookResult {
 
 /** POST JSON with an 8 s timeout. Never throws. */
 export async function postChannelWebhook(url: string, payload: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<ChannelWebhookResult> {
+  if (isCpaOutboundDisabled()) {
+    return { ok: false, httpStatus: null, error: logDryRunSkip(`webhook ${maskWebhookUrl(url)}`), response: '' };
+  }
   try {
     const res = await fetchImpl(url, {
       method: 'POST',
@@ -1456,6 +1462,10 @@ export async function testCpaNetworkConnection(
   const started = Date.now();
   const ctx = sampleCpaOrderContext(offerId || 'TEST-OFFER');
   const done = (r: Omit<CpaTestResult, 'durationMs'>): CpaTestResult => ({ ...r, durationMs: Date.now() - started });
+
+  if (isCpaOutboundDisabled()) {
+    return done({ ok: false, httpStatus: null, request: '', response: '', error: logDryRunSkip(`test ${network.slug || 'network'}`), externalId: null });
+  }
 
   if (network.mode !== 'redirect' && isSotuvchiNetwork(network)) {
     // Sotuvchi.com: the API key is checked with GET /me — no test order is created

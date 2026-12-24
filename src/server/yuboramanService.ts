@@ -3,6 +3,7 @@
  * Fire-and-forget: a slow, failing or unreachable webhook never blocks or breaks order saving,
  * the Telegram notice, Meta CAPI, CPA dispatch or the buyer's response.
  */
+import { isCpaOutboundDisabled, logDryRunSkip } from './cpaOutbound.ts';
 
 export const YUBORAMAN_WEBHOOK_URL =
   'https://yuboraman.uz/api/v1/sites/webhook/cef3b8c3-4589-4b9b-a69e-0305e23ba062-1797270450/';
@@ -108,6 +109,9 @@ export async function sendLeadToYuboraman(
   fetchImpl: typeof fetch = fetch,
   url: string = YUBORAMAN_WEBHOOK_URL
 ): Promise<YuboramanSendResult> {
+  if (isCpaOutboundDisabled()) {
+    return { ok: false, status: null, error: logDryRunSkip(`yuboraman lead=${lead.leadUuid}`) };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {

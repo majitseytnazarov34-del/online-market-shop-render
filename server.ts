@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { announceCpaDryRun } from './src/server/cpaOutbound.ts';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import path from 'path';
@@ -358,6 +359,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
+    announceCpaDryRun();
     console.log(`Store server running at http://0.0.0.0:${PORT}`);
   });
 }

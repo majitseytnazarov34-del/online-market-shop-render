@@ -4890,6 +4890,104 @@ async function runTests() {
       assert(failedChecks.length === 0, `Test 114: one primary source per order — trigger + backfill, exclusive filters, chip counts = list${failedChecks.length ? ` [FAILED: ${failedChecks.join(' | ')}]` : ''}`);
     }
 
+    // 115. CPA dry run (CPA_OUTBOUND_DISABLED / CPA_DRY_RUN): no outbound CPA / webhook request, order still saved,
+    //      logged as skipped_dry_run; catalog guard unchanged; turning the flag off restores sending
+    {
+      const checks: Array<[boolean, string]> = [];
+      const sfx = crypto.randomBytes(3).toString('hex');
+      const created: { products: number[]; nets: number[]; integs: number[]; leads: number[] } = { products: [], nets: [], integs: [], leads: [] };
+      const prevFlags = { a: process.env.CPA_OUTBOUND_DISABLED, b: process.env.CPA_DRY_RUN };
+      const server = express();
+      server.set('trust proxy', 1);
+      server.use(express.json());
+      server.use(cookieParser());
+      server.use('/api/leads', leadRoutesForTest);
+      const httpServer = server.listen(0);
+      const port = (httpServer.address() as any).port;
+      let calls: string[] = [];
+      const spy = (async (url: any) => {
+        calls.push(String(url));
+        return new Response('{"id":77,"status":"ok"}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }) as typeof fetch;
+      try {
+        const { isCpaOutboundDisabled: isOff } = await import('../cpaOutbound.ts');
+        const { sendLeadToYuboraman: sendY } = await import('../yuboramanService.ts');
+        checks.push([
+          isOff({ CPA_DRY_RUN: 'true' } as any) && isOff({ CPA_OUTBOUND_DISABLED: '1' } as any) && !isOff({} as any) && !isOff({ CPA_DRY_RUN: 'false' } as any),
+          'flag parsing',
+        ]);
+        const [net] = await db.insert(cpaNetworks).values({
+          slug: `100k-dry-${sfx}`, name: '100k.uz dry', mode: 'api', isEnabled: true, apiUrl: 'https://api.100k.uz/api/shop/v1/lead', httpMethod: 'POST', bodyFormat: 'json',
+          authHeaderName: 'Authorization', authToken: 'tok', fieldMapping: '{}', extraParams: '{}', phoneFormat: 'plus998', responseIdPath: 'id',
+          redirectUrlTemplate: '', clickIdParam: 'click_id', postbackSecret: generatePostbackSecret(), notes: '',
+        } as any).returning();
+        created.nets.push(net.id);
+        const mk = async (vals: Record<string, any>) => {
+          const [p] = await db.insert(products).values({ description: 'x', mainImage: '', originalPrice: 200000, discountPrice: 150000, isPublished: true, slug: '', ...vals } as any).returning();
+          created.products.push(p.id);
+          return p;
+        };
+        const cpa = await mk({ uuid: `prod-dry-p-${sfx}`, title: 'Dry CPA', productType: 'cpa' });
+        const cat = await mk({ uuid: `prod-dry-c-${sfx}`, title: 'Dry katalog', productType: 'catalog', showInCatalog: true });
+        await db.insert(externalCpaProducts).values({ productId: cpa.id, networkId: net.id, offerId: '805702', externalFlowId: '805702', streamUrl: '', expectedPayout: 1, isActive: true } as any);
+        const [integ] = await db.insert(leadIntegrations).values({
+          name: `Dry hook ${sfx}`, source: 'site', destType: 'webhook', webhookUrl: 'https://hook.example/dry', bodyFormat: 'json', fields: '[]',
+          inboundToken: `ab${crypto.randomBytes(12).toString('hex')}`, isActive: true,
+        } as any).returning();
+        created.integs.push(integ.id);
+
+        process.env.CPA_OUTBOUND_DISABLED = 'true';
+        const r = await fetch(`http://127.0.0.1:${port}/api/leads/submit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `10.150.${Math.floor(Math.random() * 200)}.9` },
+          body: JSON.stringify({ customerName: 'Dry Run', phoneNumber: '+998935557731', productId: cpa.id, quantity: 1, formFillMs: 6000 }),
+        });
+        const body = (await r.json()) as any;
+        await new Promise(res => setTimeout(res, 400));
+        const [lead] = body?.leadUuid ? await db.select().from(leads).where(eq(leads.leadUuid, body.leadUuid)).limit(1) : [];
+        if (lead) created.leads.push(lead.id);
+        checks.push([r.status === 201 && Boolean(lead), `order saved while dry run is on (${r.status})`]);
+        calls = [];
+        const d = await dispatchLeadToCpaNetwork(lead.id, spy);
+        const [del] = await db.select().from(cpaDeliveries).where(eq(cpaDeliveries.leadId, lead.id)).limit(1);
+        checks.push([d.status === 'skipped' && calls.length === 0 && /^skipped_dry_run/.test(del?.errorMessage || '') && del?.status === 'skipped', `100k.uz not called, delivery logged skipped_dry_run (${d.status} ${del?.errorMessage})`]);
+        const y = await sendY({ leadUuid: lead.leadUuid, leadId: lead.id, eventId: 'e', customerName: 'Dry', phoneNumber: '+998935557731', region: null, productTitle: 'x', quantity: 1, totalAmount: 1 } as any, spy);
+        checks.push([!y.ok && calls.length === 0 && /skipped_dry_run/.test(y.error || ''), 'Yuboraman webhook not called']);
+        await runSiteLeadIntegrations(lead.id, spy);
+        const logs = await db.select().from(integrationLogs).where(and(eq(integrationLogs.leadId, lead.id), eq(integrationLogs.integrationKey, `i:${integ.id}`)));
+        checks.push([calls.length === 0 && logs.length > 0 && logs.every(l => l.status === 'skipped_dry_run'), `site webhook not called, log = ${logs.map(l => l.status).join(',')}`]);
+        // catalog guard unchanged (its own reason, before the dry-run check)
+        const [catLead] = await db.insert(leads).values({ leadUuid: `lead-dry-c-${sfx}`, customerName: 'K', phoneNumber: '+998935557732', productId: cat.id, productTitleSnapshot: cat.title, productSubdomain: cat.slug, originalPriceSnapshot: 1, discountPriceSnapshot: 1, status: 'Yangi', leadSource: 'organic_catalog' } as any).returning();
+        created.leads.push(catLead.id);
+        const c = await dispatchLeadToCpaNetwork(catLead.id, spy);
+        checks.push([c.status === 'skipped' && /Katalog/.test(String(c.error)) && calls.length === 0, 'catalog guard unchanged']);
+
+        // flag off → sending works again (no code change)
+        delete process.env.CPA_OUTBOUND_DISABLED;
+        await db.delete(cpaDeliveries).where(eq(cpaDeliveries.leadId, lead.id));
+        calls = [];
+        const live = await dispatchLeadToCpaNetwork(lead.id, spy);
+        checks.push([calls.some(u => u.includes('100k.uz')) && live.status !== 'skipped', `flag off → 100k.uz called again (${live.status}, ${calls.length})`]);
+      } finally {
+        if (prevFlags.a === undefined) delete process.env.CPA_OUTBOUND_DISABLED; else process.env.CPA_OUTBOUND_DISABLED = prevFlags.a;
+        if (prevFlags.b === undefined) delete process.env.CPA_DRY_RUN; else process.env.CPA_DRY_RUN = prevFlags.b;
+        httpServer.close();
+        if (created.leads.length) {
+          await db.delete(cpaDeliveries).where(inArray(cpaDeliveries.leadId, created.leads));
+          await db.delete(integrationLogs).where(inArray(integrationLogs.leadId, created.leads));
+          await db.delete(leads).where(inArray(leads.id, created.leads));
+        }
+        if (created.integs.length) await db.delete(leadIntegrations).where(inArray(leadIntegrations.id, created.integs));
+        if (created.products.length) {
+          await db.delete(externalCpaProducts).where(inArray(externalCpaProducts.productId, created.products));
+          await db.delete(products).where(inArray(products.id, created.products));
+        }
+        if (created.nets.length) await db.delete(cpaNetworks).where(inArray(cpaNetworks.id, created.nets));
+      }
+      const failedChecks = checks.filter(x => !x[0]).map(x => x[1]);
+      assert(failedChecks.length === 0, `Test 115: CPA dry run — order saved, no 100k.uz / webhook request (skipped_dry_run), catalog guard kept, flag off restores sending${failedChecks.length ? ` [FAILED: ${failedChecks.join(' | ')}]` : ''}`);
+    }
+
     console.log(`\n--- TEST RUN RESULTS: ${passed} PASSED, ${failed} FAILED ---`);
     process.exit(failed > 0 ? 1 : 0);
   } catch (err) {
