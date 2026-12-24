@@ -406,6 +406,21 @@ export async function ensureSchemaExtensions(): Promise<void> {
     console.error('[Schema Check] Slug structure migration failed:', (err as Error)?.message);
   }
 
+  // One primary source per order (catalog / cpa_partner / own_stream / direct): column, trigger, backfill
+  try {
+    const sqlText = fs.readFileSync(new URL('./migrations/20261224_lead_primary_source.sql', import.meta.url), 'utf8');
+    const client = await pool.connect();
+    try {
+      await client.query('SELECT pg_advisory_lock(20261224)');
+      await client.query(sqlText);
+    } finally {
+      await client.query('SELECT pg_advisory_unlock(20261224)').catch(() => undefined);
+      client.release();
+    }
+  } catch (err) {
+    console.error('[Schema Check] Lead primary source migration failed:', (err as Error)?.message);
+  }
+
   const checkRes = await pool.query(`
     SELECT column_name
     FROM information_schema.columns

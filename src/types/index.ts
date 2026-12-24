@@ -212,6 +212,9 @@ export interface Lead {
   selectedSize?: string | null;
   selectedVariant?: string | null;
   leadSource?: string;
+  /** One primary source: 'catalog' | 'cpa_partner' | 'own_stream' | 'direct' */
+  primarySource?: string | null;
+  ownerStreamId?: number | null;
   deliveryFee?: number;
   /** Archived order (excluded from dashboard statistics) */
   archivedAt?: string | null;

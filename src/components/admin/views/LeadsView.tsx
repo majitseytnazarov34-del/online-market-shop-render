@@ -36,7 +36,7 @@ import { ResetDataModal } from './ResetDataModal.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import { analyzeLeadQuality } from '../../../lib/leadValidation.ts';
 import { displayPromoLabel } from '../../../lib/siteLinks.ts';
-import { leadSourceKind } from '../../../lib/leadExport.ts';
+import { leadPrimarySource, type LeadPrimarySource } from '../../../lib/leadExport.ts';
 import { getLeadBucketTexts } from '../../../i18n/leadBucketTexts.ts';
 import type { LeadBucket } from '../../../lib/leadBuckets.ts';
 
@@ -44,7 +44,7 @@ const LEADS_RESET_SCOPES = ['leads', 'tracking'];
 export const LEADS_VIEW_MODE_STORAGE_KEY = 'oms_admin_leads_view_mode';
 
 type QualityFilter = 'all' | 'valid' | 'suspicious';
-type SourceFilter = 'all' | 'direct' | 'affiliate' | 'catalog' | 'owner';
+type SourceFilter = 'all' | LeadPrimarySource;
 type LeadViewMode = 'table' | 'grid' | 'list' | 'kanban' | 'gallery';
 
 const VALID_LEAD_VIEW_MODES: readonly LeadViewMode[] = ['table', 'grid', 'list', 'kanban', 'gallery'];
@@ -172,10 +172,13 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
-  const [sourceCounts, setSourceCounts] = useState<{ all: number; direct: number; affiliate: number; catalog?: number; owner?: number }>({
+  // One primary source per order: direct + cpa_partner + catalog + own_stream === all
+  const [sourceCounts, setSourceCounts] = useState<Record<SourceFilter, number>>({
     all: 0,
     direct: 0,
-    affiliate: 0,
+    cpa_partner: 0,
+    catalog: 0,
+    own_stream: 0,
   });
   const [productFilter, setProductFilter] = useState<{ id: number; title: string | null } | null>(
     initialProductId ? { id: initialProductId, title: initialProductTitle } : null
@@ -232,14 +235,21 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
       const data = await apiRequest<{
         leads: Lead[];
         statusCounts: Record<string, number>;
-        sourceCounts?: { all: number; direct: number; affiliate: number; catalog?: number; owner?: number };
+        sourceCounts?: Partial<Record<SourceFilter, number>>;
         bucketCounts?: Record<LeadBucket, number>;
       }>(`/api/leads?${params.toString()}`);
       setLeads(data.leads || []);
       if (data.bucketCounts) setBucketCounts(data.bucketCounts);
       setStatusCounts(data.statusCounts || {});
       if (data.sourceCounts) {
-        setSourceCounts(data.sourceCounts);
+        const c = data.sourceCounts;
+        setSourceCounts({
+          all: c.all ?? 0,
+          direct: c.direct ?? 0,
+          cpa_partner: c.cpa_partner ?? 0,
+          catalog: c.catalog ?? 0,
+          own_stream: c.own_stream ?? 0,
+        });
       }
     } catch (err: any) {
       showBanner('error', err.message || t.leads.errLoad);
@@ -248,17 +258,27 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
     }
   };
 
-  // Source badge: Katalog / Organik (/k/<number>), CPA partner, site-owner stream (plain site orders: none)
+  // One primary source per order → one badge: Katalog / Organik, CPA, Sayt egasi or Direct
+  const isCpaLead = (lead: Lead) => leadPrimarySource(lead) === 'cpa_partner';
+  const primarySourceLabel = (lead: Lead) => {
+    const kind = leadPrimarySource(lead);
+    if (kind === 'catalog') return t.leads.badgeCatalog;
+    if (kind === 'own_stream') return t.leads.badgeOwner;
+    if (kind === 'cpa_partner') return `${t.leads.sourceAffiliatePrefix} ${lead.affiliateCode || `#${lead.affiliateId || ''}`}`;
+    return t.leads.sourceDirectShort;
+  };
   const renderSourceBadge = (lead: Lead) => {
-    const kind = leadSourceKind(lead);
-    if (kind === 'direct') return null;
+    const kind = leadPrimarySource(lead);
     const cls =
       kind === 'catalog'
         ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-        : kind === 'cpa'
+        : kind === 'cpa_partner'
         ? 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300'
-        : 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300';
-    const label = kind === 'catalog' ? t.leads.badgeCatalog : kind === 'cpa' ? t.leads.badgeCpa : t.leads.badgeOwner;
+        : kind === 'own_stream'
+        ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'
+        : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-zinc-300';
+    const label =
+      kind === 'catalog' ? t.leads.badgeCatalog : kind === 'cpa_partner' ? t.leads.badgeCpa : kind === 'own_stream' ? t.leads.badgeOwner : t.leads.sourceDirectShort;
     return (
       <span data-testid={`lead-source-badge-${kind}`} className={`px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${cls}`}>
         {label}
@@ -555,7 +575,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
   };
 
   const renderLeadSourceLine = (lead: Lead) => {
-    if (lead.sourceType === 'affiliate' || lead.affiliateCode) {
+    if (isCpaLead(lead)) {
       const subParts = [lead.subId1, lead.subId2].filter(Boolean).join('/');
       const commVal = Number(lead.commissionAmount || 0);
       return (
@@ -577,14 +597,14 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
     if (lead.utmSource) {
       return (
         <span className="text-[11px] font-mono text-slate-700 dark:text-zinc-300">
-          {t.leads.sourceDirectShort} · {lead.utmSource} {lead.utmCampaign ? `/ ${lead.utmCampaign}` : ''}
+          {primarySourceLabel(lead)} · {lead.utmSource} {lead.utmCampaign ? `/ ${lead.utmCampaign}` : ''}
         </span>
       );
     }
 
     return (
       <span className="text-slate-500 dark:text-zinc-400 text-[11px]">
-        {t.leads.sourceDirectShort} · {t.leads.directTraffic}
+        {leadPrimarySource(lead) === 'direct' ? `${t.leads.sourceDirectShort} · ${t.leads.directTraffic}` : primarySourceLabel(lead)}
       </span>
     );
   };
@@ -861,15 +881,15 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
 
             <button
               type="button"
-              onClick={() => setSourceFilter('affiliate')}
+              onClick={() => setSourceFilter('cpa_partner')}
               className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
-                sourceFilter === 'affiliate'
+                sourceFilter === 'cpa_partner'
                   ? 'bg-amber-500 text-black border-amber-400 shadow-sm'
                   : 'bg-white dark:bg-[#1c1c20] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-[#2e2f36] hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Handshake className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.leads.sourceAffiliate} ({sourceCounts.affiliate})</span>
+              <span>{t.leads.sourceAffiliate} ({sourceCounts.cpa_partner})</span>
             </button>
 
             <button
@@ -883,21 +903,21 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
               }`}
             >
               <Leaf className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.leads.sourceCatalog} ({sourceCounts.catalog ?? 0})</span>
+              <span>{t.leads.sourceCatalog} ({sourceCounts.catalog})</span>
             </button>
 
             <button
               type="button"
-              data-testid="leads-source-owner"
-              onClick={() => setSourceFilter('owner')}
+              data-testid="leads-source-own_stream"
+              onClick={() => setSourceFilter('own_stream')}
               className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 whitespace-nowrap tabular-nums cursor-pointer ${
-                sourceFilter === 'owner'
+                sourceFilter === 'own_stream'
                   ? 'bg-amber-500 text-black border-amber-400 shadow-sm'
                   : 'bg-white dark:bg-[#1c1c20] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-[#2e2f36] hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Megaphone className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.leads.sourceOwner} ({sourceCounts.owner ?? 0})</span>
+              <span>{t.leads.sourceOwner} ({sourceCounts.own_stream})</span>
             </button>
             {productFilter && (
               <span
@@ -1342,14 +1362,12 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
                           <span aria-hidden="true">·</span>
                           {renderSourceBadge(lead)}
                           <span className="font-mono text-slate-700 dark:text-zinc-300 truncate max-w-[200px]">
-                            {lead.sourceType === 'affiliate' || lead.affiliateCode
+                            {isCpaLead(lead)
                               ? `${t.leads.sourceAffiliatePrefix} ${lead.affiliateCode || ''}${lead.subId1 ? ` (${lead.subId1})` : ''}`
-                              : lead.utmSource
-                              ? `${t.leads.sourceDirectShort} · ${lead.utmSource}`
-                              : t.leads.sourceDirectShort}
+                              : lead.utmSource || ''}
                           </span>
                         </div>
-                        {(lead.sourceType === 'affiliate' || lead.affiliateCode) && (
+                        {(isCpaLead(lead)) && (
                           <div className={`text-[10px] font-mono tabular-nums ${getCommissionStatusTone(lead.commissionStatus)}`}>
                             {Number(lead.commissionAmount || 0).toLocaleString(dateLocale)} {t.common.currency} · {getCommissionStatusLabel(lead.commissionStatus)}
                           </div>
@@ -1477,13 +1495,13 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
                         <div className="font-black text-emerald-600 dark:text-emerald-400 text-sm">
                           {total.toLocaleString(dateLocale)} {t.common.currency}
                         </div>
-                        {lead.sourceType === 'affiliate' || lead.affiliateCode ? (
+                        {isCpaLead(lead) ? (
                           <div className={`text-[10px] font-mono ${getCommissionStatusTone(lead.commissionStatus)}`}>
                             {t.leads.sourceAffiliatePrefix} {lead.affiliateCode} · {Number(lead.commissionAmount || 0).toLocaleString(dateLocale)} {t.common.currency} ({getCommissionStatusLabel(lead.commissionStatus)})
                           </div>
                         ) : (
                           <div className="text-[10px] font-mono text-slate-500 dark:text-zinc-400">
-                            {t.leads.sourceDirectShort}
+                            {primarySourceLabel(lead)}
                             {lead.utmSource ? ` · ${lead.utmSource}` : ''}
                           </div>
                         )}
@@ -1664,11 +1682,11 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
                                 </div>
                                 <div className="text-[10px] text-slate-500 dark:text-zinc-400 flex items-center justify-between gap-1 pt-0.5">
                                   <span className="truncate font-mono text-amber-700 dark:text-amber-300/90">
-                                    {lead.sourceType === 'affiliate' || lead.affiliateCode
+                                    {isCpaLead(lead)
                                       ? `${t.leads.sourceAffiliatePrefix} ${lead.affiliateCode}`
-                                      : t.leads.sourceDirectShort}
+                                      : primarySourceLabel(lead)}
                                   </span>
-                                  {(lead.sourceType === 'affiliate' || lead.affiliateCode) && (
+                                  {(isCpaLead(lead)) && (
                                     <span className={`font-mono tabular-nums shrink-0 ${getCommissionStatusTone(lead.commissionStatus)}`}>
                                       {Number(lead.commissionAmount || 0).toLocaleString(dateLocale)} · {getCommissionStatusLabel(lead.commissionStatus)}
                                     </span>
@@ -1788,11 +1806,11 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
 
                       <div className="text-[10px] flex items-center justify-between gap-2 text-slate-500 dark:text-zinc-400">
                         <span className="font-mono text-amber-700 dark:text-amber-300/90 truncate">
-                          {lead.sourceType === 'affiliate' || lead.affiliateCode
+                          {isCpaLead(lead)
                             ? `${t.leads.sourceAffiliatePrefix} ${lead.affiliateCode}`
-                            : t.leads.sourceDirectShort}
+                            : primarySourceLabel(lead)}
                         </span>
-                        {(lead.sourceType === 'affiliate' || lead.affiliateCode) && (
+                        {(isCpaLead(lead)) && (
                           <span className={`font-mono tabular-nums shrink-0 ${getCommissionStatusTone(lead.commissionStatus)}`}>
                             {Number(lead.commissionAmount || 0).toLocaleString(dateLocale)} {t.common.currency} · {getCommissionStatusLabel(lead.commissionStatus)}
                           </span>
@@ -1969,7 +1987,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
               {/* Traffic Source & CPA Commission details */}
               <div className="bg-slate-50 dark:bg-[#222227] border border-slate-200 dark:border-[#32343d] rounded-2xl p-4 text-[11px] space-y-1.5 mb-5">
                 <div className="font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                  {selectedLead.sourceType === 'affiliate' || selectedLead.affiliateCode ? (
+                  {isCpaLead(selectedLead) ? (
                     <Handshake className="w-3.5 h-3.5 shrink-0" />
                   ) : (
                     <Store className="w-3.5 h-3.5 shrink-0" />
@@ -1979,12 +1997,12 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-500 dark:text-zinc-500">{t.leads.drawerSourceType}</span>
                   <span className="font-semibold text-slate-900 dark:text-white">
-                    {selectedLead.sourceType === 'affiliate' || selectedLead.affiliateCode
+                    {isCpaLead(selectedLead)
                       ? t.leads.sourceAffiliate
                       : t.leads.sourceDirect}
                   </span>
                 </div>
-                {(selectedLead.sourceType === 'affiliate' || selectedLead.affiliateCode) && (
+                {(isCpaLead(selectedLead)) && (
                   <>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-500 dark:text-zinc-500">{t.leads.drawerAffiliateCode}</span>

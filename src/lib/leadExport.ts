@@ -2,27 +2,53 @@ import { analyzeLeadQuality, cleanPhoneString } from './leadValidation.ts';
 import { leadMatchesStatusFilter } from './leadStatusFilter.ts';
 
 export type LeadExportQualityFilter = 'all' | 'valid' | 'suspicious';
-export type LeadExportSourceFilter = 'all' | 'direct' | 'affiliate' | 'catalog' | 'owner';
+/**
+ * One primary source per order (the same values are stored in leads.primary_source by a DB trigger,
+ * see src/db/migrations/20261224_lead_primary_source.sql):
+ *   catalog     — catalog page order (/k/<number>, lead_source = 'organic_catalog')
+ *   cpa_partner — CPA partner (ref / partner stream /oqim/<id>)
+ *   own_stream  — site-owner stream (?stream=own-…)
+ *   direct      — plain site / ad landing order
+ */
+export const LEAD_PRIMARY_SOURCES = ['direct', 'cpa_partner', 'catalog', 'own_stream'] as const;
+export type LeadPrimarySource = (typeof LEAD_PRIMARY_SOURCES)[number];
+export type LeadExportSourceFilter = 'all' | LeadPrimarySource;
 
-/** Where an order came from: catalog (/k/<number>), CPA partner, site-owner stream or a plain site / ad order. */
-export type LeadSourceKind = 'catalog' | 'cpa' | 'owner' | 'direct';
+type LeadSourceFields = {
+  primarySource?: string | null;
+  leadSource?: string | null;
+  sourceType?: string | null;
+  affiliateId?: number | null;
+  affiliateCode?: string | null;
+  ownerStreamId?: number | null;
+};
 
-export function leadSourceKind(lead: { leadSource?: string | null; sourceType?: string | null; affiliateCode?: string | null; ownerStreamId?: number | null }): LeadSourceKind {
+const isPrimarySource = (v: unknown): v is LeadPrimarySource =>
+  typeof v === 'string' && (LEAD_PRIMARY_SOURCES as readonly string[]).includes(v);
+
+/** Same rule as the DB function leads_primary_source_of (priority: catalog → CPA partner → own stream → direct). */
+export function computeLeadPrimarySource(lead: LeadSourceFields): LeadPrimarySource {
   if (lead.leadSource === 'organic_catalog') return 'catalog';
-  if (lead.sourceType === 'affiliate' || lead.affiliateCode) return 'cpa';
-  if (lead.ownerStreamId) return 'owner';
+  if (lead.sourceType === 'affiliate' || lead.affiliateId || lead.affiliateCode) return 'cpa_partner';
+  if (lead.ownerStreamId) return 'own_stream';
   return 'direct';
 }
 
-/** 'direct' / 'affiliate' keep their old meaning (sourceType); 'catalog' and 'owner' narrow it down. */
-export function leadMatchesSourceFilter(
-  lead: { leadSource?: string | null; sourceType?: string | null; affiliateCode?: string | null; ownerStreamId?: number | null },
-  filter: LeadExportSourceFilter
-): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'catalog') return lead.leadSource === 'organic_catalog';
-  if (filter === 'owner') return Boolean(lead.ownerStreamId) && lead.sourceType !== 'affiliate';
-  return (lead.sourceType === 'affiliate' ? 'affiliate' : 'direct') === filter;
+/** The order's primary source: the stored value when present, otherwise computed from its fields. */
+export function leadPrimarySource(lead: LeadSourceFields): LeadPrimarySource {
+  return isPrimarySource(lead.primarySource) ? lead.primarySource : computeLeadPrimarySource(lead);
+}
+
+/** Exactly one source filter matches each order, so the per-source counts always add up to "Barchasi". */
+export function leadMatchesSourceFilter(lead: LeadSourceFields, filter: LeadExportSourceFilter): boolean {
+  return filter === 'all' || leadPrimarySource(lead) === filter;
+}
+
+/** Counts per primary source (+ 'all'); the four sources always sum to 'all'. */
+export function countLeadsBySource(list: LeadSourceFields[]): Record<LeadExportSourceFilter, number> {
+  const counts: Record<LeadExportSourceFilter, number> = { all: list.length, direct: 0, cpa_partner: 0, catalog: 0, own_stream: 0 };
+  for (const l of list) counts[leadPrimarySource(l)] += 1;
+  return counts;
 }
 
 export interface ExportableLeadRecord {
@@ -94,11 +120,11 @@ export function normalizeQualityFilter(raw?: string): LeadExportQualityFilter {
   return 'all';
 }
 
+/** Accepts the primary source values and the older aliases (affiliate → cpa_partner, owner → own_stream). */
 export function normalizeSourceFilter(raw?: string): LeadExportSourceFilter {
-  if (raw === 'direct' || raw === 'affiliate' || raw === 'catalog' || raw === 'owner') {
-    return raw;
-  }
-  return 'all';
+  if (raw === 'affiliate' || raw === 'cpa') return 'cpa_partner';
+  if (raw === 'owner') return 'own_stream';
+  return isPrimarySource(raw) ? raw : 'all';
 }
 
 export function textOrFallback(value: unknown, fallback: string = MISSING_TEXT_VALUE): string {

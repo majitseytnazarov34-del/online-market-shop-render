@@ -267,6 +267,8 @@ export const leads = pgTable('leads', {
   affiliateCode: text('affiliate_code'),
   streamId: integer('stream_id').references(() => affiliateStreams.id, { onDelete: 'set null' }),
   ownerStreamId: integer('owner_stream_id').references(() => ownerStreams.id, { onDelete: 'set null' }),
+  /** One primary source: 'catalog' | 'cpa_partner' | 'own_stream' | 'direct' (DB trigger keeps it in sync) */
+  primarySource: text('primary_source'),
   streamCode: text('stream_code'),
   subId1: text('sub_id1'),
   subId2: text('sub_id2'),

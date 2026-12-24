@@ -43,6 +43,9 @@ import {
   normalizeQualityFilter,
   normalizeSourceFilter,
   leadMatchesSourceFilter,
+  leadPrimarySource,
+  computeLeadPrimarySource,
+  countLeadsBySource,
 } from '../../lib/leadExport.ts';
 import {
   buildCpaRedirectUrl,
@@ -705,6 +708,13 @@ router.post('/submit', async (req, res) => {
       affiliateCode: matchedAffiliate ? matchedAffiliate.referralCode : null,
       streamId: matchedStream ? matchedStream.id : null,
       ownerStreamId: matchedOwnerStream ? matchedOwnerStream.id : null,
+      // One primary source (the DB trigger computes the same value)
+      primarySource: computeLeadPrimarySource({
+        leadSource: finalLeadSource,
+        sourceType,
+        affiliateId: matchedAffiliate ? matchedAffiliate.id : null,
+        ownerStreamId: matchedOwnerStream ? matchedOwnerStream.id : null,
+      }),
       streamCode: effectiveStreamCode,
       subId1: matchedAffiliate ? resolvedSub1 : null,
       subId2: matchedAffiliate ? resolvedSub2 : null,
@@ -925,14 +935,10 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
     const allLeads = storedLeads.filter(l => leadBucketOf(l) === bucket);
     const sourceFilter = normalizeSourceFilter(typeof source === 'string' ? source : 'all');
 
+    // Scope = bucket + product / campaign / search. Source chips are counted inside the scope, so the
+    // number on each chip equals the list it opens (status "Barchasi"), and the four sources add up to "Barchasi".
     let filtered = allLeads;
 
-    if (sourceFilter !== 'all') {
-      filtered = filtered.filter(l => leadMatchesSourceFilter(l, sourceFilter));
-    }
-    if (status && status !== 'all') {
-      filtered = filtered.filter(l => leadMatchesStatusFilter(l.status, String(status)));
-    }
     if (productId && productId !== 'all') {
       filtered = filtered.filter(l => l.productId === Number(productId));
     }
@@ -952,6 +958,15 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
         (l.subId2 && l.subId2.toLowerCase().includes(s)) ||
         l.leadUuid.toLowerCase().includes(s)
       );
+    }
+
+    const scopedLeads = filtered;
+    if (sourceFilter !== 'all') {
+      filtered = filtered.filter(l => leadMatchesSourceFilter(l, sourceFilter));
+    }
+    const sourceScopedLeads = filtered;
+    if (status && status !== 'all') {
+      filtered = filtered.filter(l => leadMatchesStatusFilter(l.status, String(status)));
     }
 
     const total = filtered.length;
@@ -976,18 +991,14 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
 
     const enrichedPaginated = paginated.map(l => ({
       ...l,
+      primarySource: leadPrimarySource(l),
       productMainImage:
         (l.productId ? imageById.get(l.productId) : undefined) ||
         imageBySlug.get(l.productSubdomain) ||
         null,
     }));
 
-    // Status counts scoped to active sourceFilter so tabs stay accurate
-    const sourceScopedLeads =
-      sourceFilter === 'all'
-        ? allLeads
-        : allLeads.filter(l => leadMatchesSourceFilter(l, sourceFilter));
-
+    // Status counts scoped to the active source filter so tabs stay accurate
     const statusCounts = {
       total: sourceScopedLeads.length,
       yangi: sourceScopedLeads.filter(l => l.status === 'Yangi').length,
@@ -998,12 +1009,13 @@ router.get('/', requireAuth, requirePermission('leads.view'), async (req: AuthRe
       bekor: sourceScopedLeads.filter(l => l.status === 'Bekor qilindi').length,
     };
 
+    // One primary source per order: direct + cpa_partner + catalog + own_stream === all
+    const bySource = countLeadsBySource(scopedLeads);
     const sourceCounts = {
-      all: allLeads.length,
-      direct: allLeads.filter(l => l.sourceType !== 'affiliate').length,
-      affiliate: allLeads.filter(l => l.sourceType === 'affiliate').length,
-      catalog: allLeads.filter(l => leadMatchesSourceFilter(l, 'catalog')).length,
-      owner: allLeads.filter(l => leadMatchesSourceFilter(l, 'owner')).length,
+      ...bySource,
+      // older keys (same numbers) for clients that still read them
+      affiliate: bySource.cpa_partner,
+      owner: bySource.own_stream,
     };
 
     const canSeeCpa = canManageCpaNetworks(req.user);

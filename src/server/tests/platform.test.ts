@@ -14,13 +14,14 @@ import {
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { db, createPool } from '../../db/index.ts';
+import { readFileSync } from 'node:fs';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import partnerRoutesForTest from '../routes/partnerRoutes.ts';
 import ownerStreamRoutesForTest from '../routes/ownerStreamRoutes.ts';
 import leadRoutesForTest from '../routes/leadRoutes.ts';
 import { legacyLinkRedirect } from '../productLinks.ts';
-import { leadSourceKind, leadMatchesSourceFilter } from '../../lib/leadExport.ts';
+import { leadPrimarySource, leadMatchesSourceFilter, countLeadsBySource } from '../../lib/leadExport.ts';
 import { isCatalogCode, isCpaCode, RESERVED_TOP_LEVEL_SLUGS } from '../../lib/slugRules.ts';
 import { requireRole, PRODUCT_MANAGER_ROLES } from '../auth.ts';
 import {
@@ -4774,9 +4775,9 @@ async function runTests() {
           `leads filter source=catalog&productId (${byCat.leads?.length})`,
         ]);
         checks.push([
-          leadSourceKind({ leadSource: 'organic_catalog' }) === 'catalog' && leadSourceKind({ sourceType: 'affiliate' }) === 'cpa' &&
-            leadSourceKind({ ownerStreamId: 3 }) === 'owner' && leadSourceKind({}) === 'direct' &&
-            leadMatchesSourceFilter({ sourceType: 'direct', leadSource: 'organic_catalog' }, 'direct') && !leadMatchesSourceFilter({ sourceType: 'direct' }, 'catalog'),
+          leadPrimarySource({ leadSource: 'organic_catalog' }) === 'catalog' && leadPrimarySource({ sourceType: 'affiliate' }) === 'cpa_partner' &&
+            leadPrimarySource({ ownerStreamId: 3 }) === 'own_stream' && leadPrimarySource({}) === 'direct' &&
+            !leadMatchesSourceFilter({ sourceType: 'direct', leadSource: 'organic_catalog' }, 'direct') && !leadMatchesSourceFilter({ sourceType: 'direct' }, 'catalog'),
           'source kinds / filters',
         ]);
       } finally {
@@ -4811,6 +4812,82 @@ async function runTests() {
         so('javascript:alert(1)', 'site') === null && so('karvonshop uz', 'site') === null &&
         cu(' \ufeffhttps://a.uz ') === 'https://a.uz';
       assert(ok, 'Test 113: site redirect URL accepts https://karvonshop.uz (trim + invisible chars), rejects unsafe values');
+    }
+
+    // 114. One primary source per order: DB trigger + backfill, exclusive filters, counts add up to "Barchasi"
+    {
+      const checks: Array<[boolean, string]> = [];
+      const sfx = crypto.randomBytes(3).toString('hex');
+      const server = express();
+      server.use(express.json());
+      server.use(cookieParser());
+      server.use('/api/leads', leadRoutesForTest);
+      const httpServer = server.listen(0);
+      const port = (httpServer.address() as any).port;
+      const adminToken = crypto.randomBytes(24).toString('hex');
+      const [admin] = await db.select().from(users).where(eq(users.role, 'SUPER_ADMIN')).limit(1);
+      await db.insert(sessions).values({ token: adminToken, userId: admin.id, expiresAt: new Date(Date.now() + 3600_000) } as any);
+      const ids = { product: 0, aff: 0, stream: 0, leads: [] as number[] };
+      try {
+        const [prod] = await db.insert(products).values({ uuid: `prod-src-${sfx}`, title: 'Manba test', description: 'x', mainImage: '', originalPrice: 100000, discountPrice: 90000, slug: '', productType: 'cpa', isPublished: true } as any).returning();
+        ids.product = prod.id;
+        const [aff] = await db.insert(affiliates).values({ uuid: `aff-src-${sfx}`, fullName: 'Manba hamkor', username: `src_${sfx}`, email: `src_${sfx}@example.uz`, phone: '+998901230001', passwordHash: 'x', referralCode: `SRC${sfx}`.toUpperCase(), status: 'ACTIVE' } as any).returning();
+        ids.aff = aff.id;
+        const [own] = await db.insert(ownerStreams).values({ uuid: `own-${crypto.randomUUID()}`, streamCode: `own-s${sfx}`, productId: prod.id, name: 'Manba oqim', socialNetworkName: 'Telegram', socialUrl: 'https://t.me/x', ctaButtonText: 'Go' } as any).returning();
+        ids.stream = own.id;
+        const base = { customerName: 'Manba', productId: prod.id, productTitleSnapshot: prod.title, productSubdomain: prod.slug, originalPriceSnapshot: 100000, discountPriceSnapshot: 90000, status: 'Yangi' };
+        const rows = [
+          { ...base, leadUuid: `lead-src-d1-${sfx}`, phoneNumber: '+998901110001', sourceType: 'direct' },
+          { ...base, leadUuid: `lead-src-d2-${sfx}`, phoneNumber: '+998901110002', sourceType: 'direct' },
+          { ...base, leadUuid: `lead-src-c1-${sfx}`, phoneNumber: '+998901110003', sourceType: 'direct', leadSource: 'organic_catalog' },
+          // stale / mixed row: catalog wins over an owner stream id
+          { ...base, leadUuid: `lead-src-c2-${sfx}`, phoneNumber: '+998901110004', sourceType: 'direct', leadSource: 'organic_catalog', ownerStreamId: own.id },
+          { ...base, leadUuid: `lead-src-o1-${sfx}`, phoneNumber: '+998901110005', sourceType: 'direct', ownerStreamId: own.id },
+          { ...base, leadUuid: `lead-src-o2-${sfx}`, phoneNumber: '+998901110006', sourceType: 'direct', ownerStreamId: own.id },
+          { ...base, leadUuid: `lead-src-p1-${sfx}`, phoneNumber: '+998901110007', sourceType: 'affiliate', affiliateId: aff.id, affiliateCode: aff.referralCode },
+        ];
+        const inserted = await db.insert(leads).values(rows as any).returning();
+        ids.leads = inserted.map(l => l.id);
+        const stored = Object.fromEntries(inserted.map(l => [l.leadUuid.split('-')[2], l.primarySource]));
+        checks.push([
+          stored.d1 === 'direct' && stored.c1 === 'catalog' && stored.c2 === 'catalog' && stored.o1 === 'own_stream' && stored.p1 === 'cpa_partner',
+          `DB trigger sets primary_source (${JSON.stringify(stored)})`,
+        ]);
+        // backfill: wipe the column and re-run the migration
+        const sqlPool = createPool();
+        await sqlPool.query('UPDATE leads SET primary_source = NULL WHERE id = ANY($1)', [ids.leads]);
+        await sqlPool.query(readFileSync(new URL('../../db/migrations/20261224_lead_primary_source.sql', import.meta.url), 'utf8'));
+        const refilled = await db.select().from(leads).where(inArray(leads.id, ids.leads));
+        checks.push([refilled.every(l => l.primarySource === leadPrimarySource({ ...l, primarySource: null })), 'migration backfills existing rows']);
+
+        const list = async (q: string) => {
+          const r = await fetch(`http://127.0.0.1:${port}/api/leads?limit=500&productId=${prod.id}${q}`, { headers: { Authorization: `Bearer ${adminToken}` } });
+          return (await r.json()) as any;
+        };
+        const all = await list('');
+        const c = all.sourceCounts;
+        checks.push([
+          c.all === 7 && c.direct === 2 && c.catalog === 2 && c.own_stream === 2 && c.cpa_partner === 1 &&
+            c.direct + c.catalog + c.own_stream + c.cpa_partner === c.all && c.affiliate === 1 && c.owner === 2,
+          `counts are exclusive and add up (${JSON.stringify(c)})`,
+        ]);
+        for (const [f, n] of [['direct', 2], ['catalog', 2], ['own_stream', 2], ['cpa_partner', 1], ['affiliate', 1], ['owner', 2]] as const) {
+          const r = await list(`&source=${f}`);
+          checks.push([r.total === n && r.leads.length === n && r.statusCounts.total === n, `filter ${f}: list ${r.total} = chip ${n}`]);
+        }
+        checks.push([all.leads.every((l: any) => ['direct', 'catalog', 'own_stream', 'cpa_partner'].includes(l.primarySource)), 'API returns primarySource for badges']);
+        const cc = countLeadsBySource(refilled);
+        checks.push([cc.direct + cc.catalog + cc.own_stream + cc.cpa_partner === cc.all, 'countLeadsBySource adds up']);
+      } finally {
+        httpServer.close();
+        if (ids.leads.length) await db.delete(leads).where(inArray(leads.id, ids.leads));
+        if (ids.stream) await db.delete(ownerStreams).where(eq(ownerStreams.id, ids.stream));
+        if (ids.aff) await db.delete(affiliates).where(eq(affiliates.id, ids.aff));
+        if (ids.product) await db.delete(products).where(eq(products.id, ids.product));
+        await db.delete(sessions).where(eq(sessions.token, adminToken));
+      }
+      const failedChecks = checks.filter(x => !x[0]).map(x => x[1]);
+      assert(failedChecks.length === 0, `Test 114: one primary source per order — trigger + backfill, exclusive filters, chip counts = list${failedChecks.length ? ` [FAILED: ${failedChecks.join(' | ')}]` : ''}`);
     }
 
     console.log(`\n--- TEST RUN RESULTS: ${passed} PASSED, ${failed} FAILED ---`);
