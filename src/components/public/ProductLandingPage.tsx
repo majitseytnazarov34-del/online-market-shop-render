@@ -63,7 +63,6 @@ import {
   normalizeOptionalOrderRegion,
   parseProductSizes,
   resolveRegionFieldVisibility,
-  resolveSuccessModalActions,
   hasPartnerStreamAttribution,
 } from '../../lib/leadValidation.ts';
 import {
@@ -564,11 +563,11 @@ const displaySubBtn = !rawSubBtn
   };
 
   /**
-   * Plain confirmation closed: clear the form and leave the page. window.close() works only for
-   * script-opened tabs / some in-app browsers; when the tab stays open we navigate to about:blank
-   * so the customer is never stuck on the landing. No lock is kept for a later visit.
+   * CPA landing (/<code>, /oqim/<id>, /promo/…): the confirmation was closed ("Tushundim, rahmat" or ×).
+   * Only the modal closes and the form returns to its initial state — the buyer stays on the same landing,
+   * like the catalog page. No redirect, no tab close, no lock.
    */
-  const finishPlainOrder = () => {
+  const resetLandingOrderForm = () => {
     setSuccessData(null);
     setCustomerName('');
     setPhoneNumber('+998 ');
@@ -576,20 +575,7 @@ const displaySubBtn = !rawSubBtn
     setSelectedSize('');
     setQuantity(initialQty);
     setHoneypot('');
-    setErrorMessage('');
-    try {
-      window.close();
-    } catch {
-      // ignore: fall through to about:blank
-    }
-    window.setTimeout(() => {
-      if (window.closed) return;
-      try {
-        window.location.replace('about:blank');
-      } catch {
-        // ignore
-      }
-    }, 150);
+    setErrorMessage(null);
   };
 
   const handlePhoneFocus = (e: React.FocusEvent<HTMLInputElement>) => {
@@ -1539,14 +1525,9 @@ const displaySubBtn = !rawSubBtn
                     ctaButtonText: translateStandardLineToKaa(successData.ownerStreamCta.ctaButtonText),
                   }
                 : successData.ownerStreamCta;
-        // Site-owner stream (social CTA / redirect timer) keeps its own behaviour; only the plain
-        // confirmation modal on the ad landing finishes the order (clear form, leave / lock).
-        const isPlainConfirmation = !resolveSuccessModalActions(successData.sourceType, modalOwnerCta).showOwnerStreamCta;
-        const handleClose = isCatalog
-          ? resetCatalogOrderForm
-          : isPlainConfirmation && !previewMode
-            ? finishPlainOrder
-            : () => setSuccessData(null);
+        // Closing never leaves the page: only the modal closes and the form is reset
+        // (the owner-stream social button / redirect timer inside the modal keep their own behaviour)
+        const handleClose = isCatalog ? resetCatalogOrderForm : previewMode ? () => setSuccessData(null) : resetLandingOrderForm;
         return (
         <OrderModalSuccess
           leadUuid={successData.leadUuid}
