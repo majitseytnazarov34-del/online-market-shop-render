@@ -233,7 +233,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
       <header className="lg:hidden bg-white/95 dark:bg-[#18181c]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#2e2f36] px-2.5 sm:px-3.5 py-2.5 flex items-center justify-between gap-1.5 sm:gap-2 sticky top-0 z-30">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {isKarvonBrand(brandName) ? (
-            <img src={KARVON_LOGO.icon} alt="" width={32} height={32} decoding="async" className="w-8 h-8 shrink-0" />
+            <img src={KARVON_LOGO.icon} alt="" width={32} height={32} decoding="async" className="w-8 h-8 rounded-lg shrink-0" />
           ) : (
             <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-black font-black shrink-0">
               <ShieldCheck className="w-4 h-4 text-black" />
@@ -295,7 +295,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ user, onLogout, onOpen
           <div className="px-2 py-1 flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
               {isKarvonBrand(brandName) ? (
-                <img src={KARVON_LOGO.icon} alt="" width={40} height={40} decoding="async" className="w-10 h-10 shrink-0" />
+                <img src={KARVON_LOGO.icon} alt="" width={40} height={40} decoding="async" className="w-10 h-10 rounded-xl shadow-lg shadow-black/20 shrink-0" />
               ) : (
                 <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-black font-black shadow-lg shadow-amber-500/20 shrink-0">
                   <ShoppingBag className="w-5 h-5 text-black" />

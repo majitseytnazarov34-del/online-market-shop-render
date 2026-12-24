@@ -4,7 +4,7 @@ import { useBrand } from '../../brand/BrandContext.tsx';
 import { KARVON_LOGO, isKarvonBrand } from '../../brand/karvonLogo.ts';
 
 /**
- * KarvonShop.uz brand: bundled clean logo (full wordmark in the header, square mark otherwise).
+ * KarvonShop.uz brand: bundled logo (mark + wordmark in the header, rounded bag/camel tile otherwise).
  * Other brands: logo image (from admin settings) or the default bag icon, followed by the brand name.
  */
 export const BrandLogo: React.FC<{ size?: 'sm' | 'md'; showName?: boolean; className?: string }> = ({
@@ -20,18 +20,19 @@ export const BrandLogo: React.FC<{ size?: 'sm' | 'md'; showName?: boolean; class
     // Phones: square mark only (the header gives the logo ~40% of the row). sm+: full wordmark,
     // light / dark files follow the site's dark class.
     const img = 'h-10 w-auto object-contain shrink-0';
+    const headerW = Math.round((40 * KARVON_LOGO.headerWidth) / KARVON_LOGO.headerHeight);
     return (
       <span className={`flex items-center min-w-0 ${className}`}>
-        <img src={KARVON_LOGO.icon} alt={brandName} width={36} height={36} decoding="async" className="h-9 w-9 shrink-0 sm:hidden" />
-        <img src={KARVON_LOGO.headerLight} alt={brandName} width={183} height={40} decoding="async" className={`${img} hidden sm:block dark:sm:hidden`} />
-        <img src={KARVON_LOGO.headerDark} alt={brandName} width={183} height={40} decoding="async" className={`${img} hidden dark:sm:block`} />
+        <img src={KARVON_LOGO.icon} alt={brandName} width={36} height={36} decoding="async" className="h-9 w-9 rounded-[10px] shrink-0 sm:hidden" />
+        <img src={KARVON_LOGO.headerLight} alt={brandName} width={headerW} height={40} decoding="async" className={`${img} hidden sm:block dark:sm:hidden`} />
+        <img src={KARVON_LOGO.headerDark} alt={brandName} width={headerW} height={40} decoding="async" className={`${img} hidden dark:sm:block`} />
       </span>
     );
   }
   return (
     <span className={`flex items-center gap-2 min-w-0 ${className}`}>
       {karvon ? (
-        <img src={KARVON_LOGO.icon} alt={brandName} width={size === 'sm' ? 24 : 36} height={size === 'sm' ? 24 : 36} decoding="async" className={`${box} shrink-0`} />
+        <img src={KARVON_LOGO.icon} alt={brandName} width={size === 'sm' ? 24 : 36} height={size === 'sm' ? 24 : 36} decoding="async" className={`${box} rounded-md shrink-0`} />
       ) : logoUrl && !broken ? (
         <img
           src={logoUrl}

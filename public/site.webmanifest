@@ -1,0 +1,12 @@
+{
+  "name": "KarvonShop.uz — Onlayn do'kon",
+  "short_name": "KarvonShop",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#2c0009",
+  "theme_color": "#6B0F24",
+  "icons": [
+    { "src": "/brand/v2/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/brand/v2/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

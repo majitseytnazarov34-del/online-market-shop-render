@@ -16,8 +16,6 @@ import {
 import { OwnerStreamCta, Product } from '../../types/index.ts';
 import { CountdownTimer } from './CountdownTimer.tsx';
 import { renderRichText } from '../../lib/richText.tsx';
-import { OrderModalSuccess } from './OrderModalSuccess.tsx';
-import { OrderOtpModal } from './OrderOtpModal.tsx';
 import {
   checkCustomerPhone,
   fillOperatorCodes,
@@ -27,6 +25,20 @@ import {
 } from '../../lib/phoneSecurity.ts';
 // Full-screen viewer (with the video player) is downloaded only when the buyer opens it
 const GalleryLightbox = lazy(() => import('./GalleryLightbox.tsx'));
+// Post-submit modals: not in the first paint bundle; prefetched while the browser is idle so they still open instantly
+const loadSuccessModal = () => import('./OrderModalSuccess.tsx');
+const loadOtpModal = () => import('./OrderOtpModal.tsx');
+const OrderModalSuccess = lazy(() => loadSuccessModal().then(m => ({ default: m.OrderModalSuccess })));
+const OrderOtpModal = lazy(() => loadOtpModal().then(m => ({ default: m.OrderOtpModal })));
+const prefetchOrderModals = () => {
+  const run = () => {
+    void loadSuccessModal().catch(() => undefined);
+    void loadOtpModal().catch(() => undefined);
+  };
+  const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
+  if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(run, { timeout: 4000 });
+  else window.setTimeout(run, 2500);
+};
 import { apiRequest } from '../../lib/api.ts';
 import {
   extractAffiliateParams,
@@ -155,6 +167,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const brand = useBrand();
   const { brandName } = brand;
   useDocumentTitle(product.title || null, !previewMode);
+
+  // Prefetch the confirmation / OTP modals after the first paint (idle time), so the order flow stays instant
+  useEffect(() => {
+    if (!previewMode) prefetchOrderModals();
+  }, [previewMode]);
 
   // Karakalpak landing: mark the document language for browsers / screen readers
   useEffect(() => {
@@ -1479,6 +1496,7 @@ const displaySubBtn = !rawSubBtn
     <>
       {/* Success Modal */}
       {otpModalOpen && !previewMode && (
+        <Suspense fallback={null}>
         <OrderOtpModal
           productId={product.id}
           productSlug={product.slug}
@@ -1492,6 +1510,7 @@ const displaySubBtn = !rawSubBtn
             void submitLead(token);
           }}
         />
+        </Suspense>
       )}
 
       {lightboxIndex !== null && (
@@ -1529,6 +1548,7 @@ const displaySubBtn = !rawSubBtn
         // (the owner-stream social button / redirect timer inside the modal keep their own behaviour)
         const handleClose = isCatalog ? resetCatalogOrderForm : previewMode ? () => setSuccessData(null) : resetLandingOrderForm;
         return (
+        <Suspense fallback={null}>
         <OrderModalSuccess
           leadUuid={successData.leadUuid}
           customerName={successData.customerName}
@@ -1544,6 +1564,7 @@ const displaySubBtn = !rawSubBtn
           translations={kaaTranslations}
           onClose={handleClose}
         />
+        </Suspense>
         );
       })()}
     </>

@@ -17,6 +17,7 @@ import { formatUzbekPhoneInput } from '../../lib/leadValidation.ts';
 import { validateVendorFormInput } from '../../lib/productCatalog.ts';
 import { useLanguage } from '../../i18n/LanguageContext.tsx';
 import { useBrand } from '../../brand/BrandContext.tsx';
+import { KARVON_LOGO, isKarvonBrand } from '../../brand/karvonLogo.ts';
 import { LanguageSwitcher } from '../common/LanguageSwitcher.tsx';
 import { ThemeSwitcher } from '../common/ThemeSwitcher.tsx';
 
@@ -126,9 +127,13 @@ export const VendorApplyPage: React.FC = () => {
       {/* Top Header */}
       <header className="flex items-center justify-between gap-3 max-w-3xl w-full mx-auto">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-brand-700 flex items-center justify-center text-white font-black shadow-lg shadow-brand-700/20 shrink-0">
-            <Store className="w-5 h-5" />
-          </div>
+          {isKarvonBrand(brandName) ? (
+            <img src={KARVON_LOGO.icon} alt="" width={36} height={36} decoding="async" className="w-9 h-9 rounded-xl shadow-lg shadow-black/20 shrink-0" />
+          ) : (
+            <div className="w-9 h-9 rounded-xl bg-brand-700 flex items-center justify-center text-white font-black shadow-lg shadow-brand-700/20 shrink-0">
+              <Store className="w-5 h-5" />
+            </div>
+          )}
           <div className="min-w-0">
             <span className="text-sm font-black tracking-tight text-slate-900 dark:text-white block leading-none truncate">
               {brandName}

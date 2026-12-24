@@ -313,6 +313,21 @@ async function startServer() {
     );
     // Build manifest is read by the server only (template preload), never served
     app.use('/.vite', (_req, res) => res.status(404).end());
+    // Brand files live in versioned folders (/brand/v2/…): a new logo gets a new folder, so they can be cached for a year
+    app.use(
+      '/brand',
+      express.static(path.resolve(distPath, 'brand'), {
+        index: false,
+        fallthrough: true,
+        setHeaders: (res, filePath) => {
+          res.setHeader(
+            'Cache-Control',
+            /[\\/]v\d+[\\/]/.test(filePath) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'
+          );
+        },
+      })
+    );
+    app.use('/brand', (_req, res) => res.status(404).end());
     app.use(express.static(distPath, { index: false, maxAge: '1h' }));
     const indexPath = path.resolve(distPath, 'index.html');
     let indexTemplate: string | null = null;
