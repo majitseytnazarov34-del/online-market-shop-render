@@ -159,6 +159,11 @@ export class NotificationService {
     return { botToken, chatId };
   }
 
+  /** TELEGRAM_CHAT_ID of the main order alerts (null when not configured) */
+  static mainChatId(): string | null {
+    return this.getCredentials().chatId;
+  }
+
   static isTelegramEnabled(): boolean {
     const { botToken, chatId } = this.getCredentials();
     return Boolean(botToken && chatId);

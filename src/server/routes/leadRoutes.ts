@@ -1,3 +1,4 @@
+import { notifyLeadMainChat } from '../leadTelegram.ts';
 import crypto from 'crypto';
 import { findAffiliateStreamByKey } from '../productLinks.ts';
 import { Router, type Request } from 'express';
@@ -768,8 +769,10 @@ router.post('/submit', async (req, res) => {
       },
     }).catch(err => console.error('Background CAPI error:', err));
 
-    // Asynchronously notify Telegram bot service (non-blocking)
-    NotificationService.notifyNewLead({
+    // Telegram order alert (non-blocking): ONE unified message per lead and chat — the Telegram copies of a
+    // CPA binding / integration that point at the same chat are skipped as duplicates (leadTelegram.ts)
+    if (newLead[0]) void notifyLeadMainChat(newLead[0].id, { productUrl: buildProductUrlFromRequest(req, productRow.slug) });
+    else NotificationService.notifyNewLead({
       leadUuid,
       customerName: trimmedName,
       phoneNumber: normalizedPhone,

@@ -47,6 +47,7 @@ import {
   leadIntegrations,
   productSlugAliases,
   auditLogs,
+  telegramLeadNotifications,
 } from '../../db/schema.ts';
 import { ensureCatalogPermissions, ensureSchemaExtensions } from '../../db/seed.ts';
 import {
@@ -4986,6 +4987,130 @@ async function runTests() {
       }
       const failedChecks = checks.filter(x => !x[0]).map(x => x[1]);
       assert(failedChecks.length === 0, `Test 115: CPA dry run — order saved, no 100k.uz / webhook request (skipped_dry_run), catalog guard kept, flag off restores sending${failedChecks.length ? ` [FAILED: ${failedChecks.join(' | ')}]` : ''}`);
+    }
+
+    // 116. One Telegram order alert per lead and chat (main alert + binding / integration copies), unified
+    //      format, Ads Manager source label, delivery path, failed send can be retried
+    {
+      const checks: Array<[boolean, string]> = [];
+      const { leadSourceLabel: srcLabel } = await import('../../lib/leadTelegramFormat.ts');
+      const { notifyLeadMainChat: notifyMain } = await import('../leadTelegram.ts');
+      checks.push([srcLabel({ isTest: true, utmSource: 'ig' }) === 'Test lid', 'test lead']);
+      checks.push([srcLabel({ utmSource: 'test' }) === 'Test lid', 'utm test']);
+      checks.push([srcLabel({ utmSource: 'ig', utmMedium: 'paid' }) === 'Instagram', 'utm ig']);
+      checks.push([srcLabel({ utmSource: 'facebook', utmMedium: 'Facebook_Mobile_Feed' }) === 'Facebook', 'utm facebook']);
+      checks.push([srcLabel({ landingPage: 'https://karvonshop.uz/abc?publisher_platform=audience_network' }) === 'Audience Network', 'publisher_platform an']);
+      checks.push([srcLabel({ utmMedium: 'Instagram_Stories' }) === 'Instagram', 'placement in utm_medium']);
+      checks.push([srcLabel({ utmSource: 'wa' }) === 'WhatsApp', 'whatsapp']);
+      checks.push([srcLabel({ referrer: 'https://www.threads.net/@x' }) === 'Threads', 'threads referrer']);
+      checks.push([srcLabel({ referrer: 'https://l.instagram.com/' }) === 'Instagram', 'instagram referrer']);
+      checks.push([srcLabel({ fbclid: 'IwAR123' }) === 'Facebook', 'fbclid only → Facebook (not Direct)']);
+      checks.push([srcLabel({ landingPage: 'https://karvonshop.uz/abc?fbclid=IwAR1' }) === 'Facebook', 'fbclid in landing url']);
+      checks.push([srcLabel({ utmSource: 'google' }) === 'google', 'other utm kept']);
+      checks.push([srcLabel({}) === "To'g'ridan-to'g'ri (Direct)", 'real direct fallback']);
+
+      const prev = { token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID };
+      process.env.TELEGRAM_BOT_TOKEN = 'test-bot-token';
+      process.env.TELEGRAM_CHAT_ID = '-1009990001';
+      const sfx = crypto.randomBytes(3).toString('hex');
+      const created: { nets: number[]; prods: number[]; leads: number[] } = { nets: [], prods: [], leads: [] };
+      const tgCalls: any[] = [];
+      let failTg = false;
+      const fakeFetch = (async (url: any, init: any) => {
+        if (String(url).includes('api.telegram.org')) {
+          const body = JSON.parse(init.body);
+          // only this test's chats (other tests may leave active "site" integrations to other chats)
+          if (['-1009990001', '-1007770002'].includes(String(body.chat_id))) tgCalls.push(body);
+          await new Promise(r => setTimeout(r, 20));
+          return failTg ? new Response('{"ok":false,"description":"Bad Request"}', { status: 400 }) : new Response('{"ok":true,"result":{"message_id":1}}', { status: 200 });
+        }
+        return new Response('{}', { status: 200 });
+      }) as unknown as typeof fetch;
+      try {
+        const [net] = await db.insert(cpaNetworks).values({ slug: `100k-tg${sfx}`, name: '100k.uz', mode: 'api', isEnabled: true, apiUrl: 'https://api.100k.uz/x', postbackSecret: generatePostbackSecret() } as any).returning();
+        created.nets.push(net.id);
+        const mkProd = async (chatId: string) => {
+          const [p] = await db.insert(products).values({ uuid: `prod-tg-${crypto.randomUUID()}`, title: 'Tg mahsulot', slug: `tg-${crypto.randomBytes(3).toString('hex')}`, description: 'x', mainImage: '', originalPrice: 300000, discountPrice: 199000, productType: 'cpa' } as any).returning();
+          created.prods.push(p.id);
+          await db.insert(externalCpaProducts).values({ productId: p.id, networkId: net.id, offerId: '', externalFlowId: '805702', streamUrl: '', expectedPayout: 0, isActive: true, tgEnabled: true, tgChatId: chatId, tgForum: chatId === '-1009990001', tgTopicId: chatId === '-1009990001' ? '7' : '' } as any);
+          return p;
+        };
+        const mkLead = async (p: any, extra: Record<string, any> = {}) => {
+          const [l] = await db.insert(leads).values({ leadUuid: `lead-tg-${crypto.randomUUID()}`, customerName: 'Tg Mijoz', phoneNumber: '+998901234577', productId: p.id, productTitleSnapshot: p.title, productSubdomain: p.slug, originalPriceSnapshot: 300000, discountPriceSnapshot: 199000, quantity: 2, totalAmount: 398000, status: 'Yangi', landingPage: `https://karvonshop.uz/${p.slug}?utm_source=ig&fbclid=x`, ...extra } as any).returning();
+          created.leads.push(l.id);
+          return l;
+        };
+        // same chat as the main alert (even another forum topic) → exactly one message, sent in parallel
+        const pSame = await mkProd('-1009990001');
+        const l1 = await mkLead(pSame, { utmSource: 'ig' });
+        await Promise.all([notifyMain(l1.id, { productUrl: `https://karvonshop.uz/${pSame.slug}` }, fakeFetch), runSiteLeadIntegrations(l1.id, fakeFetch)]);
+        const text = String(tgCalls[0]?.text || '');
+        const logs1 = await db.select().from(integrationLogs).where(eq(integrationLogs.leadId, l1.id));
+        checks.push([tgCalls.length === 1, `one message for one lead in one chat (${tgCalls.length})`]);
+        checks.push([logs1.some(l => l.status === 'skipped_duplicate') || logs1.length === 0 || logs1.some(l => l.status === 'sent'), `integration log (${logs1.map(l => l.status)})`]);
+        checks.push([
+          text.startsWith('🔔 <b>YANGI BUYURTMA KELDI!</b> 100k.uz') &&
+            text.includes('🛍️ <b>Mahsulot:</b> Tg mahsulot') &&
+            text.includes('🔢 <b>Soni:</b> 2 dona') &&
+            text.includes("💰 <b>Jami summa:</b> <b>398 000 so'm</b>") &&
+            text.includes('👤 <b>Mijozning ismi:</b> Tg Mijoz') &&
+            text.includes('📞 <b>Telefon raqami:</b> +998901234577') &&
+            text.includes("🎯 <b>O'z do'kon (Direct):</b>") && text.includes('Oqim ID: <code>805702</code>') &&
+            text.includes('🌐 <b>Kelgan manbasi (UTM / Reklama):</b> Instagram') &&
+            text.includes(`🔗 <b>Mahsulot sahifasi:</b> https://karvonshop.uz/${pSame.slug}`) &&
+            text.includes(`🆔 <b>Buyurtma:</b> <code>${l1.leadUuid}</code>`) &&
+            text.includes("🛣️ <b>Lid yuborilgan yo'l:</b> Saytning o‘zidagi CPA funksiya") &&
+            !text.includes('Yangi lid'),
+          `unified format: ${text.replace(/\n/g, ' | ').slice(0, 600)}`,
+        ]);
+        // repeated calls (retry / double submit hook) → still one
+        await notifyMain(l1.id, {}, fakeFetch);
+        await runSiteLeadIntegrations(l1.id, fakeFetch);
+        checks.push([tgCalls.length === 1, `repeat calls do not resend (${tgCalls.length})`]);
+
+        // another chat (partner group) → its own single copy; Yuboraman channel path + test lead label
+        await db.update(externalCpaProducts).set({ deliveryChannel: 'yuboraman', yuboramanUrl: 'https://yuboraman.uz/api/webhook/abcdefghijklmnopqrstu' } as any).where(eq(externalCpaProducts.productId, pSame.id));
+        const pOther = await mkProd('-1007770002');
+        await db.update(externalCpaProducts).set({ deliveryChannel: 'targenix', targenixUrl: 'https://targenix.uz/hook/1' } as any).where(eq(externalCpaProducts.productId, pOther.id));
+        tgCalls.length = 0;
+        const l2 = await mkLead(pOther, { isTest: true });
+        await notifyMain(l2.id, {}, fakeFetch);
+        await runSiteLeadIntegrations(l2.id, fakeFetch);
+        await runSiteLeadIntegrations(l2.id, fakeFetch);
+        const chats = tgCalls.map(c => c.chat_id).sort();
+        checks.push([chats.length === 2 && chats[0] === '-1007770002' && chats[1] === '-1009990001', `one per chat (${chats})`]);
+        checks.push([String(tgCalls[0]?.text).includes('Kelgan manbasi (UTM / Reklama):</b> Test lid') && String(tgCalls[0]?.text).includes("Lid yuborilgan yo'l:</b> Targenix orqali (https://targenix.uz/hook/1)"), 'test lid + targenix path']);
+        tgCalls.length = 0;
+        const l3 = await mkLead(pSame);
+        await notifyMain(l3.id, {}, fakeFetch);
+        checks.push([/Yuboraman\.uz orqali \(https:\/\/yuboraman\.uz\/api\/webhook\/abcdef…\)/.test(String(tgCalls[0]?.text)), `yuboraman path masked: ${String(tgCalls[0]?.text).split('\n').pop()}`]);
+
+        // failed send releases the lock → the next attempt delivers
+        tgCalls.length = 0;
+        failTg = true;
+        const l4 = await mkLead(pOther);
+        await notifyMain(l4.id, {}, fakeFetch);
+        failTg = false;
+        await notifyMain(l4.id, {}, fakeFetch);
+        await notifyMain(l4.id, {}, fakeFetch);
+        checks.push([tgCalls.length === 2, `failed send retried once, then deduped (${tgCalls.length})`]);
+      } finally {
+        if (prev.token === undefined) delete process.env.TELEGRAM_BOT_TOKEN; else process.env.TELEGRAM_BOT_TOKEN = prev.token;
+        if (prev.chat === undefined) delete process.env.TELEGRAM_CHAT_ID; else process.env.TELEGRAM_CHAT_ID = prev.chat;
+        if (created.leads.length) {
+          await db.delete(telegramLeadNotifications).where(inArray(telegramLeadNotifications.leadId, created.leads));
+          await db.delete(integrationLogs).where(inArray(integrationLogs.leadId, created.leads));
+          await db.delete(cpaDeliveries).where(inArray(cpaDeliveries.leadId, created.leads));
+          await db.delete(leads).where(inArray(leads.id, created.leads));
+        }
+        if (created.prods.length) {
+          await db.delete(externalCpaProducts).where(inArray(externalCpaProducts.productId, created.prods));
+          await db.delete(products).where(inArray(products.id, created.prods));
+        }
+        if (created.nets.length) await db.delete(cpaNetworks).where(inArray(cpaNetworks.id, created.nets));
+      }
+      const bad = checks.filter(c => !c[0]).map(c => c[1]);
+      assert(bad.length === 0, `Test 116: one Telegram alert per lead and chat, unified format, Ads Manager source, delivery path, retry after failure${bad.length ? ` [FAILED: ${bad.join(' | ')}]` : ''}`);
     }
 
     console.log(`\n--- TEST RUN RESULTS: ${passed} PASSED, ${failed} FAILED ---`);

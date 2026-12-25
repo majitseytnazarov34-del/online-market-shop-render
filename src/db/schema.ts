@@ -846,3 +846,12 @@ export const integrationLogs = pgTable('integration_logs', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+// Telegram order alert dedup lock: one message per (lead, chat). Rows are only inserted, never required
+// by other features; a failed send removes its row so a retry can send again.
+export const telegramLeadNotifications = pgTable('telegram_lead_notifications', {
+  id: serial('id').primaryKey(),
+  leadId: integer('lead_id').notNull(),
+  chatKey: text('chat_key').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

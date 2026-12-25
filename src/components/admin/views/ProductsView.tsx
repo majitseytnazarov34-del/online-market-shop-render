@@ -42,12 +42,10 @@ import { ExternalCpaPricingEditor } from './cpa/ExternalCpaPricingEditor.tsx';
 import { getCpaNetworksTexts } from '../../../i18n/cpaNetworksTexts.ts';
 import { getProductCardStatsTexts } from '../../../i18n/productCardStatsTexts.ts';
 import type { ExternalCpaProduct } from '../../../types/index.ts';
-import { ResetDataModal } from './ResetDataModal.tsx';
 import { useLanguage } from '../../../i18n/LanguageContext.tsx';
 import { promoUrl, displayPromoLabel, catalogProductUrl, displayCatalogLabel } from '../../../lib/siteLinks.ts';
 import type { ProductType } from '../../../types/index.ts';
 
-const PRODUCT_RESET_SCOPES = ['products', 'campaigns'];
 export const PRODUCTS_VIEW_MODE_STORAGE_KEY = 'oms_admin_products_view_mode';
 
 type ProductViewMode = 'table' | 'grid' | 'list' | 'kanban' | 'gallery';
@@ -135,7 +133,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [selectedProductForEdit, setSelectedProductForEdit] = useState<Product | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
-  const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [qrModalProduct, setQrModalProduct] = useState<{ product: Product; qrUrl: string } | null>(null);
@@ -580,7 +577,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             />
           </div>
 
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
             <div className="text-xs text-slate-500 dark:text-zinc-400 font-medium px-3.5 py-2.5 min-h-[44px] flex items-center bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-xl shrink-0 text-center tabular-nums whitespace-nowrap">
               <span>
                 {t.products.totalCountPrefix}{' '}
@@ -592,7 +589,8 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             <div
               role="tablist"
               aria-label={t.products.viewSwitcherAria}
-              className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#18181c] border border-slate-200 dark:border-[#2e2f36] rounded-xl overflow-x-auto scrollbar-none min-w-0 flex-1 lg:flex-initial"
+              data-testid="products-view-switcher"
+              className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#18181c] border border-slate-200 dark:border-[#2e2f36] rounded-xl min-w-0 basis-full sm:basis-auto sm:flex-1 lg:flex-initial"
             >
               {viewOptions.map(opt => {
                 const Icon = opt.icon;
@@ -604,7 +602,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => handleSelectViewMode(opt.key)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
                         ? 'bg-amber-500 text-black shadow-sm shadow-amber-500/25'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#222227]'
@@ -646,8 +644,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             </select>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 md:pb-0 min-w-0">
+          <div className="flex items-center min-w-0 md:flex-1 md:justify-end">
+            {/* Wraps onto a second line instead of squeezing / scrolling the sort buttons */}
+            <div data-testid="products-sort-row" className="grid grid-cols-3 w-full sm:w-auto sm:flex sm:flex-wrap items-center gap-1.5 min-w-0 md:justify-end">
               <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 whitespace-nowrap mr-1 hidden sm:inline">
                 {t.products.sortLabel}
               </span>
@@ -659,7 +658,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     key={opt.key}
                     type="button"
                     onClick={() => setSortMode(opt.key)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-[11px] font-bold border transition whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-[11px] font-bold border transition whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
                         ? 'bg-amber-500 text-black border-amber-500 shadow-sm shadow-amber-500/20'
                         : 'bg-slate-50 dark:bg-[#141417] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-[#32343d] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#222227]'
@@ -672,18 +671,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               })}
             </div>
 
-            {/* Destructive action kept away from "+ New product"; still opens the confirmation modal (SUPER_ADMIN only) */}
-            {userRole === 'SUPER_ADMIN' && products.length > 0 && (
-              <button
-                type="button"
-                data-testid="products-clear-test"
-                onClick={() => setIsResetModalOpen(true)}
-                className="sm:ml-auto px-3 py-1.5 min-h-[34px] rounded-xl bg-transparent hover:bg-red-50 dark:hover:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-500/30 font-semibold text-[11px] transition flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{t.products.clearTestProducts}</span>
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -1389,17 +1376,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           </div>
         </div>
       )}
-
-      {/* Reset Test Products Modal */}
-      <ResetDataModal
-        isOpen={isResetModalOpen}
-        initialScopes={PRODUCT_RESET_SCOPES}
-        onClose={() => setIsResetModalOpen(false)}
-        onResetSuccess={() => {
-          showBanner('success', t.products.bannerResetCleared);
-          loadProducts();
-        }}
-      />
 
       {/* QR Code Preview Modal */}
       {qrModalProduct && (

@@ -29,6 +29,7 @@ import {
   type CpaOrderContext,
 } from './cpaNetworkService.ts';
 import { sendTelegramToChat } from './telegramService.ts';
+import { DUPLICATE_STATUS, sendLeadTelegramOnce } from './leadTelegram.ts';
 import { normalizeUzbekPhone } from '../lib/phoneSecurity.ts';
 import { is100kNetwork } from '../lib/cpa100k.ts';
 
@@ -245,9 +246,25 @@ export interface ChannelResult {
   externalId?: string | null;
   /** Not sent because CPA_OUTBOUND_DISABLED / CPA_DRY_RUN is on (logged as "skipped_dry_run", never retried) */
   skipped?: boolean;
+  /** Telegram: this chat already got the alert of this lead (logged as "skipped_duplicate") */
+  duplicate?: boolean;
 }
 
-const channelLogStatus = (r: ChannelResult) => (r.skipped ? DRY_RUN_STATUS : r.ok ? 'sent' : 'failed');
+const channelLogStatus = (r: ChannelResult) => (r.duplicate ? DUPLICATE_STATUS : r.skipped ? DRY_RUN_STATUS : r.ok ? 'sent' : 'failed');
+
+/** Real order → the unified alert, once per (lead, chat): a chat that already has it is skipped. */
+async function sendLeadTelegramChannel(tg: TelegramSettings, leadId: number, fetchImpl?: typeof fetch): Promise<ChannelResult> {
+  const r = await sendLeadTelegramOnce(leadId, tg.chatId, tg.forum ? tg.topicId : '', fetchImpl);
+  return {
+    channel: 'telegram',
+    ok: r.ok,
+    duplicate: r.duplicate,
+    httpStatus: r.httpStatus,
+    error: r.error,
+    request: `sendMessage chat_id=${tg.chatId}${tg.forum && tg.topicId ? ` message_thread_id=${tg.topicId}` : ''}`,
+    response: r.response,
+  };
+}
 const dryRunChannel = (channel: ChannelResult['channel'], target: string): ChannelResult => ({
   channel,
   ok: false,
@@ -445,9 +462,7 @@ export async function runSiteLeadIntegrations(
 }
 
 async function deliverBindingTelegram(binding: BindingRow, lead: typeof leads.$inferSelect, logId: number | null, fetchImpl?: typeof fetch) {
-  const ctx = leadContext(lead, binding.externalFlowId || binding.offerId);
-  const title = binding.integrationName || lead.productTitleSnapshot;
-  const r = await sendTelegramChannel(bindingTelegram(binding), formatIntegrationTelegram(title, richOrderValues(ctx)), fetchImpl);
+  const r = await sendLeadTelegramChannel(bindingTelegram(binding), lead.id, fetchImpl);
   await writeLog(
     { key: `b:${binding.productId}`, leadId: lead.id, channel: 'telegram', status: channelLogStatus(r), httpStatus: r.httpStatus, requestSummary: r.request, responseBody: r.response, errorMessage: r.error },
     logId
@@ -467,7 +482,7 @@ async function deliverSiteIntegration(integ: IntegrationRow, lead: typeof leads.
     results.push(await sendWebhookChannel(integ.webhookUrl, integ.bodyFormat, renderFieldRows(rows, full), fetchImpl));
   }
   if ((integ.destType === 'telegram' || tg.enabled) && (!only || only === 'telegram')) {
-    results.push(await sendTelegramChannel({ ...tg, enabled: true }, formatIntegrationTelegram(integ.name, full), fetchImpl));
+    results.push(await sendLeadTelegramChannel({ ...tg, enabled: true }, lead.id, fetchImpl));
   }
   for (const r of results) {
     await writeLog(

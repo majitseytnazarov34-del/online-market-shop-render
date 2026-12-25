@@ -421,6 +421,21 @@ export async function ensureSchemaExtensions(): Promise<void> {
     console.error('[Schema Check] Lead primary source migration failed:', (err as Error)?.message);
   }
 
+  // Telegram order alert dedup lock (one message per lead + chat); new table, nothing existing changes
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS telegram_lead_notifications (
+        id serial PRIMARY KEY,
+        lead_id integer NOT NULL,
+        chat_key text NOT NULL,
+        created_at timestamp NOT NULL DEFAULT now()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS telegram_lead_notifications_lead_chat_uq ON telegram_lead_notifications (lead_id, chat_key);
+    `);
+  } catch (err) {
+    console.error('[Schema Check] telegram_lead_notifications failed:', (err as Error)?.message);
+  }
+
   const checkRes = await pool.query(`
     SELECT column_name
     FROM information_schema.columns

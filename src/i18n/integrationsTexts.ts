@@ -205,7 +205,7 @@ const uz = {
   saving: 'Saqlanmoqda…',
   close: 'Yopish',
   channel: { api: 'CPA API', telegram: 'Telegram', webhook: 'Webhook', inbound: 'Kiruvchi lid', status: 'Status (webhook)' } as Record<string, string>,
-  logStatus: { sent: 'Yetkazildi', failed: 'Xato', received: 'Qabul qilindi', rejected: 'Rad etildi', pending: 'Kutilmoqda', skipped: 'O‘tkazildi', redirected: 'Redirect' } as Record<string, string>,
+  logStatus: { sent: 'Yetkazildi', failed: 'Xato', received: 'Qabul qilindi', rejected: 'Rad etildi', pending: 'Kutilmoqda', skipped: 'O‘tkazildi', redirected: 'Redirect', skipped_duplicate: 'Dublikat (yuborilmadi)', skipped_dry_run: 'Dry-run (yuborilmadi)' } as Record<string, string>,
   noLogs: 'Hali log yo‘q.',
   csvName: 'integratsiyalar',
 };
@@ -382,7 +382,7 @@ const ru: IntegrationsTexts = {
   saving: 'Сохранение…',
   close: 'Закрыть',
   channel: { api: 'CPA API', telegram: 'Telegram', webhook: 'Webhook', inbound: 'Входящий лид', status: 'Статус (webhook)' },
-  logStatus: { sent: 'Доставлено', failed: 'Ошибка', received: 'Принято', rejected: 'Отклонено', pending: 'В ожидании', skipped: 'Пропущено', redirected: 'Redirect' },
+  logStatus: { sent: 'Доставлено', failed: 'Ошибка', received: 'Принято', rejected: 'Отклонено', pending: 'В ожидании', skipped: 'Пропущено', redirected: 'Redirect', skipped_duplicate: 'Дубликат (не отправлено)', skipped_dry_run: 'Dry-run (не отправлено)' },
   noLogs: 'Лога пока нет.',
   csvName: 'integrations',
 };
@@ -557,7 +557,7 @@ const en: IntegrationsTexts = {
   saving: 'Saving…',
   close: 'Close',
   channel: { api: 'CPA API', telegram: 'Telegram', webhook: 'Webhook', inbound: 'Incoming lead', status: 'Status (webhook)' },
-  logStatus: { sent: 'Delivered', failed: 'Error', received: 'Received', rejected: 'Rejected', pending: 'Pending', skipped: 'Skipped', redirected: 'Redirect' },
+  logStatus: { sent: 'Delivered', failed: 'Error', received: 'Received', rejected: 'Rejected', pending: 'Pending', skipped: 'Skipped', redirected: 'Redirect', skipped_duplicate: 'Duplicate (not sent)', skipped_dry_run: 'Dry run (not sent)' },
   noLogs: 'No log yet.',
   csvName: 'integrations',
 };
