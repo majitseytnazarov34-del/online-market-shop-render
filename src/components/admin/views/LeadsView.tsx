@@ -19,9 +19,7 @@ import {
   Table2,
   LayoutGrid,
   List,
-  Columns3,
   Images,
-  GripVertical,
   Handshake,
   Store,
   Leaf,
@@ -45,9 +43,9 @@ export const LEADS_VIEW_MODE_STORAGE_KEY = 'oms_admin_leads_view_mode';
 
 type QualityFilter = 'all' | 'valid' | 'suspicious';
 type SourceFilter = 'all' | LeadPrimarySource;
-type LeadViewMode = 'table' | 'grid' | 'list' | 'kanban' | 'gallery';
+type LeadViewMode = 'table' | 'grid' | 'list' | 'gallery';
 
-const VALID_LEAD_VIEW_MODES: readonly LeadViewMode[] = ['table', 'grid', 'list', 'kanban', 'gallery'];
+const VALID_LEAD_VIEW_MODES: readonly LeadViewMode[] = ['table', 'grid', 'list', 'gallery'];
 
 function readInitialLeadViewMode(): LeadViewMode {
   try {
@@ -55,6 +53,8 @@ function readInitialLeadViewMode(): LeadViewMode {
     if (saved && (VALID_LEAD_VIEW_MODES as readonly string[]).includes(saved)) {
       return saved as LeadViewMode;
     }
+    // Removed / unknown view (e.g. the old "kanban" board) → default table view, stale value replaced
+    if (saved) window.localStorage.setItem(LEADS_VIEW_MODE_STORAGE_KEY, 'table');
   } catch {
     // Ignore storage access errors in restricted contexts
   }
@@ -166,7 +166,6 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
     { key: 'table', label: t.leads.viewTable, icon: Table2 },
     { key: 'grid', label: t.leads.viewGrid, icon: LayoutGrid },
     { key: 'list', label: t.leads.viewList, icon: List },
-    { key: 'kanban', label: t.leads.viewKanban, icon: Columns3 },
     { key: 'gallery', label: t.leads.viewGallery, icon: Images },
   ];
 
@@ -198,8 +197,6 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
   const [newNoteText, setNewNoteText] = useState('');
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [updatingLeadId, setUpdatingLeadId] = useState<number | null>(null);
-  const [draggedLeadId, setDraggedLeadId] = useState<number | null>(null);
-  const [dragOverStatus, setDragOverStatus] = useState<LeadStatus | null>(null);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [leadToDeleteId, setLeadToDeleteId] = useState<number | null>(null);
   const [isDeletingLead, setIsDeletingLead] = useState(false);
@@ -788,7 +785,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
         })}
       </div>
 
-      {/* Search + Total Count + Compact 5-Mode View Switcher + Quality Filter */}
+      {/* Search + Total Count + Compact View Switcher (table, cards, list, gallery) + Quality Filter */}
       <div className="space-y-2.5">
         <div className="flex flex-col xl:flex-row items-stretch xl:items-center gap-2.5">
           <div className="relative flex-1 min-w-0">
@@ -812,7 +809,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
             <div className="text-xs text-slate-500 dark:text-zinc-400 font-medium px-3.5 py-2.5 min-h-[44px] flex items-center bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-xl shrink-0 tabular-nums whitespace-nowrap">
               <span>
                 {t.leads.totalCountPrefix}{' '}
@@ -824,7 +821,8 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
             <div
               role="tablist"
               aria-label={t.leads.viewSwitcherAria}
-              className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#18181c] border border-slate-200 dark:border-[#2e2f36] rounded-xl overflow-x-auto scrollbar-none min-w-0 flex-1 xl:flex-initial"
+              data-testid="leads-view-switcher"
+              className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#18181c] border border-slate-200 dark:border-[#2e2f36] rounded-xl min-w-0 basis-full sm:basis-auto sm:flex-1 xl:flex-initial"
             >
               {viewOptions.map(opt => {
                 const Icon = opt.icon;
@@ -836,7 +834,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => handleSelectViewMode(opt.key)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
                         ? 'bg-amber-500 text-black shadow-sm shadow-amber-500/25'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#222227]'
@@ -992,13 +990,13 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
         </div>
       </div>
 
-      {/* Shared Loading / Empty State (except Kanban still renders columns if loaded & empty) */}
+      {/* Shared Loading / Empty State */}
       {isLoading ? (
         <div className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl py-12 text-center text-slate-500 dark:text-zinc-500 text-xs shadow-xs dark:shadow-none">
           <div className="w-6 h-6 border-2 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
           <span>{t.common.loading}</span>
         </div>
-      ) : filteredLeads.length === 0 && viewMode !== 'kanban' ? (
+      ) : filteredLeads.length === 0 ? (
         <div className="bg-white dark:bg-[#1c1c20] border border-slate-200 dark:border-[#2e2f36] rounded-2xl py-12 text-center text-slate-500 dark:text-zinc-500 text-xs shadow-xs dark:shadow-none">
           {t.leads.noLeadsFound}
         </div>
@@ -1524,204 +1522,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
             </div>
           )}
 
-          {/* 4. KANBAN VIEW (Board) */}
-          {viewMode === 'kanban' && (
-            <div className="flex gap-3.5 overflow-x-auto pb-3 items-start">
-              {statusList.map(col => {
-                const colItems = filteredLeads.filter(({ lead }) => lead.status === col.key);
-                const colTotalSum = colItems.reduce((sum, { lead }) => sum + getLeadTotalAmount(lead), 0);
-                const isDropTarget = dragOverStatus === col.key;
-
-                return (
-                  <div
-                    key={col.key}
-                    onDragOver={e => {
-                      e.preventDefault();
-                      if (dragOverStatus !== col.key) setDragOverStatus(col.key);
-                    }}
-                    onDragLeave={() => {
-                      if (dragOverStatus === col.key) setDragOverStatus(null);
-                    }}
-                    onDrop={e => {
-                      e.preventDefault();
-                      setDragOverStatus(null);
-                      const idStr = e.dataTransfer.getData('text/plain');
-                      const droppedId = draggedLeadId ?? (idStr ? Number(idStr) : null);
-                      setDraggedLeadId(null);
-                      if (!droppedId || !Number.isFinite(droppedId)) return;
-                      const targetLead = leads.find(item => item.id === droppedId);
-                      if (targetLead && targetLead.status !== col.key) {
-                        handleQuickStatusChange(targetLead, col.key);
-                      }
-                    }}
-                    className={`w-[285px] sm:w-[305px] shrink-0 bg-white dark:bg-[#1c1c20] border rounded-2xl p-3.5 space-y-3 min-h-[340px] transition shadow-xs dark:shadow-none ${
-                      isDropTarget
-                        ? 'border-amber-500/80 bg-amber-50/70 dark:bg-amber-500/5'
-                        : 'border-slate-200 dark:border-[#2e2f36]'
-                    }`}
-                  >
-                    {/* Column Header: Name + Count + Column Sum */}
-                    <div className="pb-3 border-b border-slate-200 dark:border-[#2e2f36] space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className={`px-2 py-0.5 rounded-lg text-xs font-bold border whitespace-nowrap ${col.headerAccent}`}>
-                          {col.label}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200 dark:bg-[#222227] dark:text-zinc-200 dark:border-[#32343d] tabular-nums">
-                          {colItems.length}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                        <span>{t.leads.kanbanTotalSumLabel}</span>
-                        <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                          {colTotalSum.toLocaleString(dateLocale)} {t.common.currency}
-                        </span>
-                      </div>
-                    </div>
-
-                    {colItems.length === 0 ? (
-                      <div className="py-10 px-3 text-center border border-dashed border-slate-300 dark:border-[#32343d] rounded-xl text-xs text-slate-500 dark:text-zinc-500">
-                        <p>{t.leads.kanbanEmptyColumn}</p>
-                        {draggedLeadId !== null && (
-                          <p className="text-amber-600 dark:text-amber-400 mt-1 font-semibold">{t.leads.kanbanDropHint}</p>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {colItems.map(({ lead, quality }) => {
-                          const total = getLeadTotalAmount(lead);
-                          const isBeingDragged = draggedLeadId === lead.id;
-
-                          return (
-                            <div
-                              key={lead.id}
-                              draggable
-                              onDragStart={e => {
-                                setDraggedLeadId(lead.id);
-                                e.dataTransfer.setData('text/plain', String(lead.id));
-                                e.dataTransfer.effectAllowed = 'move';
-                              }}
-                              onDragEnd={() => {
-                                setDraggedLeadId(null);
-                                setDragOverStatus(null);
-                              }}
-                              onClick={() => handleOpenLeadDetails(lead)}
-                              className={`bg-slate-50 dark:bg-[#222227] border rounded-xl p-3 space-y-2.5 transition cursor-grab active:cursor-grabbing ${
-                                isBeingDragged
-                                  ? 'opacity-50 border-amber-500/70'
-                                  : quality.isSuspicious
-                                  ? 'border-amber-300 bg-amber-50/70 dark:border-amber-500/40 dark:bg-amber-950/15 hover:border-amber-400 dark:hover:border-amber-400/70'
-                                  : 'border-slate-200 dark:border-[#32343d] hover:border-slate-300 dark:hover:border-[#42444f]'
-                              }`}
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex items-start gap-1.5 min-w-0 flex-1">
-                                  <GripVertical className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-600 shrink-0 mt-0.5" />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className="font-mono text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
-                                        #{lead.id}
-                                      </span>
-                                      {quality.isSuspiciousName && (
-                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 text-[9px] font-bold">
-                                          <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                                          {t.leads.suspiciousBadge}
-                                        </span>
-                                      )}
-                                      {!quality.isValidPhone && (
-                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30 text-[9px] font-bold">
-                                          <AlertCircle className="w-2.5 h-2.5 shrink-0" />
-                                          {t.leads.invalidPhoneBadge}
-                                        </span>
-                                      )}
-                                      {lead.phoneVerified && (
-                                        <span
-                                          title={t.leads.phoneVerifiedHint}
-                                          data-testid="lead-phone-verified"
-                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-500/40 dark:text-emerald-300 text-[10px] font-bold font-sans"
-                                        >
-                                          <ShieldCheck className="w-3 h-3 shrink-0" />
-                                          {t.leads.phoneVerifiedBadge}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <h4 className="font-bold text-slate-900 dark:text-white text-xs truncate mt-0.5">
-                                      {lead.customerName}
-                                    </h4>
-                                    <a
-                                      href={`tel:${lead.phoneNumber}`}
-                                      onClick={e => e.stopPropagation()}
-                                      className={`font-mono text-[11px] tabular-nums hover:underline ${
-                                        quality.isValidPhone ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'
-                                      }`}
-                                    >
-                                      {lead.phoneNumber}
-                                    </a>
-                                  </div>
-                                </div>
-
-                                <span className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums shrink-0">
-                                  {new Date(lead.createdAt).toLocaleDateString(dateLocale, {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </span>
-                              </div>
-
-                              <div className="text-[11px] text-slate-600 dark:text-zinc-300 space-y-0.5 pt-2 border-t border-slate-200 dark:border-[#32343d]">
-                                <div className="font-medium truncate text-slate-800 dark:text-zinc-200">
-                                  {lead.productTitleSnapshot}
-                                </div>
-                                <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                  <span>
-                                    {t.leads.qtyShortPrefix} {Math.max(1, lead.quantity || 1)} {t.leads.unitShort}
-                                    {lead.selectedSize ? ` · ${lead.selectedSize}` : ''}
-                                  </span>
-                                  <span className="font-black text-emerald-600 dark:text-emerald-400 text-xs">
-                                    {total.toLocaleString(dateLocale)} {t.common.currency}
-                                  </span>
-                                </div>
-                                <div className="text-[10px] text-slate-500 dark:text-zinc-400 flex items-center justify-between gap-1 pt-0.5">
-                                  <span className="truncate font-mono text-amber-700 dark:text-amber-300/90">
-                                    {isCpaLead(lead)
-                                      ? `${t.leads.sourceAffiliatePrefix} ${lead.affiliateCode}`
-                                      : primarySourceLabel(lead)}
-                                  </span>
-                                  {(isCpaLead(lead)) && (
-                                    <span className={`font-mono tabular-nums shrink-0 ${getCommissionStatusTone(lead.commissionStatus)}`}>
-                                      {Number(lead.commissionAmount || 0).toLocaleString(dateLocale)} · {getCommissionStatusLabel(lead.commissionStatus)}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div
-                                className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-[#32343d]"
-                                onClick={e => e.stopPropagation()}
-                              >
-                                <div className="flex-1 min-w-0">
-                                  {renderStatusSelect(lead, col.color)}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenLeadDetails(lead)}
-                                  className="px-2 py-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300/80 dark:bg-[#2b2c33] dark:hover:bg-[#353740] border border-slate-300 dark:border-[#3c3e48] text-[10px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-0.5 shrink-0 whitespace-nowrap cursor-pointer"
-                                >
-                                  <span>{t.leads.colDetails}</span>
-                                  <ChevronRight className="w-3 h-3" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* 5. GALLERY VIEW (Galereya) */}
+          {/* 4. GALLERY VIEW (Galereya) */}
           {viewMode === 'gallery' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {filteredLeads.map(({ lead, quality }) => {

@@ -18,12 +18,8 @@ import {
   Table2,
   LayoutGrid,
   List,
-  Columns3,
   Images,
-  ArrowRight,
-  ArrowLeft,
   Video,
-  GripVertical,
   X,
   Store,
   Sparkles,
@@ -48,9 +44,9 @@ import type { ProductType } from '../../../types/index.ts';
 
 export const PRODUCTS_VIEW_MODE_STORAGE_KEY = 'oms_admin_products_view_mode';
 
-type ProductViewMode = 'table' | 'grid' | 'list' | 'kanban' | 'gallery';
+type ProductViewMode = 'table' | 'grid' | 'list' | 'gallery';
 
-const VALID_VIEW_MODES: readonly ProductViewMode[] = ['table', 'grid', 'list', 'kanban', 'gallery'];
+const VALID_VIEW_MODES: readonly ProductViewMode[] = ['table', 'grid', 'list', 'gallery'];
 
 function readInitialViewMode(): ProductViewMode {
   try {
@@ -58,6 +54,8 @@ function readInitialViewMode(): ProductViewMode {
     if (saved && (VALID_VIEW_MODES as readonly string[]).includes(saved)) {
       return saved as ProductViewMode;
     }
+    // Removed / unknown view (e.g. the old "kanban" board) → default table view, stale value replaced
+    if (saved) window.localStorage.setItem(PRODUCTS_VIEW_MODE_STORAGE_KEY, 'table');
   } catch {
     // Ignore storage access errors in restricted contexts
   }
@@ -138,8 +136,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   const [qrModalProduct, setQrModalProduct] = useState<{ product: Product; qrUrl: string } | null>(null);
   const [galleryPreviewProduct, setGalleryPreviewProduct] = useState<Product | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
-  const [draggedProductId, setDraggedProductId] = useState<number | null>(null);
-  const [dragOverColumn, setDragOverColumn] = useState<'draft' | 'published' | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -199,7 +195,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
   const handleTogglePublish = async (p: Product) => {
     const targetPublished = !p.isPublished;
-    // Optimistic update for responsive UI across all 5 view modes (especially Kanban)
+    // Optimistic update for a responsive UI in every view mode
     setProducts(prev => prev.map(item => (item.id === p.id ? { ...item, isPublished: targetPublished } : item)));
     if (galleryPreviewProduct?.id === p.id) {
       setGalleryPreviewProduct({ ...galleryPreviewProduct, isPublished: targetPublished });
@@ -223,12 +219,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       }
       showBanner('error', err.message || t.products.errToggle);
     }
-  };
-
-  const handleMoveKanbanStatus = async (productId: number, targetPublished: boolean) => {
-    const product = products.find(item => item.id === productId);
-    if (!product || product.isPublished === targetPublished) return;
-    await handleTogglePublish(product);
   };
 
   const handleDuplicate = async (p: Product) => {
@@ -311,7 +301,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     { key: 'table', label: t.products.viewTable, icon: Table2 },
     { key: 'grid', label: t.products.viewGrid, icon: LayoutGrid },
     { key: 'list', label: t.products.viewList, icon: List },
-    { key: 'kanban', label: t.products.viewKanban, icon: Columns3 },
     { key: 'gallery', label: t.products.viewGallery, icon: Images },
   ];
 
@@ -510,9 +499,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     </div>
   );
 
-  const draftProducts = filteredProducts.filter(p => !p.isPublished);
-  const publishedProducts = filteredProducts.filter(p => p.isPublished);
-
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -563,7 +549,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         </div>
       )}
 
-      {/* Search Bar + Total Count + Compact 5-Mode View Switcher */}
+      {/* Search Bar + Total Count + Compact View Switcher (table, cards, list, gallery) */}
       <div className="space-y-2.5">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
           <div className="relative flex-1 min-w-0">
@@ -590,7 +576,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               role="tablist"
               aria-label={t.products.viewSwitcherAria}
               data-testid="products-view-switcher"
-              className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#18181c] border border-slate-200 dark:border-[#2e2f36] rounded-xl min-w-0 basis-full sm:basis-auto sm:flex-1 lg:flex-initial"
+              className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#18181c] border border-slate-200 dark:border-[#2e2f36] rounded-xl min-w-0 basis-full sm:basis-auto sm:flex-1 lg:flex-initial"
             >
               {viewOptions.map(opt => {
                 const Icon = opt.icon;
@@ -979,174 +965,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             </div>
           )}
 
-          {/* 4. KANBAN VIEW (Board) */}
-          {viewMode === 'kanban' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-              {(
-                [
-                  {
-                    key: 'draft' as const,
-                    title: t.products.kanbanDraftCol,
-                    targetPublished: false,
-                    items: draftProducts,
-                    accentBadge: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-[#222227] dark:text-zinc-300 dark:border-[#32343d]',
-                  },
-                  {
-                    key: 'published' as const,
-                    title: t.products.kanbanPublishedCol,
-                    targetPublished: true,
-                    items: publishedProducts,
-                    accentBadge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/35',
-                  },
-                ] as const
-              ).map(col => {
-                const isDropActive = dragOverColumn === col.key;
-
-                return (
-                  <div
-                    key={col.key}
-                    onDragOver={e => {
-                      e.preventDefault();
-                      if (dragOverColumn !== col.key) setDragOverColumn(col.key);
-                    }}
-                    onDragLeave={() => {
-                      if (dragOverColumn === col.key) setDragOverColumn(null);
-                    }}
-                    onDrop={e => {
-                      e.preventDefault();
-                      setDragOverColumn(null);
-                      const idStr = e.dataTransfer.getData('text/plain');
-                      const dropId = draggedProductId ?? (idStr ? Number(idStr) : null);
-                      setDraggedProductId(null);
-                      if (dropId && Number.isFinite(dropId)) {
-                        handleMoveKanbanStatus(dropId, col.targetPublished);
-                      }
-                    }}
-                    className={`bg-white dark:bg-[#1c1c20] border rounded-2xl p-4 space-y-3 min-h-[280px] transition shadow-xs dark:shadow-none ${
-                      isDropActive
-                        ? 'border-amber-500/80 bg-amber-50/70 dark:bg-amber-500/5'
-                        : 'border-slate-200 dark:border-[#2e2f36]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-[#2e2f36]">
-                      <div className="flex items-center gap-2">
-                        {col.targetPublished ? (
-                          <Eye className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        ) : (
-                          <EyeOff className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
-                        )}
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">{col.title}</h3>
-                      </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border tabular-nums ${col.accentBadge}`}>
-                        {col.items.length}
-                      </span>
-                    </div>
-
-                    {col.items.length === 0 ? (
-                      <div className="py-10 px-4 text-center border border-dashed border-slate-300 dark:border-[#32343d] rounded-xl text-xs text-slate-500 dark:text-zinc-500">
-                        <p>{t.products.kanbanEmptyColumn}</p>
-                        {draggedProductId !== null && (
-                          <p className="text-amber-600 dark:text-amber-400 mt-1 font-semibold">{t.products.kanbanDropHint}</p>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="space-y-3">
-                        {col.items.map(p => {
-                          const displayCurrency = p.currency === "so'm" ? t.common.currency : p.currency;
-                          const isCopy = isCopiedProduct(p);
-                          const isBeingDragged = draggedProductId === p.id;
-
-                          return (
-                            <div
-                              key={p.id}
-                              draggable
-                              onDragStart={e => {
-                                setDraggedProductId(p.id);
-                                e.dataTransfer.setData('text/plain', String(p.id));
-                                e.dataTransfer.effectAllowed = 'move';
-                              }}
-                              onDragEnd={() => {
-                                setDraggedProductId(null);
-                                setDragOverColumn(null);
-                              }}
-                              className={`bg-slate-50 dark:bg-[#222227] border rounded-xl p-3 space-y-3 transition cursor-grab active:cursor-grabbing ${
-                                isBeingDragged
-                                  ? 'opacity-50 border-amber-500/60'
-                                  : isCopy
-                                  ? 'border-amber-300 dark:border-amber-500/40 hover:border-amber-400 dark:hover:border-amber-400/70'
-                                  : 'border-slate-200 dark:border-[#32343d] hover:border-slate-300 dark:hover:border-[#42444f]'
-                              }`}
-                            >
-                              <div className="flex items-start gap-3">
-                                <GripVertical className="w-4 h-4 text-slate-400 dark:text-zinc-600 shrink-0 mt-1 hidden sm:block" />
-                                <div className="w-14 h-14 rounded-lg overflow-hidden bg-slate-100 dark:bg-[#1c1c20] border border-slate-200 dark:border-[#32343d] shrink-0">
-                                  <ProductThumb src={p.mainImage} alt={p.title} />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <h4 className="font-bold text-slate-900 dark:text-white text-xs sm:text-sm leading-snug line-clamp-2">
-                                      {p.title}
-                                    </h4>
-                                    {isCopy && (
-                                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40 text-[10px] font-bold">
-                                        {t.products.copyWarningBadge}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="font-mono text-[11px] text-amber-700 dark:text-amber-300 truncate mt-0.5">
-                                    {productLabel(p.slug)}
-                                  </div>
-                                  <div className="flex items-center gap-2 mt-1 tabular-nums">
-                                    <span className="font-black text-emerald-600 dark:text-emerald-400 text-xs">
-                                      {p.discountPrice.toLocaleString(dateLocale)} {displayCurrency}
-                                    </span>
-                                    {p.originalPrice > p.discountPrice && (
-                                      <span className="text-[10px] text-slate-400 dark:text-zinc-500 line-through">
-                                        {p.originalPrice.toLocaleString(dateLocale)}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {renderCatalogMetaBadges(p)}
-                                </div>
-                              </div>
-
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-[#32343d]">
-                                <button
-                                  type="button"
-                                  onClick={() => handleTogglePublish(p)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                                    p.isPublished
-                                      ? 'bg-slate-200/80 hover:bg-slate-300/80 text-slate-800 border-slate-300 dark:bg-[#2b2c33] dark:hover:bg-[#353740] dark:text-zinc-200 dark:border-[#3c3e48]'
-                                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-300 dark:border-emerald-500/40'
-                                  }`}
-                                >
-                                  {p.isPublished ? (
-                                    <>
-                                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                                      <span>{t.products.kanbanMoveToDraft}</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span>{t.products.kanbanMoveToPublished}</span>
-                                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                                    </>
-                                  )}
-                                </button>
-
-                                {renderActionButtons(p, true)}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* 5. GALLERY VIEW (Galereya) */}
+          {/* 4. GALLERY VIEW (Galereya) */}
           {viewMode === 'gallery' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {filteredProducts.map(p => {

@@ -298,14 +298,7 @@ export interface TranslationDictionary {
     viewTable: string;
     viewGrid: string;
     viewList: string;
-    viewKanban: string;
     viewGallery: string;
-    kanbanDraftCol: string;
-    kanbanPublishedCol: string;
-    kanbanDropHint: string;
-    kanbanMoveToPublished: string;
-    kanbanMoveToDraft: string;
-    kanbanEmptyColumn: string;
     galleryDetailsBtn: string;
     galleryHasVideoBadge: string;
     storeFilterAll: string;
@@ -624,11 +617,7 @@ export interface TranslationDictionary {
     viewTable: string;
     viewGrid: string;
     viewList: string;
-    viewKanban: string;
     viewGallery: string;
-    kanbanEmptyColumn: string;
-    kanbanDropHint: string;
-    kanbanTotalSumLabel: string;
     sourceAll: string;
     sourceDirect: string;
     sourceAffiliate: string;
